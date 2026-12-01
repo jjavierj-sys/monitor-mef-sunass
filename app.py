@@ -605,11 +605,13 @@ with tab_mod_mef:
         k4.metric("💰 Por Ejecutar", f"{saldo_tot:,.2f}")
 
 
-    tab_resumen, tab_movs, tab_mes = st.tabs([
+    tab_resumen, tab_movs, tab_mes, tab_td = st.tabs([
         "📌 Resumen",
         "⚡ Movimientos Hoy",
-        "📅 Mensual"
+        "🗓️ Evolución Mensual",
+        "📐 Matrices Históricas (TD)"
     ])
+
 
     with tab_resumen:
         if df_view.empty:
@@ -783,6 +785,85 @@ with tab_mod_mef:
                 res_m.set_index("Mes").style.format({var_m: lambda x: "" if abs(x) < 1e-6 else f"{x:,.2f}"})
             )
 
+    with tab_td:
+        mapa_td = {
+            "PIM": ("Dif_PIM", ".PIM", False),
+            "CERT (Certificación)": ("Dif_Certificacion", ".Certificacion", False),
+            "COMP (Compromiso)": ("Dif_Compromiso", ".Compromiso", False),
+            "CM (Atención Mensual)": ("Dif_AtencionMensual", ".AtencionMensual", False),
+            "DEV (Devengado)": ("Dif_Devengado", ".Devengado", False),
+            "GIR (Girado)": ("Dif_Girado", ".Girado", False),
+            "PIM - CERT": ("Dif_PIM-CERT", ".PIM-CERT", False),
+            "CERT - COMP": ("Dif_CERT-COMP", ".CERT-COMP", False),
+            "COMP - CM": ("Dif_COMP-CM", ".COMP-CM", False),
+            "CM - DEV": ("Dif_CM-DEV", ".CM-DEV", False),
+            "DEV - GIR": ("Dif_DEV-GIR", ".DEV-GIR", False),
+            "PIM - DEV": ("Dif_PIM-DEV", ".PIM-DEV", False),
+            "%Ejec (Avance %)": ("Dif_%Ejec.", ".%Ejec.", True)
+        }
+
+        sel_td = st.selectbox("Selecciona Tabla Dinámica (Matriz Histórica)", list(mapa_td.keys()), key="sel_matriz_td")
+        col_dif, col_flag, es_pct = mapa_td[sel_td]
+
+        df_td_base = filtrar_generica(filtrar_unidad(df_cons.copy()))
+        if fuente_opt != "Todas":
+            df_td_base = df_td_base[df_td_base['Fuente'] == fuente_opt]
+
+        if col_flag in df_td_base.columns:
+            df_td_base = df_td_base[df_td_base[col_flag].astype(str).str.strip() == col_flag]
+
+        if df_td_base.empty or col_dif not in df_td_base.columns:
+            st.info(f"No hay movimientos registrados para **{sel_td}** con los filtros seleccionados.")
+        else:
+            df_td_base[col_dif] = pd.to_numeric(df_td_base[col_dif], errors="coerce").fillna(0)
+            piv = df_td_base.pivot_table(
+                index=["Programa", "EspecificaCompleta"],
+                columns="Fecha",
+                values=col_dif,
+                aggfunc="sum",
+                fill_value=0.0
+            )
+            # Ordenar columnas de fecha cronológicamente
+            cols_fec_ord = sorted(piv.columns, key=lambda f: pd.to_datetime(f, dayfirst=True, errors="coerce"))
+            piv = piv[cols_fec_ord]
+            piv = piv.loc[(piv.abs().sum(axis=1) > 0.001), (piv.abs().sum(axis=0) > 0.001)]
+
+            if piv.empty:
+                st.info(f"Sin variaciones netas para **{sel_td}**.")
+            else:
+                piv["Total General"] = piv.sum(axis=1)
+
+                # Construir tabla con subtotales por Programa (APNOP / PNSU) y Total General
+                filas_out = []
+                for prog, sub_df in piv.groupby(level=0):
+                    for (_, esp), vals in sub_df.iterrows():
+                        fila_d = {"Programa": prog, "Específica": esp}
+                        for c in piv.columns:
+                            fila_d[c] = vals[c]
+                        filas_out.append(fila_d)
+                    sub_tot = {"Programa": f"Total {prog}", "Específica": ""}
+                    for c in piv.columns:
+                        sub_tot[c] = sub_df[c].sum()
+                    filas_out.append(sub_tot)
+
+                tot_gen = {"Programa": "TOTAL GENERAL", "Específica": ""}
+                for c in piv.columns:
+                    tot_gen[c] = piv[c].sum()
+                filas_out.append(tot_gen)
+
+                df_td_show = pd.DataFrame(filas_out)
+                cols_num_td = [c for c in df_td_show.columns if c not in ["Programa", "Específica"]]
+
+                def fmt_celda_td(v):
+                    if abs(v) < 0.005:
+                        return ""
+                    return f"{v:,.2f}%" if es_pct else f"{v:,.2f}"
+
+                for c in cols_num_td:
+                    df_td_show[c] = df_td_show[c].apply(fmt_celda_td)
+
+                st.dataframe(df_td_show, hide_index=True, use_container_width=True)
+    
     @st.cache_data(ttl=600)
     def generar_excel_mef_bytes(_df_c, _df_m):
         buf = io.BytesIO()
