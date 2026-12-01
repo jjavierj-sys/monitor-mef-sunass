@@ -781,9 +781,35 @@ with tab_mod_mef:
             ).properties(height=260)
 
             st.altair_chart(chart_mes, use_container_width=True)
-            st.table(
-                res_m.set_index("Mes").style.format({var_m: lambda x: "" if abs(x) < 1e-6 else f"{x:,.2f}"})
+            df_mes_show = res_m[["Mes", var_m]].copy()
+            total_anual = df_mes_show[var_m].sum()
+            df_mes_show = pd.concat([
+                df_mes_show,
+                pd.DataFrame([{"Mes": "TOTAL ACUMULADO", var_m: total_anual}])
+            ], ignore_index=True)
+
+            def estilo_fila_mes(row):
+                if str(row["Mes"]) == "TOTAL ACUMULADO":
+                    return ["background-color: rgba(59, 130, 246, 0.14); font-weight: 800; border-top: 2px solid rgba(59, 130, 246, 0.45);"] * len(row)
+                return [""] * len(row)
+
+            styler_mes = (
+                df_mes_show.style
+                .format({var_m: "{:,.2f}"})
+                .apply(estilo_fila_mes, axis=1)
+                .set_table_styles([
+                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "collapse"), ("font-size", "0.85rem")]},
+                    {"selector": "th", "props": [("background-color", "rgba(59, 130, 246, 0.12)"), ("color", "inherit"), ("font-weight", "700"), ("padding", "9px 14px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)")]},
+                    {"selector": "th:nth-child(1)", "props": [("text-align", "left !important")]},
+                    {"selector": "th:nth-child(2)", "props": [("text-align", "right !important")]},
+                    {"selector": "td", "props": [("padding", "7px 14px"), ("border-bottom", "1px solid rgba(128, 128, 128, 0.12)")]},
+                    {"selector": "td:nth-child(1)", "props": [("text-align", "left !important"), ("font-weight", "500")]},
+                    {"selector": "td:nth-child(2)", "props": [("text-align", "right !important"), ("font-weight", "600")]}
+                ])
             )
+            html_mes = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128, 128, 128, 0.18); margin-top: 8px;'>{styler_mes.hide(axis='index').to_html()}</div>"
+            st.markdown(html_mes, unsafe_allow_html=True)
+
 
     with tab_td:
         mapa_td = {
