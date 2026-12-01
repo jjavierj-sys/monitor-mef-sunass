@@ -856,7 +856,7 @@ with tab_mod_mef:
                 cols_num_td = [c for c in df_td_show.columns if c not in ["Programa", "Específica"]]
 
                 for c in cols_num_td:
-                    df_td_show[c] = df_td_show[c].apply(lambda v: None if abs(v) < 0.005 else round(float(v), 2))
+                    df_td_show[c] = df_td_show[c].apply(lambda v: float("nan") if abs(v) < 0.005 else round(float(v), 2))
 
                 cfg_cols = {
                     c: st.column_config.NumberColumn(format="%.2f%%" if es_pct else "%,.2f")
