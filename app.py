@@ -763,12 +763,25 @@ with tab_mod_mef:
             def color_mov(v):
                 return "color: #2563EB; font-weight: bold;" if v > 0 else "color: #EF4444; font-weight: bold;"
 
-            styler_mov = df_movs.style.format({
-                "Acumulado": "{:,.2f}",
-                "Variación": "{:+,.2f}"
-            }).map(color_mov, subset=["Variación"])
-
-            st.table(styler_mov)
+            styler_mov = (
+                df_movs.style
+                .format({
+                    "Acumulado": "{:,.2f}",
+                    "Variación": "{:+,.2f}"
+                })
+                .map(color_mov, subset=["Variación"])
+                .set_table_styles([
+                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "collapse"), ("font-size", "0.84rem")]},
+                    {"selector": "th", "props": [("background-color", "rgba(59, 130, 246, 0.12)"), ("color", "inherit"), ("font-weight", "700"), ("padding", "9px 12px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)")]},
+                    {"selector": "th:nth-child(-n+3)", "props": [("text-align", "left !important")]},
+                    {"selector": "th:nth-child(n+4)", "props": [("text-align", "right !important")]},
+                    {"selector": "td", "props": [("padding", "7px 12px"), ("border-bottom", "1px solid rgba(128, 128, 128, 0.12)")]},
+                    {"selector": "td:nth-child(-n+3)", "props": [("text-align", "left !important")]},
+                    {"selector": "td:nth-child(n+4)", "props": [("text-align", "right !important"), ("font-weight", "600")]}
+                ])
+            )
+            html_mov = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128, 128, 128, 0.18);'>{styler_mov.hide(axis='index').to_html()}</div>"
+            st.markdown(html_mov, unsafe_allow_html=True)
 
     with tab_mes:
         if df_mens.empty:
