@@ -855,15 +855,14 @@ with tab_mod_mef:
                 df_td_show = pd.DataFrame(filas_out)
                 cols_num_td = [c for c in df_td_show.columns if c not in ["Programa", "Específica"]]
 
-                def fmt_celda_td(v):
-                    if abs(v) < 0.005:
-                        return ""
-                    return f"{v:,.2f}%" if es_pct else f"{v:,.2f}"
-
                 for c in cols_num_td:
-                    df_td_show[c] = df_td_show[c].apply(fmt_celda_td)
+                    df_td_show[c] = df_td_show[c].apply(lambda v: None if abs(v) < 0.005 else round(float(v), 2))
 
-                st.dataframe(df_td_show, hide_index=True, use_container_width=True)
+                cfg_cols = {
+                    c: st.column_config.NumberColumn(format="%.2f%%" if es_pct else "%,.2f")
+                    for c in cols_num_td
+                }
+                st.dataframe(df_td_show, column_config=cfg_cols, hide_index=True, use_container_width=True)
     
     @st.cache_data(ttl=600)
     def generar_excel_mef_bytes(_df_c, _df_m):
