@@ -858,11 +858,9 @@ with tab_mod_mef:
                 for c in cols_num_td:
                     df_td_show[c] = df_td_show[c].apply(lambda v: float("nan") if abs(v) < 0.005 else round(float(v), 2))
 
-                cfg_cols = {
-                    c: st.column_config.NumberColumn(format="%.2f%%" if es_pct else "%,.2f")
-                    for c in cols_num_td
-                }
-                st.dataframe(df_td_show, column_config=cfg_cols, hide_index=True, use_container_width=True)
+                fmt_str = "{:,.2f}%" if es_pct else "{:,.2f}"
+                styler_td = df_td_show.style.format(subset=cols_num_td, formatter=fmt_str, na_rep="")
+                st.dataframe(styler_td, hide_index=True, use_container_width=True)
     
     @st.cache_data(ttl=600)
     def generar_excel_mef_bytes(_df_c, _df_m):
