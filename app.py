@@ -824,13 +824,14 @@ with tab_mod_mef:
                 fill_value=0.0
             )
             # Ordenar columnas de fecha cronológicamente
-            cols_fec_ord = sorted(piv.columns, key=lambda f: pd.to_datetime(f, dayfirst=True, errors="coerce"))
+            cols_fec_ord = sorted(piv.columns, key=lambda f: pd.to_datetime(str(f).strip(), format="mixed", errors="coerce"))
             piv = piv[cols_fec_ord]
             piv = piv.loc[(piv.abs().sum(axis=1) > 0.001), (piv.abs().sum(axis=0) > 0.001)]
 
             if piv.empty:
                 st.info(f"Sin variaciones netas para **{sel_td}**.")
             else:
+                piv.columns = [pd.to_datetime(str(c), format="mixed").strftime("%d/%m/%Y") for c in piv.columns]
                 piv["Total General"] = piv.sum(axis=1)
 
                 # Construir tabla con subtotales por Programa (APNOP / PNSU) y Total General
