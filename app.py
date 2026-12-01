@@ -944,7 +944,7 @@ with tab_mod_mef:
 
                 styler_td = styler_td.set_table_styles([
                     {"selector": "table", "props": [("width", "100%"), ("border-collapse", "collapse"), ("font-size", "0.82rem")]},
-                    {"selector": "th", "props": [("background-color", "rgba(128,128,128,0.10)"), ("padding", "8px 10px"), ("text-align", "right !important"), ("white-space", "nowrap"), ("position", "sticky"), ("top", "0"), ("z-index", "2")]},
+                    {"selector": "th", "props": [("background-color", "rgba(59, 130, 246, 0.12)"), ("color", "inherit"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "right !important"), ("white-space", "nowrap"), ("position", "sticky"), ("top", "0"), ("z-index", "2")]},
                     {"selector": "th:nth-child(1), th:nth-child(2)", "props": [("text-align", "left !important")]},
                     {"selector": "td", "props": [("padding", "6px 10px"), ("text-align", "right !important"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
                     {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("text-align", "left !important")]}
