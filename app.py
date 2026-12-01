@@ -886,11 +886,12 @@ with tab_mod_mef:
 
                 styler_td = styler_td.set_table_styles([
                     {"selector": "table", "props": [("width", "100%"), ("border-collapse", "collapse"), ("font-size", "0.82rem")]},
-                    {"selector": "th", "props": [("background-color", "rgba(128,128,128,0.10)"), ("padding", "8px 10px"), ("text-align", "right"), ("white-space", "nowrap"), ("position", "sticky"), ("top", "0"), ("z-index", "2")]},
-                    {"selector": "th:nth-child(1), th:nth-child(2)", "props": [("text-align", "left")]},
-                    {"selector": "td", "props": [("padding", "6px 10px"), ("text-align", "right"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                    {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("text-align", "left")]}
+                    {"selector": "th", "props": [("background-color", "rgba(128,128,128,0.10)"), ("padding", "8px 10px"), ("text-align", "right !important"), ("white-space", "nowrap"), ("position", "sticky"), ("top", "0"), ("z-index", "2")]},
+                    {"selector": "th:nth-child(1), th:nth-child(2)", "props": [("text-align", "left !important")]},
+                    {"selector": "td", "props": [("padding", "6px 10px"), ("text-align", "right !important"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                    {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("text-align", "left !important")]}
                 ])
+
                 html_td = f"<div style='overflow-x: auto; max-height: 540px; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_td.hide(axis='index').to_html()}</div>"
                 st.markdown(html_td, unsafe_allow_html=True)
 
