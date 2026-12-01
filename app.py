@@ -730,7 +730,7 @@ with tab_mod_mef:
                 val_dif = row[col_dif]
                 if abs(val_dif) >= 0.01:
                     movs.append({
-                        "Unidad": f"{row['Unidad']} | {row['Generica']}",
+                        "Unidad": row["Unidad"],
                         "Específica": row["EspecificaCompleta"],
                         "Rubro": nombre_etapa,
                         "Acumulado": row[col_act],
