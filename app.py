@@ -870,12 +870,30 @@ with tab_mod_mef:
                         return "color: #DC2626; font-weight: 700;"
                     return ""
 
+                def sombrear_filas_totales(row):
+                    prog_val = str(row["Programa"]).strip()
+                    if prog_val == "TOTAL GENERAL":
+                        return ["background-color: rgba(59, 130, 246, 0.14); font-weight: 800; border-top: 2px solid rgba(59, 130, 246, 0.45); border-bottom: 2px solid rgba(59, 130, 246, 0.45);"] * len(row)
+                    if prog_val.startswith("Total "):
+                        return ["background-color: rgba(128, 128, 128, 0.12); font-weight: 700; border-top: 1px solid rgba(128, 128, 128, 0.35); border-bottom: 1px solid rgba(128, 128, 128, 0.35);"] * len(row)
+                    return [""] * len(row)
+
                 fmt_str = "{:,.2f}%" if es_pct else "{:,.2f}"
                 styler_td = df_td_show.style.format(subset=cols_num_td, formatter=fmt_str, na_rep="")
+                styler_td = styler_td.apply(sombrear_filas_totales, axis=1)
                 for c in cols_num_td:
                     styler_td = styler_td.map(lambda v, col=c: estilo_variacion_td(v, col), subset=[c])
 
-                st.dataframe(styler_td, hide_index=True, use_container_width=True)
+                styler_td = styler_td.set_table_styles([
+                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "collapse"), ("font-size", "0.82rem")]},
+                    {"selector": "th", "props": [("background-color", "rgba(128,128,128,0.10)"), ("padding", "8px 10px"), ("text-align", "right"), ("white-space", "nowrap"), ("position", "sticky"), ("top", "0"), ("z-index", "2")]},
+                    {"selector": "th:nth-child(1), th:nth-child(2)", "props": [("text-align", "left")]},
+                    {"selector": "td", "props": [("padding", "6px 10px"), ("text-align", "right"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                    {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("text-align", "left")]}
+                ])
+                html_td = f"<div style='overflow-x: auto; max-height: 540px; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_td.hide(axis='index').to_html()}</div>"
+                st.markdown(html_td, unsafe_allow_html=True)
+
 
     
     @st.cache_data(ttl=600)
