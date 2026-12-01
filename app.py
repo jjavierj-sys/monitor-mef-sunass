@@ -854,13 +854,29 @@ with tab_mod_mef:
 
                 df_td_show = pd.DataFrame(filas_out)
                 cols_num_td = [c for c in df_td_show.columns if c not in ["Programa", "Específica"]]
+                col_dia_cero = cols_num_td[0] if len(cols_num_td) > 0 else ""
 
                 for c in cols_num_td:
                     df_td_show[c] = df_td_show[c].apply(lambda v: float("nan") if abs(v) < 0.005 else round(float(v), 2))
 
+                def estilo_variacion_td(val, col_name):
+                    if pd.isna(val):
+                        return "color: transparent;"
+                    if col_name in [col_dia_cero, "Total General"]:
+                        return "font-weight: 600;"
+                    if val > 0:
+                        return "color: #1D4ED8; font-weight: 700;"
+                    if val < 0:
+                        return "color: #DC2626; font-weight: 700;"
+                    return ""
+
                 fmt_str = "{:,.2f}%" if es_pct else "{:,.2f}"
                 styler_td = df_td_show.style.format(subset=cols_num_td, formatter=fmt_str, na_rep="")
+                for c in cols_num_td:
+                    styler_td = styler_td.map(lambda v, col=c: estilo_variacion_td(v, col), subset=[c])
+
                 st.dataframe(styler_td, hide_index=True, use_container_width=True)
+
     
     @st.cache_data(ttl=600)
     def generar_excel_mef_bytes(_df_c, _df_m):
