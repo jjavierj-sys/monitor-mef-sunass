@@ -634,14 +634,33 @@ with tab_mod_mef:
             def fmt_cero_blanco(v, dec=2, suf=""):
                 return "" if abs(v) < 1e-6 else f"{v:,.{dec}f}{suf}"
 
-            styler_res = tabla_res.style.format({
-                "PIM": lambda x: fmt_cero_blanco(x),
-                "Certificacion": lambda x: fmt_cero_blanco(x),
-                "Devengado": lambda x: fmt_cero_blanco(x),
-                "%Ejec.": lambda x: fmt_cero_blanco(x, 2, "%")
-            })
+            def estilo_fila_res(row):
+                if str(row["Unidad"]).startswith("TOTAL "):
+                    return ["background-color: rgba(59, 130, 246, 0.14); font-weight: 800; border-top: 2px solid rgba(59, 130, 246, 0.45);"] * len(row)
+                return [""] * len(row)
 
-            st.table(styler_res)
+            styler_res = (
+                tabla_res.style
+                .format({
+                    "PIM": lambda x: fmt_cero_blanco(x),
+                    "Certificacion": lambda x: fmt_cero_blanco(x),
+                    "Devengado": lambda x: fmt_cero_blanco(x),
+                    "%Ejec.": lambda x: fmt_cero_blanco(x, 2, "%")
+                })
+                .apply(estilo_fila_res, axis=1)
+                .set_table_styles([
+                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "collapse"), ("font-size", "0.85rem")]},
+                    {"selector": "th", "props": [("background-color", "rgba(59, 130, 246, 0.12)"), ("color", "inherit"), ("font-weight", "700"), ("padding", "9px 12px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)")]},
+                    {"selector": "th:nth-child(1)", "props": [("text-align", "left !important")]},
+                    {"selector": "th:nth-child(n+2)", "props": [("text-align", "right !important")]},
+                    {"selector": "td", "props": [("padding", "7px 12px"), ("border-bottom", "1px solid rgba(128, 128, 128, 0.12)")]},
+                    {"selector": "td:nth-child(1)", "props": [("text-align", "left !important"), ("font-weight", "600")]},
+                    {"selector": "td:nth-child(n+2)", "props": [("text-align", "right !important"), ("font-weight", "500")]}
+                ])
+            )
+            html_res = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128, 128, 128, 0.18); margin-bottom: 12px;'>{styler_res.hide(axis='index').to_html()}</div>"
+            st.markdown(html_res, unsafe_allow_html=True)
+
 
             st.caption("Comparativo visual — Barra suave: Meta (PIM) | Barra azul: Ya ejecutado")
             if unidad_opt == "DRE (Global)":
