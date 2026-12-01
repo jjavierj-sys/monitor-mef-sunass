@@ -835,8 +835,8 @@ with tab_mod_mef:
                     {"selector": "th:nth-child(1)", "props": [("text-align", "left !important")]},
                     {"selector": "th:nth-child(2)", "props": [("text-align", "right !important")]},
                     {"selector": "td", "props": [("padding", "7px 14px"), ("border-bottom", "1px solid rgba(128, 128, 128, 0.12)")]},
-                    {"selector": "td:nth-child(1)", "props": [("text-align", "left !important"), ("font-weight", "500")]},
-                    {"selector": "td:nth-child(2)", "props": [("text-align", "right !important"), ("font-weight", "600")]}
+                    {"selector": "td:nth-child(1)", "props": [("text-align", "left !important")]},
+                    {"selector": "td:nth-child(2)", "props": [("text-align", "right !important")]}
                 ])
             )
             html_mes = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128, 128, 128, 0.18); margin-top: 8px;'>{styler_mes.hide(axis='index').to_html()}</div>"
