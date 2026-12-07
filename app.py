@@ -1135,13 +1135,24 @@ with tab_mod_siged:
         except Exception:
             return pd.DataFrame()
 
+    MAPA_ETAPAS_GASTO = {
+        "Exp.Solicitud": "Solicitud / Requerimiento",
+        "Exp.Revisión.TDR": "Revisión TDR",
+        "Exp.Trámite.Presupuestal": "Trámite Presupuestal",
+        "Exp.Devengado": "Devengado",
+        "Exp.Dev.De.Ref.1": "Devengado (Ref. 1)",
+        "Exp.Dev.De.Ref.2": "Devengado (Ref. 2)",
+        "Exp.Rebaja": "Rebaja",
+        "Exp.Rebaja2": "Rebaja 2",
+        "Exp.Rebaja3": "Rebaja 3",
+        "Exp.Rendición": "Rendición",
+        "Exp.Rend.De.Ref.1": "Rendición (Ref. 1)",
+        "Exp.Informe": "Informe",
+        "Exp.Informe.Ref": "Informe (Ref.)"
+    }
+    cols_exp_gasto = list(MAPA_ETAPAS_GASTO.keys())
+
     df_gasto_pre = leer_hoja_segura("GASTO")
-    cols_exp_gasto = [
-        "Exp.Solicitud", "Exp.Rebaja", "Exp.Rebaja2", "Exp.Rebaja3",
-        "Exp.Devengado", "Exp.Dev.De.Ref.1", "Exp.Dev.De.Ref.2",
-        "Exp.Trámite.Presupuestal", "Exp.Rendición", "Exp.Rend.De.Ref.1", "Exp.Informe",
-        "Exp.Revisión.TDR", "Exp.Informe.Ref"
-    ]
     exps_gasto_set = set()
     if not df_gasto_pre.empty:
         for col in cols_exp_gasto:
@@ -1187,8 +1198,8 @@ with tab_mod_siged:
                 df_m_siged = pd.concat(lotes_manual, ignore_index=True).drop_duplicates(subset=["Número de registro"])
                 clasif = df_m_siged.apply(clasificar_tipo_gestion, axis=1)
                 df_m_siged["COLUMNA AUXILIAR"] = "1"
-                df_m_siged["TIPO_GESTION"] = [c for c in clasif]
-                df_m_siged["SUBTIPO_TÉCNICO"] = [c for c in clasif]
+                df_m_siged["TIPO_GESTION"] = [c[0] for c in clasif]
+                df_m_siged["SUBTIPO_TÉCNICO"] = [c[1] for c in clasif]
                 wb = conectar_gsheets()
                 guardar_dataframe_en_sheet(wb, "SIGED_Consolidado", df_m_siged)
                 st.cache_data.clear()
@@ -1203,24 +1214,109 @@ with tab_mod_siged:
         df_anulados_loc = leer_hoja_segura("ANULADOS")
 
         if df_siged_loc.empty:
-            return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+            return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
 
+        def parsear_fec_loc(serie):
+            return serie.apply(
+                lambda x: pd.to_datetime(x, unit="D", origin="1899-12-30")
+                if isinstance(x, (int, float)) and x > 20000
+                else pd.to_datetime(str(x).strip(), dayfirst=True, errors="coerce")
+            )
+
+        df_siged_loc["Número de registro"] = df_siged_loc["Número de registro"].astype(str).str.strip().str.upper()
+        df_siged_loc["TIPO_GESTION"] = df_siged_loc["TIPO_GESTION"].fillna("").astype(str).str.strip()
+        df_siged_loc.loc[df_siged_loc["TIPO_GESTION"].isin(["", "0", "nan", "None"]), "TIPO_GESTION"] = "81. TÉCNICO RESIDUAL"
+        df_siged_loc["Fecha_Creacion_DT"] = parsear_fec_loc(df_siged_loc["Fecha de creación"])
+
+        mapa_siged = df_siged_loc.set_index("Número de registro").to_dict(orient="index")
+        mapa_ua_loc = {}
+        if not df_ua_loc.empty and "Número de registro" in df_ua_loc.columns:
+            df_ua_loc["Número de registro"] = df_ua_loc["Número de registro"].astype(str).str.strip().str.upper()
+            for _, rua in df_ua_loc.iterrows():
+                d_ua = rua.to_dict()
+                mapa_ua_loc[d_ua["Número de registro"]] = d_ua
+
+        # Índice inverso de expedientes imputados en GASTO
         exps_g_set = set()
+        indice_imputados = {}
+
         if not df_gasto_loc.empty:
-            for col in cols_exp_gasto:
-                if col in df_gasto_loc.columns:
-                    vals = df_gasto_loc[col].dropna().astype(str).str.strip().str.upper()
-                    exps_g_set.update(v for v in vals if v.startswith("202"))
+            cols_presentes = [c for c in cols_exp_gasto if c in df_gasto_loc.columns]
+            for idx_g, rg in df_gasto_loc.iterrows():
+                exps_en_fila = []
+                for col in cols_presentes:
+                    val = str(rg.get(col, "")).strip().upper()
+                    if val.startswith("202"):
+                        etapa_nom = MAPA_ETAPAS_GASTO[col]
+                        exps_en_fila.append((val, etapa_nom))
+                        exps_g_set.add(val)
+
+                if not exps_en_fila:
+                    continue
+
+                siaf_val = str(rg.get("SIAF", "")).strip()
+                if siaf_val.endswith(".0"):
+                    siaf_val = siaf_val[:-2]
+                os_val = str(rg.get("OS", "")).strip()
+                pers_val = str(rg.get("Persona", "")).strip()
+                gen_val = str(rg.get("Genérica", "")).strip()
+                estado_g = str(rg.get("GASTO", "")).strip()
+                detalle_val = str(rg.get("Detalle", rg.get("Concepto", rg.get("Descripción", "")))).strip()
+
+                for exp_act, etapa_act in exps_en_fila:
+                    otros_fila = [
+                        f"{e} ({et})" for e, et in exps_en_fila
+                        if not (e == exp_act and et == etapa_act)
+                    ]
+                    indice_imputados.setdefault(exp_act, []).append({
+                        "Etapa": etapa_act,
+                        "SIAF": siaf_val,
+                        "OS": os_val,
+                        "Persona": pers_val,
+                        "Genérica": gen_val,
+                        "Estado_GASTO": estado_g,
+                        "Detalle_GASTO": detalle_val,
+                        "Relacionados": " | ".join(otros_fila) if otros_fila else "Único en fila"
+                    })
+
+        filas_imp = []
+        for exp_cod, regs_g in indice_imputados.items():
+            info_s = mapa_siged.get(exp_cod) or mapa_ua_loc.get(exp_cod) or {}
+            etapas_unicas = " / ".join(dict.fromkeys(r["Etapa"] for r in regs_g))
+            siafs_unicos = ", ".join(dict.fromkeys(r["SIAF"] for r in regs_g if r["SIAF"]))
+            os_unicos = ", ".join(dict.fromkeys(r["OS"] for r in regs_g if r["OS"]))
+            personas_unicas = " / ".join(dict.fromkeys(r["Persona"] for r in regs_g if r["Persona"]))
+            genericas_unicas = " / ".join(dict.fromkeys(r["Genérica"] for r in regs_g if r["Genérica"]))
+            estados_unicos = " / ".join(dict.fromkeys(r["Estado_GASTO"] for r in regs_g if r["Estado_GASTO"]))
+            rels_unicos = " ; ".join(dict.fromkeys(r["Relacionados"] for r in regs_g if r["Relacionados"] != "Único en fila"))
+            detalles_g = " | ".join(dict.fromkeys(r["Detalle_GASTO"] for r in regs_g if r["Detalle_GASTO"]))
+
+            filas_imp.append({
+                "Número de registro": exp_cod,
+                "Fecha de creación": info_s.get("Fecha de creación", ""),
+                "Área": info_s.get("Área", "UA/GASTO" if exp_cod in mapa_ua_loc else "GASTO"),
+                "TIPO_GESTION": info_s.get("TIPO_GESTION", "IMPUTADO EN GASTO"),
+                "Etapa_GASTO": etapas_unicas,
+                "SIAF": siafs_unicos,
+                "OS": os_unicos,
+                "Persona_GASTO": personas_unicas,
+                "Genérica_GASTO": genericas_unicas,
+                "Estado_GASTO": estados_unicos,
+                "Asunto": info_s.get("Asunto", detalles_g if detalles_g else "(Registrado directamente en GASTO)"),
+                "Ubicación Área": info_s.get("Ubicación Área", ""),
+                "Ubicación Persona": info_s.get("Ubicación Persona", ""),
+                "Expedientes_Relacionados": rels_unicos if rels_unicos else "Sin otros expedientes en fila"
+            })
+
+        df_imputados_loc = pd.DataFrame(filas_imp)
+        if not df_imputados_loc.empty:
+            df_imputados_loc["Fecha_Creacion_DT"] = parsear_fec_loc(df_imputados_loc["Fecha de creación"])
 
         exps_usados_loc = set(exps_g_set)
         if not df_anulados_loc.empty:
             col_anul = df_anulados_loc.columns[0]
             vals_a = df_anulados_loc[col_anul].dropna().astype(str).str.strip().str.upper()
             exps_usados_loc.update(v for v in vals_a if v.startswith("202"))
-
-        df_siged_loc["Número de registro"] = df_siged_loc["Número de registro"].astype(str).str.strip().str.upper()
-        df_siged_loc["TIPO_GESTION"] = df_siged_loc["TIPO_GESTION"].fillna("").astype(str).str.strip()
-        df_siged_loc.loc[df_siged_loc["TIPO_GESTION"].isin(["", "0", "nan", "None"]), "TIPO_GESTION"] = "81. TÉCNICO RESIDUAL"
 
         df_pend_loc = df_siged_loc[~df_siged_loc["Número de registro"].isin(exps_usados_loc)].copy()
 
@@ -1234,12 +1330,6 @@ with tab_mod_siged:
 
         filas_oc = []
         if "Observación" in df_siged_loc.columns:
-            mapa_ua_loc = {}
-            if not df_ua_loc.empty and "Número de registro" in df_ua_loc.columns:
-                for _, rua in df_ua_loc.iterrows():
-                    d_ua = rua.to_dict()
-                    mapa_ua_loc[str(d_ua.get("Número de registro", "")).strip().upper()] = d_ua
-
             exps_ya_pend = set(df_pend_loc["Número de registro"])
             for _, r_orig in df_siged_loc.iterrows():
                 exp_orig = str(r_orig.get("Número de registro", "")).strip().upper()
@@ -1287,7 +1377,6 @@ with tab_mod_siged:
                                 "Sugerencia_GASTO": f"✈️ Asociado a solicitud {exp_orig}{pers_gasto}{nota_flex} -> Registrar en Exp.Devengado (Obs: {obs[:80]})"
                             })
 
-
         def sugerir_imp_loc(row):
             asunto = str(row.get("Asunto", ""))
             tipo = str(row.get("TIPO_GESTION", ""))
@@ -1313,13 +1402,6 @@ with tab_mod_siged:
                             return f"📄 Cuota pendiente -> {pers} ({rg.get('OS', '')} | Mes {rg.get('Mes.Devengue', '')})"
             return "🆕 Nuevo registro para GASTO"
 
-        def parsear_fec_loc(serie):
-            return serie.apply(
-                lambda x: pd.to_datetime(x, unit="D", origin="1899-12-30")
-                if isinstance(x, (int, float)) and x > 20000
-                else pd.to_datetime(str(x).strip(), dayfirst=True, errors="coerce")
-            )
-
         df_pg = df_pend_loc[df_pend_loc["TIPO_GESTION"].isin(rubros_gasto)].copy()
         if not df_pg.empty:
             df_pg["Sugerencia_GASTO"] = df_pg.apply(sugerir_imp_loc, axis=1)
@@ -1334,10 +1416,13 @@ with tab_mod_siged:
         else:
             df_pg["Fecha_Creacion_DT"] = pd.NaT
 
-        df_ot = df_siged_loc[~df_siged_loc["TIPO_GESTION"].isin(rubros_gasto)].copy()
+        df_ot = df_siged_loc[
+            (~df_siged_loc["TIPO_GESTION"].isin(rubros_gasto)) &
+            (~df_siged_loc["Número de registro"].isin(exps_usados_loc))
+        ].copy()
         df_ot["Fecha_Creacion_DT"] = parsear_fec_loc(df_ot["Fecha de creación"])
 
-        return df_siged_loc, df_gasto_loc, df_pend_loc, df_pg, df_ot
+        return df_siged_loc, df_gasto_loc, df_pend_loc, df_pg, df_ot, df_imputados_loc
 
     rubros_gasto = [
         "01. PASAJES", "01. PASAJES (DEVENGUE UA)", "02. VIÁTICOS", "02. VIÁTICOS PAGADOS",
@@ -1345,13 +1430,99 @@ with tab_mod_siged:
         "04. ENTREGABLE", "05. CONTRATACIONES", "05. EL PERUANO"
     ]
 
-    df_siged, df_gasto, df_pendientes, df_pend_gasto, df_otros_siged = obtener_bandejas_siged_cacheadas()
+    df_siged, df_gasto, df_pendientes, df_pend_gasto, df_otros_siged, df_imputados = obtener_bandejas_siged_cacheadas()
     if df_siged.empty:
         st.info("Presiona **🔄 Sincronizar SIGED (API SUNASS)** o sube los `.xls` de SIGED para comenzar.")
         st.stop()
 
 
-    # Cálculo ejecutivo del día para el banner superior
+    # =================================================================
+    # BUSCADOR INTELIGENTE TIPO GOOGLE (EXPEDIENTE, SIAF, OS, ASUNTO)
+    # =================================================================
+    c_busq, c_limp_busq = st.columns([5.2, 0.8])
+    with c_busq:
+        query_google = st.text_input(
+            "Buscador Global SIGED & GASTO",
+            placeholder="🔎 Buscar tipo Google: ej. 'SIAF 5420', '2026-E01-04512', 'OS 124', nombre de proveedor o palabras del asunto...",
+            key="buscador_google_siged",
+            label_visibility="collapsed"
+        )
+    with c_limp_busq:
+        if st.button("✖ Limpiar", use_container_width=True, key="btn_limp_google"):
+            st.session_state.buscador_google_siged = ""
+            st.rerun()
+
+    if query_google and query_google.strip():
+        terminos = [t.strip().lower() for t in query_google.strip().split() if t.strip()]
+
+        df_u_imp = df_imputados.copy() if not df_imputados.empty else pd.DataFrame()
+        if not df_u_imp.empty:
+            df_u_imp["Estado_Cruce"] = "✅ IMPUTADO (" + df_u_imp["Etapa_GASTO"].astype(str) + ")"
+
+        exps_ya_en_u = set(df_u_imp["Número de registro"]) if not df_u_imp.empty else set()
+
+        df_u_pg = df_pend_gasto[~df_pend_gasto["Número de registro"].isin(exps_ya_en_u)].copy() if not df_pend_gasto.empty else pd.DataFrame()
+        if not df_u_pg.empty:
+            df_u_pg["Estado_Cruce"] = "🆕 POR IMPUTAR"
+            df_u_pg["Etapa_GASTO"] = "Pendiente registro"
+            df_u_pg["SIAF"] = ""
+            df_u_pg["OS"] = ""
+            df_u_pg["Persona_GASTO"] = ""
+            df_u_pg["Expedientes_Relacionados"] = df_u_pg.get("Sugerencia_GASTO", "")
+            exps_ya_en_u.update(df_u_pg["Número de registro"])
+
+        df_u_ot = df_otros_siged[~df_otros_siged["Número de registro"].isin(exps_ya_en_u)].copy() if not df_otros_siged.empty else pd.DataFrame()
+        if not df_u_ot.empty:
+            df_u_ot["Estado_Cruce"] = "📁 OTROS / TÉCNICO"
+            df_u_ot["Etapa_GASTO"] = "No aplica / Sin imputar"
+            df_u_ot["SIAF"] = ""
+            df_u_ot["OS"] = ""
+            df_u_ot["Persona_GASTO"] = ""
+            df_u_ot["Expedientes_Relacionados"] = ""
+
+        df_universo = pd.concat([df_u_imp, df_u_pg, df_u_ot], ignore_index=True)
+
+        if not df_universo.empty:
+            cols_busqueda = [
+                "Número de registro", "Asunto", "Observación", "SIAF", "OS",
+                "Persona_GASTO", "Etapa_GASTO", "TIPO_GESTION", "Ubicación Área",
+                "Ubicación Persona", "Expedientes_Relacionados", "Administrado"
+            ]
+            cols_busqueda = [c for c in cols_busqueda if c in df_universo.columns]
+            texto_indexado = (
+                df_universo[cols_busqueda]
+                .fillna("")
+                .astype(str)
+                .agg(" ".join, axis=1)
+                .str.lower()
+            )
+            if "SIAF" in df_universo.columns:
+                texto_indexado = texto_indexado + " siaf " + df_universo["SIAF"].fillna("").astype(str).str.lower()
+            if "OS" in df_universo.columns:
+                texto_indexado = texto_indexado + " os " + df_universo["OS"].fillna("").astype(str).str.lower()
+
+            mask_g = pd.Series(True, index=df_universo.index)
+            for term in terminos:
+                mask_g &= texto_indexado.str.contains(re.escape(term), na=False)
+
+            res_google = df_universo[mask_g].copy()
+            st.markdown(f"#### 🔎 Resultados de búsqueda para *«{query_google.strip()}»* ({len(res_google)} coincidencias)")
+
+            if res_google.empty:
+                st.warning("No se encontraron expedientes, SIAF ni asuntos que coincidan con todos los términos buscados.")
+            else:
+                cols_g_show = [
+                    "Número de registro", "Estado_Cruce", "Fecha de creación",
+                    "SIAF", "OS", "Persona_GASTO", "Asunto",
+                    "Ubicación Área", "Ubicación Persona", "Expedientes_Relacionados"
+                ]
+                cols_g_show = [c for c in cols_g_show if c in res_google.columns]
+                st.dataframe(res_google[cols_g_show], use_container_width=True, hide_index=True)
+            st.markdown("---")
+
+    # =================================================================
+    # BANNER EJECUTIVO Y 4 TARJETAS MÉTRICAS
+    # =================================================================
     hoy_str = pd.Timestamp.now(tz="America/Lima").strftime("%d/%m/%Y")
     fec_otras_validas = df_otros_siged["Fecha_Creacion_DT"].dropna()
     n_hoy_gasto = int((df_pend_gasto["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y") == hoy_str).sum()) if not df_pend_gasto.empty else 0
@@ -1365,13 +1536,12 @@ with tab_mod_siged:
         n_ult = int((fec_otras_validas.dt.strftime("%d/%m/%Y") == ult_f).sum()) if not fec_otras_validas.empty else 0
         msg_hoy = f"Hoy aún sin ingresos nuevos; último corte (<b>{ult_f}</b>) tuvo <b>{n_ult} expedientes</b>."
 
-
     color_b_sig = "#F59E0B" if len(df_pend_gasto) > 0 else "#10B981"
     icono_b_sig = "📋" if len(df_pend_gasto) > 0 else "🌟"
     st.markdown(f"""
     <div style="background-color: var(--secondary-background-color); border-radius: 16px; padding: 14px 16px; margin: 4px 0 12px 0; border: 1px solid rgba(128,128,128,0.15); border-left: 5px solid {color_b_sig}; box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
         <div style="font-size: 0.93rem;">
-            {icono_b_sig} Tienes <b>{len(df_pend_gasto)} expedientes de registro</b> en Gasto y {msg_hoy}
+            {icono_b_sig} Tienes <b>{len(df_pend_gasto)} expedientes por imputar</b> en Gasto, <b>{len(df_imputados):,} ya imputados</b> y {msg_hoy}
         </div>
     </div>
     """, unsafe_allow_html=True)
@@ -1382,29 +1552,40 @@ with tab_mod_siged:
 
     ult_fec_o = fec_otras_validas.max().strftime("%d/%m/%Y") if not fec_otras_validas.empty else "sin fecha"
     n_ult_o = int((fec_otras_validas.dt.strftime("%d/%m/%Y") == ult_fec_o).sum()) if not fec_otras_validas.empty else 0
+    n_filas_gasto = len(df_gasto) if not df_gasto.empty else 0
 
-    s1, s2, s3 = st.columns(3)
-    s1.metric("📥 Expedientes SIGED", f"{len(df_siged):,}")
+    s1, s2, s3, s4 = st.columns(4)
+    s1.metric("📥 Total SIGED", f"{len(df_siged):,}")
     s2.metric(
-        "🆕 Pendientes GASTO",
+        "✅ Imputados (en GASTO)",
+        f"{len(df_imputados):,}",
+        f"En {n_filas_gasto:,} filas de GASTO",
+        delta_color="off"
+    )
+    s3.metric(
+        "🆕 Por Imputar (GASTO)",
         f"{len(df_pend_gasto):,}",
         f"{n_ult_g} el {ult_fec_g}" if n_ult_g > 0 else "Sin ingresos recientes",
         delta_color="normal" if n_ult_g > 0 else "off"
     )
-    s3.metric(
-        "📅 Otros / Presupuesto / Técnico",
+    s4.metric(
+        "📅 Otros / Presup. / Técnico",
         f"{len(df_otros_siged):,}",
         f"{n_ult_o} el {ult_fec_o}" if n_ult_o > 0 else "Sin registros recientes",
         delta_color="normal" if n_ult_o > 0 else "off"
     )
 
-    def construir_opciones_mes(df_base):
+        def construir_opciones_mes(df_base):
+        if df_base.empty or "Fecha_Creacion_DT" not in df_base.columns:
+            return ["Todos los meses"]
         fechas_validas = df_base["Fecha_Creacion_DT"].dropna().sort_values(ascending=False)
         if fechas_validas.empty:
             return ["Todos los meses"]
         return ["Todos los meses"] + list(dict.fromkeys(fechas_validas.dt.strftime("%m/%Y")))
 
     def construir_opciones_dia(df_base, mes_sel):
+        if df_base.empty or "Fecha_Creacion_DT" not in df_base.columns:
+            return ["Todas las fechas"]
         fechas_validas = df_base["Fecha_Creacion_DT"].dropna().sort_values(ascending=False)
         if mes_sel and mes_sel != "Todos los meses":
             fechas_validas = fechas_validas[fechas_validas.dt.strftime("%m/%Y") == mes_sel]
@@ -1444,9 +1625,10 @@ with tab_mod_siged:
         "UA | Recibido", "UA | Enviado"
     ]
 
-    t_bandeja, t_diario, t_gestion, t_vuelos, t_viaticos = st.tabs([
-        "🆕 Bandeja GASTO (SIGED2)",
-        "📅 Explorador Diario (Todos los demás)",
+    t_bandeja, t_imputados, t_diario, t_gestion, t_vuelos, t_viaticos = st.tabs([
+        "🆕 Por Imputar (GASTO)",
+        "✅ Imputados (Trazabilidad)",
+        "📅 Explorador Diario (Otros)",
         "📊 Por Tipo de Gestión",
         "✈️ Vuelos (USD/PEN)",
         "🧳 Viáticos y Rendiciones"
@@ -1502,7 +1684,6 @@ with tab_mod_siged:
         df_b = aplicar_filtro_mes_dia(df_b, sel_mes_g, sel_fec_g)
         df_b = aplicar_filtro_origen(df_b, sel_orig_g)
 
-
         if df_b.empty:
             st.success("🎉 ¡Cero expedientes pendientes para los filtros seleccionados!")
         else:
@@ -1521,9 +1702,49 @@ with tab_mod_siged:
                     {"selector": "th:nth-child(8), td:nth-child(8)", "props": [("min-width", "160px"), ("max-width", "280px"), ("white-space", "normal !important")]}
                 ])
             )
-            html_b = f"<div style='overflow-x: auto;  border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_b.hide(axis='index').to_html()}</div>"
+            html_b = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_b.hide(axis='index').to_html()}</div>"
             st.markdown(html_b, unsafe_allow_html=True)
+            
+    with t_imputados:
+        if df_imputados.empty:
+            st.info("No se detectaron expedientes imputados en la pestaña GASTO.")
+        else:
+            etapas_disp = ["Todas las etapas"] + sorted(df_imputados["Etapa_GASTO"].dropna().unique().tolist())
+            gens_disp = ["Todas las genéricas"] + sorted([g for g in df_imputados["Genérica_GASTO"].dropna().unique().tolist() if str(g).strip()])
+            estados_disp = ["Todos los estados"] + sorted([e for e in df_imputados["Estado_GASTO"].dropna().unique().tolist() if str(e).strip()])
 
+            i1, i2, i3, i4 = st.columns([1.2, 1.0, 1.0, 1.3])
+            with i1:
+                sel_etapa_i = st.selectbox("Etapa en GASTO", etapas_disp, key="f_etapa_imp")
+            with i2:
+                sel_gen_i = st.selectbox("Genérica / Rubro GASTO", gens_disp, key="f_gen_imp")
+            with i3:
+                sel_est_i = st.selectbox("Estado GASTO", estados_disp, key="f_est_imp")
+            with i4:
+                filtro_txt_i = st.text_input("Filtrar imputados (SIAF, SIGED, Persona, OS...)", key="f_txt_imp")
+
+            df_imp_view = df_imputados.copy()
+            if sel_etapa_i != "Todas las etapas":
+                df_imp_view = df_imp_view[df_imp_view["Etapa_GASTO"] == sel_etapa_i]
+            if sel_gen_i != "Todas las genéricas":
+                df_imp_view = df_imp_view[df_imp_view["Genérica_GASTO"] == sel_gen_i]
+            if sel_est_i != "Todos los estados":
+                df_imp_view = df_imp_view[df_imp_view["Estado_GASTO"] == sel_est_i]
+            if filtro_txt_i and filtro_txt_i.strip():
+                t_low = filtro_txt_i.strip().lower()
+                blob_i = df_imp_view.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
+                df_imp_view = df_imp_view[blob_i.str.contains(re.escape(t_low), na=False)]
+
+            df_imp_view = df_imp_view.sort_values(by=["Fecha_Creacion_DT", "Número de registro"], ascending=[False, False])
+            st.caption(f"Mostrando **{len(df_imp_view):,}** expedientes imputados en GASTO y sus vínculos entre etapas.")
+
+            cols_imp_show = [
+                "Número de registro", "Etapa_GASTO", "SIAF", "OS",
+                "Persona_GASTO", "Genérica_GASTO", "Estado_GASTO",
+                "Asunto", "Expedientes_Relacionados"
+            ]
+            cols_imp_show = [c for c in cols_imp_show if c in df_imp_view.columns]
+            st.dataframe(df_imp_view[cols_imp_show], use_container_width=True, hide_index=True)
 
     with t_diario:
         tipos_disp = ["Todos los demás"] + sorted(df_otros_siged["TIPO_GESTION"].dropna().astype(str).unique().tolist())
@@ -1576,7 +1797,6 @@ with tab_mod_siged:
         df_d = aplicar_filtro_mes_dia(df_d, sel_mes_o, sel_fec_o)
         df_d = aplicar_filtro_origen(df_d, sel_orig_o)
 
-
         df_d["_orden_tg"] = pd.to_numeric(df_d["TIPO_GESTION"].astype(str).str.extract(r"^(\d+)")[0], errors="coerce").fillna(9999)
         df_d = df_d.sort_values(by=["Fecha_Creacion_DT", "_orden_tg", "Número de registro"], ascending=[False, True, True])
 
@@ -1598,21 +1818,25 @@ with tab_mod_siged:
                     {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("min-width", "160px"), ("max-width", "340px"), ("white-space", "normal !important")]}
                 ])
             )
-            html_d = f"<div style='overflow-x: auto;  border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_d.hide(axis='index').to_html()}</div>"
+            html_d = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_d.hide(axis='index').to_html()}</div>"
             st.markdown(html_d, unsafe_allow_html=True)
-
-
 
     with t_gestion:
         res_tg = df_siged.groupby("TIPO_GESTION", as_index=False).agg(
             Total_SIGED=("Número de registro", "count")
         ).sort_values("Total_SIGED", ascending=False)
-        pend_tg = df_pendientes.groupby("TIPO_GESTION", as_index=False).agg(
-            Pendientes=("Número de registro", "count")
+
+        imp_tg = df_siged[df_siged["Número de registro"].isin(exps_gasto_set)].groupby("TIPO_GESTION", as_index=False).agg(
+            Imputados=("Número de registro", "count")
         )
-        res_tg = res_tg.merge(pend_tg, on="TIPO_GESTION", how="left").fillna({"Pendientes": 0})
-        res_tg["Pendientes"] = res_tg["Pendientes"].astype(int)
+        pend_tg = df_pendientes.groupby("TIPO_GESTION", as_index=False).agg(
+            Sin_Imputar=("Número de registro", "count")
+        )
+        res_tg = res_tg.merge(imp_tg, on="TIPO_GESTION", how="left").merge(pend_tg, on="TIPO_GESTION", how="left").fillna(0)
+        res_tg["Imputados"] = res_tg["Imputados"].astype(int)
+        res_tg["Sin_Imputar"] = res_tg["Sin_Imputar"].astype(int)
         st.dataframe(res_tg, use_container_width=True, hide_index=True)
+        
 
     with t_vuelos:
         if df_gasto.empty or "Genérica" not in df_gasto.columns:
@@ -1641,10 +1865,12 @@ with tab_mod_siged:
             st.dataframe(res_viat, use_container_width=True, hide_index=True)
 
     @st.cache_data(ttl=600)
-    def generar_excel_siged_bytes(_df_pg, _df_ot, _df_sig, _df_gas):
+    def generar_excel_siged_bytes(_df_pg, _df_imp, _df_ot, _df_sig, _df_gas):
         buf = io.BytesIO()
         with pd.ExcelWriter(buf, engine='openpyxl') as writer:
-            _df_pg.drop(columns=["Fecha_Creacion_DT"], errors="ignore").to_excel(writer, index=False, sheet_name='Pendientes_GASTO')
+            _df_pg.drop(columns=["Fecha_Creacion_DT"], errors="ignore").to_excel(writer, index=False, sheet_name='Por_Imputar_GASTO')
+            if not _df_imp.empty:
+                _df_imp.drop(columns=["Fecha_Creacion_DT"], errors="ignore").to_excel(writer, index=False, sheet_name='Imputados_Trazabilidad')
             _df_ot.drop(columns=["Fecha_Creacion_DT"], errors="ignore").to_excel(writer, index=False, sheet_name='Otros_SIGED')
             _df_sig.to_excel(writer, index=False, sheet_name='SIGED_Completo')
             if not _df_gas.empty:
@@ -1653,7 +1879,7 @@ with tab_mod_siged:
 
     st.download_button(
         label="📥 Descargar Reporte SIGED & Cruce (.xlsx)",
-        data=generar_excel_siged_bytes(df_pend_gasto, df_otros_siged, df_siged, df_gasto),
+        data=generar_excel_siged_bytes(df_pend_gasto, df_imputados, df_otros_siged, df_siged, df_gasto),
         file_name=f"SUNASS_SIGED_Cruce_{datetime.now().strftime('%Y-%m-%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True
