@@ -191,20 +191,27 @@ def clasificar_tipo_gestion(row):
     ]
     excl_cont = [
         "airhsp", "de listado", "personal", "firma", "plan maestro", "requerimiento de informacion",
-        "requerimiento de información", "clausula para", "cláusula para", "lineamientos para",
+        "requerimiento de información", "requerimiento urgente", "plan anual de contrataciones",
+        "clausula para", "cláusula para", "lineamientos para",
         "lineamiento para", "requerimiento base", "estructura de requerimiento",
         "modificación presupuest", "plaza cas", "entregable"
     ]
+    esPAC = (
+        ("plan anual de contrataciones" in txt_norm or " pac " in f" {txt_norm} ")
+        and not any(e in txt_norm for e in ["airhsp", "terminos de referencia", "términos de referencia"])
+    )
     esContratacion = (
         any(a in areaE for a in areas_cont)
         and any(k in txt for k in kws_cont)
         and not any(e in txt for e in excl_cont)
+        and not esPAC
     )
 
     esPeruano = "peruano" in txt
     esCMN = (
         any(k in txt for k in ["cmn", "fase", "inclusión", "exclusión", "cuadro multianual", "de necesidades"])
         and not any(e in txt for e in ["airhsp", "terminos de referencia", "términos de referencia", "cambio de denominación"])
+        and not esPAC
     )
     esPlaneamiento = (
         any(k in txt for k in ["plan", "programacion", "programación", "poi", "pei", "memoria"])
@@ -212,7 +219,9 @@ def clasificar_tipo_gestion(row):
             "reprogramación", "reporte de avance", "reprogramacion", "vacacion", "servicio",
             "base", "maestro", "inversion", "planta", "asistencia tecnica", "asistencia técnica", "asistencias técnicas"
         ])
+        and not esPAC
     )
+
     esPresupuesto = (
         any(k in txt for k in ["presupuest", "certificacion", "certificación", "ejecucion", "rebaja", "certificado", "ccp"])
         or ("ampliacion" in txt_norm and "pasaje" in txt_norm)
@@ -234,10 +243,12 @@ def clasificar_tipo_gestion(row):
         return "03. RENDICIONES", subtipo
     if esEntregable:
         return "04. ENTREGABLE", subtipo
-    if esContratacion and not esPresupuesto:
-        return "05. CONTRATACIONES", subtipo
     if esPeruano and not esPresupuesto:
         return "05. EL PERUANO", subtipo
+    if esPAC:
+        return "06. PAC", subtipo
+    if esContratacion and not esPresupuesto:
+        return "05. CONTRATACIONES", subtipo
     if esCMN:
         return "06. CMN", subtipo
     if esPlaneamiento:
