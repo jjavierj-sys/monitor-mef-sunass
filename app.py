@@ -885,9 +885,9 @@ with tab_mod_mef:
             def sombrear_totales(row):
                 prog_val = str(row["Programa"]).strip()
                 if prog_val == "TOTAL GENERAL":
-                    return ["background-color: rgba(59, 130, 246, 0.14); font-weight: 800; border-top: 2px solid rgba(59, 130, 246, 0.45); border-bottom: 2px solid rgba(59, 130, 246, 0.45);"] * len(row)
+                    return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD; border-bottom: 2px solid #93C5FD;"] * len(row)
                 if prog_val.startswith("Total "):
-                    return ["background-color: rgba(128, 128, 128, 0.12); font-weight: 700; border-top: 1px solid rgba(128, 128, 128, 0.35); border-bottom: 1px solid rgba(128, 128, 128, 0.35);"] * len(row)
+                    return ["background-color: #F1F5F9; color: #0F172A; font-weight: 700; border-top: 1px solid #CBD5E1; border-bottom: 1px solid #CBD5E1;"] * len(row)
                 return [""] * len(row)
 
             fmt_dict = {}
@@ -900,12 +900,15 @@ with tab_mod_mef:
                 styler = styler.map(lambda v, col=c: estilo_celda(v, col), subset=[c])
 
             styler = styler.set_table_styles([
-                {"selector": "table", "props": [("width", "100%"), ("border-collapse", "collapse"), ("font-size", "0.82rem")]},
-                {"selector": "th", "props": [("background-color", "rgba(59, 130, 246, 0.12)"), ("color", "inherit"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "right !important"), ("white-space", "nowrap"), ("position", "sticky"), ("top", "0"), ("z-index", "2")]},
-                {"selector": "th:nth-child(1), th:nth-child(2)", "props": [("text-align", "left !important")]},
+                {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.81rem")]},
+                {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "right !important"), ("white-space", "nowrap"), ("position", "sticky"), ("top", "0"), ("z-index", "3")]},
+                {"selector": "th:nth-child(1)", "props": [("text-align", "left !important"), ("position", "sticky"), ("left", "0"), ("z-index", "5"), ("min-width", "68px"), ("max-width", "68px")]},
+                {"selector": "th:nth-child(2)", "props": [("text-align", "left !important"), ("position", "sticky"), ("left", "68px"), ("z-index", "5"), ("min-width", "260px"), ("max-width", "260px"), ("border-right", "2px solid rgba(59, 130, 246, 0.25)")]},
                 {"selector": "td", "props": [("padding", "6px 10px"), ("text-align", "right !important"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("text-align", "left !important")]}
+                {"selector": "td:nth-child(1)", "props": [("text-align", "left !important"), ("position", "sticky"), ("left", "0"), ("z-index", "2"), ("background-color", "var(--background-color, #FFFFFF)"), ("min-width", "68px"), ("max-width", "68px")]},
+                {"selector": "td:nth-child(2)", "props": [("text-align", "left !important"), ("position", "sticky"), ("left", "68px"), ("z-index", "2"), ("background-color", "var(--background-color, #FFFFFF)"), ("min-width", "260px"), ("max-width", "260px"), ("white-space", "normal !important"), ("border-right", "2px solid rgba(59, 130, 246, 0.25)")]}
             ])
+
             html_out = f"<div style='overflow-x: auto; max-height: 540px; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler.hide(axis='index').to_html()}</div>"
             st.markdown(html_out, unsafe_allow_html=True)
 
