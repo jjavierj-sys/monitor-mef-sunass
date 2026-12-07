@@ -1517,8 +1517,19 @@ with tab_mod_siged:
                     "Ubicación Área", "Ubicación Persona", "Expedientes_Relacionados"
                 ]
                 cols_g_show = [c for c in cols_g_show if c in res_google.columns]
-                st.dataframe(res_google[cols_g_show], use_container_width=True, hide_index=True)
-            st.markdown("---")
+                styler_g = (
+                    res_google[cols_g_show].style
+                    .set_table_styles([
+                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem"), ("table-layout", "auto")]},
+                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
+                        {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "break-word")]},
+                        {"selector": "td:nth-child(1)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
+                        {"selector": "td:nth-child(7)", "props": [("min-width", "200px"), ("max-width", "340px")]},
+                        {"selector": "td:last-child", "props": [("min-width", "210px"), ("max-width", "360px")]}
+                    ])
+                )
+                html_g = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_g.hide(axis='index').to_html()}</div>"
+                st.markdown(html_g, unsafe_allow_html=True)
 
     # =================================================================
     # BANNER EJECUTIVO Y 4 TARJETAS MÉTRICAS
@@ -1745,7 +1756,30 @@ with tab_mod_siged:
                 "Asunto", "Expedientes_Relacionados"
             ]
             cols_imp_show = [c for c in cols_imp_show if c in df_imp_view.columns]
-            st.dataframe(df_imp_view[cols_imp_show], use_container_width=True, hide_index=True)
+
+            def estilo_estado_gasto(val):
+                v = str(val).upper()
+                if "DEVENGADO" in v and "POR" not in v:
+                    return "color: #059669; font-weight: 700;"
+                if "POR DEVENGAR" in v or "PENDIENTE" in v:
+                    return "color: #D97706; font-weight: 700;"
+                return "font-weight: 600;"
+
+            styler_imp = (
+                df_imp_view[cols_imp_show].style
+                .map(estilo_estado_gasto, subset=["Estado_GASTO"] if "Estado_GASTO" in cols_imp_show else [])
+                .set_table_styles([
+                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem"), ("table-layout", "auto")]},
+                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
+                    {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "break-word")]},
+                    {"selector": "td:nth-child(1)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
+                    {"selector": "td:nth-child(3), td:nth-child(4)", "props": [("white-space", "nowrap !important")]},
+                    {"selector": "td:nth-child(8)", "props": [("min-width", "210px"), ("max-width", "350px")]},
+                    {"selector": "td:nth-child(9)", "props": [("min-width", "220px"), ("max-width", "380px"), ("color", "#1E40AF")]}
+                ])
+            )
+            html_imp = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_imp.hide(axis='index').to_html()}</div>"
+            st.markdown(html_imp, unsafe_allow_html=True)
 
     with t_diario:
         tipos_disp = ["Todos los demás"] + sorted(df_otros_siged["TIPO_GESTION"].dropna().astype(str).unique().tolist())
