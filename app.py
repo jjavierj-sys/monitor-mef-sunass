@@ -918,42 +918,64 @@ with tab_mod_mef:
             if df_d_td.empty:
                 st.info("Sin partidas con PIM > 0 para los filtros seleccionados.")
             else:
-                cols_rub = ["PIA", "PIM", "Certificacion", "Compromiso", "AtencionMensual", "Devengado", "Girado"]
+                cols_rub = ["PIM", "Certificacion", "Compromiso", "AtencionMensual", "Devengado", "Girado"]
                 grp_d = df_d_td.groupby(["Programa", "EspecificaCompleta"], as_index=False)[cols_rub].sum()
-                grp_d["PIM - DEV"] = grp_d["PIM"] - grp_d["Devengado"]
-                grp_d["%Ejec."] = grp_d.apply(lambda r: (r["Devengado"] / r["PIM"] * 100) if r["PIM"] > 0 else 0.0, axis=1)
+
+                def agregar_brechas_diario(d):
+                    d["PIM-CERT"] = d["PIM"] - d["Certificacion"]
+                    d["CERT-COMP"] = d["Certificacion"] - d["Compromiso"]
+                    d["COMP-CM"] = d["Compromiso"] - d["AtencionMensual"]
+                    d["CM-DEV"] = d["AtencionMensual"] - d["Devengado"]
+                    d["DEV-GIR"] = d["Devengado"] - d["Girado"]
+                    d["PIM-DEV"] = d["PIM"] - d["Devengado"]
+                    d["%Ejec."] = d.apply(lambda r: (r["Devengado"] / r["PIM"] * 100) if r["PIM"] > 0 else 0.0, axis=1)
+                    return d
+
+                grp_d = agregar_brechas_diario(grp_d)
 
                 filas_d = []
                 for prog, sub in grp_d.groupby("Programa"):
                     for _, r in sub.iterrows():
                         filas_d.append({
                             "Programa": prog, "Específica": r["EspecificaCompleta"],
-                            "PIA": r["PIA"], "PIM": r["PIM"], "Certificación": r["Certificacion"],
+                            "PIM": r["PIM"], "Certificación": r["Certificacion"],
                             "Compromiso": r["Compromiso"], "At. Mensual": r["AtencionMensual"],
                             "Devengado": r["Devengado"], "Girado": r["Girado"],
-                            "PIM - DEV": r["PIM - DEV"], "%Ejec.": r["%Ejec."]
+                            "PIM-CERT": r["PIM-CERT"], "CERT-COMP": r["CERT-COMP"],
+                            "COMP-CM": r["COMP-CM"], "CM-DEV": r["CM-DEV"],
+                            "DEV-GIR": r["DEV-GIR"], "PIM-DEV": r["PIM-DEV"],
+                            "%Ejec.": r["%Ejec."]
                         })
-                    p_pim, p_dev = sub["PIM"].sum(), sub["Devengado"].sum()
+                    p_pim, p_cert, p_comp = sub["PIM"].sum(), sub["Certificacion"].sum(), sub["Compromiso"].sum()
+                    p_cm, p_dev, p_gir = sub["AtencionMensual"].sum(), sub["Devengado"].sum(), sub["Girado"].sum()
                     filas_d.append({
                         "Programa": f"Total {prog}", "Específica": "",
-                        "PIA": sub["PIA"].sum(), "PIM": p_pim, "Certificación": sub["Certificacion"].sum(),
-                        "Compromiso": sub["Compromiso"].sum(), "At. Mensual": sub["AtencionMensual"].sum(),
-                        "Devengado": p_dev, "Girado": sub["Girado"].sum(),
-                        "PIM - DEV": p_pim - p_dev, "%Ejec.": (p_dev / p_pim * 100) if p_pim > 0 else 0.0
+                        "PIM": p_pim, "Certificación": p_cert,
+                        "Compromiso": p_comp, "At. Mensual": p_cm,
+                        "Devengado": p_dev, "Girado": p_gir,
+                        "PIM-CERT": p_pim - p_cert, "CERT-COMP": p_cert - p_comp,
+                        "COMP-CM": p_comp - p_cm, "CM-DEV": p_cm - p_dev,
+                        "DEV-GIR": p_dev - p_gir, "PIM-DEV": p_pim - p_dev,
+                        "%Ejec.": (p_dev / p_pim * 100) if p_pim > 0 else 0.0
                     })
 
-                t_pim, t_dev = grp_d["PIM"].sum(), grp_d["Devengado"].sum()
+                t_pim, t_cert, t_comp = grp_d["PIM"].sum(), grp_d["Certificacion"].sum(), grp_d["Compromiso"].sum()
+                t_cm, t_dev, t_gir = grp_d["AtencionMensual"].sum(), grp_d["Devengado"].sum(), grp_d["Girado"].sum()
                 filas_d.append({
                     "Programa": "TOTAL GENERAL", "Específica": "",
-                    "PIA": grp_d["PIA"].sum(), "PIM": t_pim, "Certificación": grp_d["Certificacion"].sum(),
-                    "Compromiso": grp_d["Compromiso"].sum(), "At. Mensual": grp_d["AtencionMensual"].sum(),
-                    "Devengado": t_dev, "Girado": grp_d["Girado"].sum(),
-                    "PIM - DEV": t_pim - t_dev, "%Ejec.": (t_dev / t_pim * 100) if t_pim > 0 else 0.0
+                    "PIM": t_pim, "Certificación": t_cert,
+                    "Compromiso": t_comp, "At. Mensual": t_cm,
+                    "Devengado": t_dev, "Girado": t_gir,
+                    "PIM-CERT": t_pim - t_cert, "CERT-COMP": t_cert - t_comp,
+                    "COMP-CM": t_comp - t_cm, "CM-DEV": t_cm - t_dev,
+                    "DEV-GIR": t_dev - t_gir, "PIM-DEV": t_pim - t_dev,
+                    "%Ejec.": (t_dev / t_pim * 100) if t_pim > 0 else 0.0
                 })
 
                 df_show_d = pd.DataFrame(filas_d)
                 cols_num_d = [c for c in df_show_d.columns if c not in ["Programa", "Específica"]]
                 render_tabla_td_estilizada(df_show_d, cols_num_d, es_var_dif=False)
+
 
         # -------------------------------------------------------------
         # 2. TD MENSUAL (Enero a Diciembre por Específica)
