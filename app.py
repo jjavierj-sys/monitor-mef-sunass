@@ -920,7 +920,7 @@ with tab_mod_mef:
                 {"selector": "td:nth-child(2)", "props": [("text-align", "left !important"), ("position", "sticky !important"), ("left", "125px !important"), ("z-index", "2"), ("background-color", "var(--background-color, #FFFFFF)"), ("width", "270px !important"), ("min-width", "270px !important"), ("max-width", "270px !important"), ("white-space", "normal !important"), ("border-right", "2px solid rgba(59, 130, 246, 0.30)")]}
             ])
 
-            html_out = f"<div style='overflow-x: auto; max-height: 540px; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler.hide(axis='index').to_html()}</div>"
+            html_out = f"<div style='overflow-x: auto;  border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler.hide(axis='index').to_html()}</div>"
             st.markdown(html_out, unsafe_allow_html=True)
 
         # -------------------------------------------------------------
@@ -1498,7 +1498,7 @@ with tab_mod_siged:
                     {"selector": "th:nth-child(8), td:nth-child(8)", "props": [("width", "185px !important"), ("max-width", "185px !important"), ("white-space", "normal !important")]}
                 ])
             )
-            html_b = f"<div style='overflow-x: auto; max-height: 540px; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_b.hide(axis='index').to_html()}</div>"
+            html_b = f"<div style='overflow-x: auto;  border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_b.hide(axis='index').to_html()}</div>"
             st.markdown(html_b, unsafe_allow_html=True)
 
 
@@ -1575,7 +1575,7 @@ with tab_mod_siged:
                     {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("width", "230px !important"), ("max-width", "230px !important"), ("white-space", "normal !important")]}
                 ])
             )
-            html_d = f"<div style='overflow-x: auto; max-height: 540px; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_d.hide(axis='index').to_html()}</div>"
+            html_d = f"<div style='overflow-x: auto;  border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_d.hide(axis='index').to_html()}</div>"
             st.markdown(html_d, unsafe_allow_html=True)
 
 
