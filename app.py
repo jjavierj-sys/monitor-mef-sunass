@@ -11,14 +11,14 @@ import streamlit as st
 
 st.set_page_config(
     page_title="Monitor DRE - SUNASS",
-    page_icon="🇵🇪",
-    layout="centered",
+    page_icon="📊",
+    layout="wide",
     initial_sidebar_state="collapsed"
 )
 
 st.markdown("""
     <style>
-    .block-container { padding-top: 3.5rem; padding-bottom: 2rem; max-width: 1100px; }
+    .block-container { padding-top: 1.5rem; padding-bottom: 2rem; max-width: 98% !important; }
         [data-stale="true"], .stElementContainer[data-stale="true"], div[data-testid="stVerticalBlock"] > div[data-stale="true"] {
         display: none !important;
         visibility: hidden !important;
