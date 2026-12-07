@@ -1488,7 +1488,19 @@ with tab_mod_siged:
             df_b_show["Fecha de creación"] = df_b_show["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna("")
             cols_ver = ["Número de registro", "Fecha de creación", "Área", "TIPO_GESTION", "Asunto", "Ubicación Área", "Ubicación Persona", "Sugerencia_GASTO"]
             cols_ver = [c for c in cols_ver if c in df_b_show.columns]
-            st.table(df_b_show[cols_ver].set_index("Número de registro"))
+            styler_b = (
+                df_b_show[cols_ver].style
+                .set_table_styles([
+                    {"selector": "table", "props": [("width", "max-content !important"), ("min-width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
+                    {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top")]},
+                    {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("min-width", "350px !important"), ("width", "350px !important"), ("white-space", "normal !important")]},
+                    {"selector": "th:nth-child(8), td:nth-child(8)", "props": [("min-width", "260px !important"), ("width", "260px !important"), ("white-space", "normal !important")]}
+                ])
+            )
+            html_b = f"<div style='overflow-x: auto; max-height: 540px; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_b.hide(axis='index').to_html()}</div>"
+            st.markdown(html_b, unsafe_allow_html=True)
+
 
     with t_diario:
         tipos_disp = ["Todos los demás"] + sorted(df_otros_siged["TIPO_GESTION"].dropna().astype(str).unique().tolist())
