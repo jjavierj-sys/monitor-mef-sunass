@@ -1575,7 +1575,7 @@ with tab_mod_siged:
         delta_color="normal" if n_ult_o > 0 else "off"
     )
 
-        def construir_opciones_mes(df_base):
+    def construir_opciones_mes(df_base):
         if df_base.empty or "Fecha_Creacion_DT" not in df_base.columns:
             return ["Todos los meses"]
         fechas_validas = df_base["Fecha_Creacion_DT"].dropna().sort_values(ascending=False)
