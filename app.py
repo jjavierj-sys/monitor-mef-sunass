@@ -589,13 +589,20 @@ with tab_mod_mef:
     saldo_tot = pim_tot - dev_tot
 
     pct_bar = min(max(pct_tot, 0), 100)
-    color_estado = "#10B981" if pct_tot >= 85 else ("#3B82F6" if pct_tot >= 65 else "#F59E0B")
-    emoji_estado = "🌟" if pct_tot >= 85 else ("🚀" if pct_tot >= 65 else "⚡")
-    texto_estado = (
-        f"{emoji_estado} ¡Excelente ritmo! <b>{unidad_opt}</b> ya ejecutó el <b>{pct_tot:.1f}%</b> de su presupuesto."
-        if pct_tot >= 85 else
-        f"{emoji_estado} <b>{unidad_opt}</b> lleva el <b>{pct_tot:.1f}%</b> ejecutado de su meta."
-    )
+    dt_corte = pd.to_datetime(fecha_sel, errors="coerce")
+    mes_corte = dt_corte.month if pd.notna(dt_corte) else 12
+    meta_esperada = (mes_corte / 12.0) * 100.0
+    brecha_ritmo = pct_tot - meta_esperada
+
+    if brecha_ritmo >= -2.0:
+        color_estado = "#10B981"
+        texto_estado = f"🌟 ¡Excelente ritmo! <b>{unidad_opt}</b> ejecutó el <b>{pct_tot:.1f}%</b> de su presupuesto (meta al mes: {meta_esperada:.1f}%)."
+    elif brecha_ritmo >= -12.0:
+        color_estado = "#0EA5E9"
+        texto_estado = f"📈 Buen avance: <b>{unidad_opt}</b> lleva el <b>{pct_tot:.1f}%</b> ejecutado frente a la meta esperada del mes ({meta_esperada:.1f}%)."
+    else:
+        color_estado = "#F59E0B"
+        texto_estado = f"⚠️ Atención al cierre: <b>{unidad_opt}</b> va en <b>{pct_tot:.1f}%</b> (meta esperada al mes: {meta_esperada:.1f}%)."
 
     with zona_kpis_mef:
         st.markdown(f"""
