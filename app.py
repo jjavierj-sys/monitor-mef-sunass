@@ -1493,7 +1493,7 @@ with tab_mod_siged:
                 df_universo[cols_busqueda]
                 .fillna("")
                 .astype(str)
-                .agg(" ".join, axis=1)
+                .apply(" ".join, axis=1)
                 .str.lower()
             )
             if "SIAF" in df_universo.columns:
@@ -1732,7 +1732,8 @@ with tab_mod_siged:
                 df_imp_view = df_imp_view[df_imp_view["Estado_GASTO"] == sel_est_i]
             if filtro_txt_i and filtro_txt_i.strip():
                 t_low = filtro_txt_i.strip().lower()
-                blob_i = df_imp_view.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
+                cols_txt_i = [c for c in df_imp_view.columns if c != "Fecha_Creacion_DT"]
+                blob_i = df_imp_view[cols_txt_i].fillna("").astype(str).apply(" ".join, axis=1).str.lower()
                 df_imp_view = df_imp_view[blob_i.str.contains(re.escape(t_low), na=False)]
 
             df_imp_view = df_imp_view.sort_values(by=["Fecha_Creacion_DT", "Número de registro"], ascending=[False, False])
