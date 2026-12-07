@@ -542,6 +542,7 @@ with tab_mod_mef:
         with r3a:
             if st.button("🔄 Actualizar", use_container_width=True, type="primary"):
                 st.cache_data.clear()
+                st.session_state.pop("fecha_sel", None)
                 st.rerun()
         with r3b:
             st.button("🧹 Limpiar", on_click=limpiar_filtros, use_container_width=True)
