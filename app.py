@@ -1376,17 +1376,20 @@ with tab_mod_siged:
     </div>
     """, unsafe_allow_html=True)
 
+    fec_gasto_validas = df_pend_gasto["Fecha_Creacion_DT"].dropna() if not df_pend_gasto.empty else pd.Series(dtype="datetime64[ns]")
+    ult_fec_g = fec_gasto_validas.max().strftime("%d/%m/%Y") if not fec_gasto_validas.empty else "sin fecha"
+    n_ult_g = int((fec_gasto_validas.dt.strftime("%d/%m/%Y") == ult_fec_g).sum()) if not fec_gasto_validas.empty else 0
+
     ult_fec_o = fec_otras_validas.max().strftime("%d/%m/%Y") if not fec_otras_validas.empty else "sin fecha"
     n_ult_o = int((fec_otras_validas.dt.strftime("%d/%m/%Y") == ult_fec_o).sum()) if not fec_otras_validas.empty else 0
-    n_pend = len(df_pend_gasto)
 
     s1, s2, s3 = st.columns(3)
     s1.metric("📥 Expedientes SIGED", f"{len(df_siged):,}")
     s2.metric(
         "🆕 Pendientes GASTO",
-        f"{n_pend:,}",
-        f"{n_pend} por imputar (Rubros 01-05)" if n_pend > 0 else "Al día (sin pendientes)",
-        delta_color="normal" if n_pend > 0 else "off"
+        f"{len(df_pend_gasto):,}",
+        f"{n_ult_g} el {ult_fec_g}" if n_ult_g > 0 else "Sin ingresos recientes",
+        delta_color="normal" if n_ult_g > 0 else "off"
     )
     s3.metric(
         "📅 Otros / Presupuesto / Técnico",
