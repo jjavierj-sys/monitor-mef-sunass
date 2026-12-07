@@ -1457,109 +1457,6 @@ with tab_mod_siged:
             hallazgos.append(" | ".join(dict.fromkeys(encontrados)) if encontrados else "Coincidencia general")
         return pd.Series(hallazgos, index=df_res.index)
     
-    def limpiar_buscador_google():
-        st.session_state.buscador_google_siged = ""
-
-    c_busq, c_limp_busq = st.columns([5.2, 0.8])
-    with c_busq:
-        query_google = st.text_input(
-            "Buscador Global SIGED & GASTO",
-            placeholder="🔎 Buscar tipo Google: ej. 'SIAF 5420', '2026-E01-04512', 'OS 124', nombre de proveedor o palabras del asunto...",
-            key="buscador_google_siged",
-            label_visibility="collapsed"
-        )
-    with c_limp_busq:
-        st.button("✖ Limpiar", use_container_width=True, key="btn_limp_google", on_click=limpiar_buscador_google)
-
-    if query_google and query_google.strip():
-        terminos = [t.strip().lower() for t in query_google.strip().split() if t.strip()]
-
-        df_u_imp = df_imputados.copy() if not df_imputados.empty else pd.DataFrame()
-        if not df_u_imp.empty:
-            df_u_imp["Estado_Cruce"] = "✅ IMPUTADO (" + df_u_imp["Etapa_GASTO"].astype(str) + ")"
-
-        exps_ya_en_u = set(df_u_imp["Número de registro"]) if not df_u_imp.empty else set()
-
-        df_u_pg = df_pend_gasto[~df_pend_gasto["Número de registro"].isin(exps_ya_en_u)].copy() if not df_pend_gasto.empty else pd.DataFrame()
-        if not df_u_pg.empty:
-            df_u_pg["Estado_Cruce"] = "🆕 POR IMPUTAR"
-            df_u_pg["Etapa_GASTO"] = "Pendiente registro"
-            df_u_pg["SIAF"] = ""
-            df_u_pg["OS"] = ""
-            df_u_pg["Persona_GASTO"] = ""
-            df_u_pg["Expedientes_Relacionados"] = df_u_pg.get("Sugerencia_GASTO", "")
-            exps_ya_en_u.update(df_u_pg["Número de registro"])
-
-        df_u_ot = df_otros_siged[~df_otros_siged["Número de registro"].isin(exps_ya_en_u)].copy() if not df_otros_siged.empty else pd.DataFrame()
-        if not df_u_ot.empty:
-            df_u_ot["Estado_Cruce"] = "📁 OTROS / TÉCNICO"
-            df_u_ot["Etapa_GASTO"] = "No aplica / Sin imputar"
-            df_u_ot["SIAF"] = ""
-            df_u_ot["OS"] = ""
-            df_u_ot["Persona_GASTO"] = ""
-            df_u_ot["Expedientes_Relacionados"] = ""
-
-        df_universo = pd.concat([df_u_imp, df_u_pg, df_u_ot], ignore_index=True)
-
-        if not df_universo.empty:
-            cols_busqueda = [
-                "Número de registro", "Asunto", "Observación", "SIAF", "OS",
-                "Persona_GASTO", "Etapa_GASTO", "TIPO_GESTION", "Ubicación Área",
-                "Ubicación Persona", "Expedientes_Relacionados", "Administrado"
-            ]
-            cols_busqueda = [c for c in cols_busqueda if c in df_universo.columns]
-            texto_indexado = pd.Series(
-                [" ".join(vals) for vals in df_universo[cols_busqueda].fillna("").astype(str).values],
-                index=df_universo.index
-            ).str.lower()
-            if "SIAF" in df_universo.columns:
-                texto_indexado = texto_indexado + " siaf " + df_universo["SIAF"].fillna("").astype(str).str.lower()
-            if "OS" in df_universo.columns:
-                texto_indexado = texto_indexado + " os " + df_universo["OS"].fillna("").astype(str).str.lower()
-
-            mask_g = pd.Series(True, index=df_universo.index)
-            for term in terminos:
-                mask_g &= texto_indexado.str.contains(re.escape(term), na=False)
-
-            res_google = df_universo[mask_g].copy()
-            st.markdown(f"#### 🔎 Resultados de búsqueda para *«{query_google.strip()}»* ({len(res_google)} coincidencias)")
-
-            if res_google.empty:
-                st.warning("No se encontraron expedientes, SIAF ni asuntos que coincidan con todos los términos buscados.")
-            else:
-                CAMPOS_BUSQ_LABELS = {
-                    "Número de registro": "Expediente",
-                    "SIAF": "SIAF",
-                    "OS": "OS",
-                    "Persona_GASTO": "Proveedor/Comisionado",
-                    "Ubicación Persona": "Ubicación Persona",
-                    "Ubicación Área": "Ubicación Área",
-                    "Asunto": "Asunto",
-                    "Observación": "Observación",
-                    "Expedientes_Relacionados": "Relacionado",
-                    "Administrado": "Administrado"
-                }
-                res_google["🔍 Coincidencia"] = detectar_campo_coincidencia(res_google, terminos, CAMPOS_BUSQ_LABELS)
-                cols_g_show = [
-                    "Número de registro", "Estado_Cruce", "🔍 Coincidencia", "Fecha de creación",
-                    "SIAF", "OS", "Persona_GASTO", "Asunto",
-                    "Ubicación Área", "Ubicación Persona", "Expedientes_Relacionados"
-                ]
-                cols_g_show = [c for c in cols_g_show if c in res_google.columns]
-                styler_g = (
-                    res_google[cols_g_show].style
-                    .set_table_styles([
-                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem"), ("table-layout", "auto")]},
-                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
-                        {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "break-word")]},
-                        {"selector": "td:nth-child(1)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
-                        {"selector": "td:nth-child(7)", "props": [("min-width", "200px"), ("max-width", "340px")]},
-                        {"selector": "td:last-child", "props": [("min-width", "210px"), ("max-width", "360px")]}
-                    ])
-                )
-                html_g = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_g.hide(axis='index').to_html()}</div>"
-                st.markdown(html_g, unsafe_allow_html=True)
-
     # =================================================================
     # BANNER EJECUTIVO Y 4 TARJETAS MÉTRICAS
     # =================================================================
@@ -1665,86 +1562,122 @@ with tab_mod_siged:
         "UA | Recibido", "UA | Enviado"
     ]
 
-    t_bandeja, t_imputados, t_diario, t_gestion, t_vuelos, t_viaticos = st.tabs([
-        "🆕 Por Imputar (GASTO)",
+    t_buscador, t_imputados, t_bandeja, t_diario, t_gestion, t_vuelos, t_viaticos = st.tabs([
+        "🔎 Buscador Global",
         "✅ Imputados (Trazabilidad)",
-        "📅 Explorador Diario (Otros)",
+        "🆕 Por Imputar (GASTO)",
+        "📅 Otros / Diario",
         "📊 Por Tipo de Gestión",
         "✈️ Vuelos (USD/PEN)",
         "🧳 Viáticos y Rendiciones"
     ])
 
-    with t_bandeja:
-        opciones_mes_g = construir_opciones_mes(df_pend_gasto)
-        if "f_rubro_g" not in st.session_state:
-            st.session_state.f_rubro_g = "Todos de GASTO"
-        if "f_mes_g" not in st.session_state or st.session_state.f_mes_g not in opciones_mes_g:
-            st.session_state.f_mes_g = "Todos los meses"
+    with t_buscador:
+        def limpiar_buscador_google():
+            st.session_state.buscador_google_siged = ""
 
-        opciones_dia_g = construir_opciones_dia(df_pend_gasto, st.session_state.f_mes_g)
-        if "f_fec_g" not in st.session_state or st.session_state.f_fec_g not in opciones_dia_g:
-            st.session_state.f_fec_g = "Todas las fechas"
-        if "f_orig_g" not in st.session_state:
-            st.session_state.f_orig_g = "Todas las áreas"
-
-        def limpiar_bandeja_gasto():
-            st.session_state.f_rubro_g = "Todos de GASTO"
-            st.session_state.f_mes_g = "Todos los meses"
-            st.session_state.f_fec_g = "Todas las fechas"
-            st.session_state.f_orig_g = "Todas las áreas"
-
-        def on_change_mes_g():
-            st.session_state.f_fec_g = "Todas las fechas"
-
-        def on_change_dia_g():
-            fec = st.session_state.f_fec_g
-            if fec != "Todas las fechas" and len(fec) == 10:
-                st.session_state.f_mes_g = fec[3:]
-
-        b1, b2, b3, b4, b5 = st.columns([1.3, 0.9, 0.9, 1.0, 0.8])
-        with b1:
-            f_rubro = st.selectbox("Concepto / Trámite", ["Todos de GASTO"] + rubros_gasto, key="f_rubro_g")
-        with b2:
-            sel_mes_g = st.selectbox("Mes", opciones_mes_g, key="f_mes_g", on_change=on_change_mes_g)
-        with b3:
-            opciones_dia_g = construir_opciones_dia(df_pend_gasto, sel_mes_g)
-            sel_fec_g = st.selectbox("Fecha", opciones_dia_g, key="f_fec_g", on_change=on_change_dia_g)
-        with b4:
-            sel_orig_g = st.selectbox("Área / Flujo", opciones_origen, key="f_orig_g")
-        with b5:
-            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-            st.button("🧹 Limpiar", on_click=limpiar_bandeja_gasto, use_container_width=True, key="btn_limp_g")
-
-        df_b = df_pend_gasto.copy()
-        df_b["_orden_tg"] = pd.to_numeric(df_b["TIPO_GESTION"].astype(str).str.extract(r"^(\d+)")[0], errors="coerce").fillna(9999)
-        df_b = df_b.sort_values(by=["_orden_tg", "Número de registro"])
-
-        if f_rubro != "Todos de GASTO":
-            df_b = df_b[df_b["TIPO_GESTION"] == f_rubro]
-        df_b = aplicar_filtro_mes_dia(df_b, sel_mes_g, sel_fec_g)
-        df_b = aplicar_filtro_origen(df_b, sel_orig_g)
-
-        if df_b.empty:
-            st.success("🎉 ¡Cero expedientes pendientes para los filtros seleccionados!")
-        else:
-            df_b_show = df_b.copy()
-            df_b_show["TIPO_GESTION"] = df_b_show["TIPO_GESTION"].astype(str).str.replace(r"^(\d+)\.\s*", r"\1 | ", regex=True)
-            df_b_show["Fecha de creación"] = df_b_show["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna("")
-            cols_ver = ["Número de registro", "Fecha de creación", "Área", "TIPO_GESTION", "Asunto", "Ubicación Área", "Ubicación Persona", "Sugerencia_GASTO"]
-            cols_ver = [c for c in cols_ver if c in df_b_show.columns]
-            styler_b = (
-                df_b_show[cols_ver].style
-                .set_table_styles([
-                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
-                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
-                    {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top")]},
-                    {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("min-width", "160px"), ("max-width", "320px"), ("white-space", "normal !important")]},
-                    {"selector": "th:nth-child(8), td:nth-child(8)", "props": [("min-width", "160px"), ("max-width", "280px"), ("white-space", "normal !important")]}
-                ])
+        c_busq, c_limp_busq = st.columns([5.2, 0.8])
+        with c_busq:
+            query_google = st.text_input(
+                "Buscador Global SIGED & GASTO",
+                placeholder="🔎 Buscar tipo Google: ej. 'SIAF 5420', '2026-E01-04512', 'OS 124', proveedor o palabras del asunto...",
+                key="buscador_google_siged",
+                label_visibility="collapsed"
             )
-            html_b = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_b.hide(axis='index').to_html()}</div>"
-            st.markdown(html_b, unsafe_allow_html=True)
-            
+        with c_limp_busq:
+            st.button("✖ Limpiar", use_container_width=True, key="btn_limp_google", on_click=limpiar_buscador_google)
+
+        if not (query_google and query_google.strip()):
+            st.info("Escribe un número de expediente (`2026-I01...`), código SIAF (`SIAF 3459`), Orden de Servicio (`OS 853`), nombre de persona o palabra clave del asunto para buscar en todo el universo SIGED + GASTO.")
+        else:
+            terminos = [t.strip().lower() for t in query_google.strip().split() if t.strip()]
+
+            df_u_imp = df_imputados.copy() if not df_imputados.empty else pd.DataFrame()
+            if not df_u_imp.empty:
+                df_u_imp["Estado_Cruce"] = "✅ IMPUTADO (" + df_u_imp["Etapa_GASTO"].astype(str) + ")"
+
+            exps_ya_en_u = set(df_u_imp["Número de registro"]) if not df_u_imp.empty else set()
+
+            df_u_pg = df_pend_gasto[~df_pend_gasto["Número de registro"].isin(exps_ya_en_u)].copy() if not df_pend_gasto.empty else pd.DataFrame()
+            if not df_u_pg.empty:
+                df_u_pg["Estado_Cruce"] = "🆕 POR IMPUTAR"
+                df_u_pg["Etapa_GASTO"] = "Pendiente registro"
+                df_u_pg["SIAF"] = ""
+                df_u_pg["OS"] = ""
+                df_u_pg["Persona_GASTO"] = ""
+                df_u_pg["Expedientes_Relacionados"] = df_u_pg.get("Sugerencia_GASTO", "")
+                exps_ya_en_u.update(df_u_pg["Número de registro"])
+
+            df_u_ot = df_otros_siged[~df_otros_siged["Número de registro"].isin(exps_ya_en_u)].copy() if not df_otros_siged.empty else pd.DataFrame()
+            if not df_u_ot.empty:
+                df_u_ot["Estado_Cruce"] = "📁 OTROS / TÉCNICO"
+                df_u_ot["Etapa_GASTO"] = "No aplica / Sin imputar"
+                df_u_ot["SIAF"] = ""
+                df_u_ot["OS"] = ""
+                df_u_ot["Persona_GASTO"] = ""
+                df_u_ot["Expedientes_Relacionados"] = ""
+
+            df_universo = pd.concat([df_u_imp, df_u_pg, df_u_ot], ignore_index=True)
+
+            if not df_universo.empty:
+                cols_busqueda = [
+                    "Número de registro", "Asunto", "Observación", "SIAF", "OS",
+                    "Persona_GASTO", "Etapa_GASTO", "TIPO_GESTION", "Ubicación Área",
+                    "Ubicación Persona", "Expedientes_Relacionados", "Administrado"
+                ]
+                cols_busqueda = [c for c in cols_busqueda if c in df_universo.columns]
+                texto_indexado = pd.Series(
+                    [" ".join(vals) for vals in df_universo[cols_busqueda].fillna("").astype(str).values],
+                    index=df_universo.index
+                ).str.lower()
+                if "SIAF" in df_universo.columns:
+                    texto_indexado = texto_indexado + " siaf " + df_universo["SIAF"].fillna("").astype(str).str.lower()
+                if "OS" in df_universo.columns:
+                    texto_indexado = texto_indexado + " os " + df_universo["OS"].fillna("").astype(str).str.lower()
+
+                mask_g = pd.Series(True, index=df_universo.index)
+                for term in terminos:
+                    mask_g &= texto_indexado.str.contains(re.escape(term), na=False)
+
+                res_google = df_universo[mask_g].copy()
+                st.caption(f"🔎 Resultados para *«{query_google.strip()}»*: **{len(res_google):,}** coincidencias")
+
+                if res_google.empty:
+                    st.warning("No se encontraron expedientes, SIAF ni asuntos que coincidan con todos los términos buscados.")
+                else:
+                    CAMPOS_BUSQ_LABELS = {
+                        "Número de registro": "Expediente",
+                        "SIAF": "SIAF",
+                        "OS": "OS",
+                        "Persona_GASTO": "Proveedor/Comisionado",
+                        "Ubicación Persona": "Ubicación Persona",
+                        "Ubicación Área": "Ubicación Área",
+                        "Asunto": "Asunto",
+                        "Observación": "Observación",
+                        "Expedientes_Relacionados": "Relacionado",
+                        "Administrado": "Administrado"
+                    }
+                    res_google["🔍 Coincidencia"] = detectar_campo_coincidencia(res_google, terminos, CAMPOS_BUSQ_LABELS)
+                    cols_g_show = [
+                        "Número de registro", "Estado_Cruce", "🔍 Coincidencia", "Fecha de creación",
+                        "SIAF", "OS", "Persona_GASTO", "Asunto",
+                        "Ubicación Área", "Ubicación Persona", "Expedientes_Relacionados"
+                    ]
+                    cols_g_show = [c for c in cols_g_show if c in res_google.columns]
+                    styler_g = (
+                        res_google[cols_g_show].style
+                        .set_table_styles([
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem"), ("table-layout", "auto")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
+                            {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "break-word")]},
+                            {"selector": "td:nth-child(1)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
+                            {"selector": "td:nth-child(8)", "props": [("min-width", "200px"), ("max-width", "340px")]},
+                            {"selector": "td:last-child", "props": [("min-width", "210px"), ("max-width", "360px")]}
+                        ])
+                    )
+                    html_g = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_g.hide(axis='index').to_html()}</div>"
+                    st.markdown(html_g, unsafe_allow_html=True)
+
     with t_imputados:
         if df_imputados.empty:
             st.info("No se detectaron expedientes imputados en la pestaña GASTO.")
@@ -1827,7 +1760,80 @@ with tab_mod_siged:
                 ])
             )
             html_imp = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_imp.hide(axis='index').to_html()}</div>"
-            st.markdown(html_imp, unsafe_allow_html=True)
+            st.markdown(html_imp, unsafe_allow_html=True)    
+
+    with t_bandeja:
+        opciones_mes_g = construir_opciones_mes(df_pend_gasto)
+        if "f_rubro_g" not in st.session_state:
+            st.session_state.f_rubro_g = "Todos de GASTO"
+        if "f_mes_g" not in st.session_state or st.session_state.f_mes_g not in opciones_mes_g:
+            st.session_state.f_mes_g = "Todos los meses"
+
+        opciones_dia_g = construir_opciones_dia(df_pend_gasto, st.session_state.f_mes_g)
+        if "f_fec_g" not in st.session_state or st.session_state.f_fec_g not in opciones_dia_g:
+            st.session_state.f_fec_g = "Todas las fechas"
+        if "f_orig_g" not in st.session_state:
+            st.session_state.f_orig_g = "Todas las áreas"
+
+        def limpiar_bandeja_gasto():
+            st.session_state.f_rubro_g = "Todos de GASTO"
+            st.session_state.f_mes_g = "Todos los meses"
+            st.session_state.f_fec_g = "Todas las fechas"
+            st.session_state.f_orig_g = "Todas las áreas"
+
+        def on_change_mes_g():
+            st.session_state.f_fec_g = "Todas las fechas"
+
+        def on_change_dia_g():
+            fec = st.session_state.f_fec_g
+            if fec != "Todas las fechas" and len(fec) == 10:
+                st.session_state.f_mes_g = fec[3:]
+
+        b1, b2, b3, b4, b5 = st.columns([1.3, 0.9, 0.9, 1.0, 0.8])
+        with b1:
+            f_rubro = st.selectbox("Concepto / Trámite", ["Todos de GASTO"] + rubros_gasto, key="f_rubro_g")
+        with b2:
+            sel_mes_g = st.selectbox("Mes", opciones_mes_g, key="f_mes_g", on_change=on_change_mes_g)
+        with b3:
+            opciones_dia_g = construir_opciones_dia(df_pend_gasto, sel_mes_g)
+            sel_fec_g = st.selectbox("Fecha", opciones_dia_g, key="f_fec_g", on_change=on_change_dia_g)
+        with b4:
+            sel_orig_g = st.selectbox("Área / Flujo", opciones_origen, key="f_orig_g")
+        with b5:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            st.button("🧹 Limpiar", on_click=limpiar_bandeja_gasto, use_container_width=True, key="btn_limp_g")
+
+        df_b = df_pend_gasto.copy()
+        df_b["_orden_tg"] = pd.to_numeric(df_b["TIPO_GESTION"].astype(str).str.extract(r"^(\d+)")[0], errors="coerce").fillna(9999)
+        df_b = df_b.sort_values(by=["_orden_tg", "Número de registro"])
+
+        if f_rubro != "Todos de GASTO":
+            df_b = df_b[df_b["TIPO_GESTION"] == f_rubro]
+        df_b = aplicar_filtro_mes_dia(df_b, sel_mes_g, sel_fec_g)
+        df_b = aplicar_filtro_origen(df_b, sel_orig_g)
+
+        if df_b.empty:
+            st.success("🎉 ¡Cero expedientes pendientes para los filtros seleccionados!")
+        else:
+            df_b_show = df_b.copy()
+            df_b_show["TIPO_GESTION"] = df_b_show["TIPO_GESTION"].astype(str).str.replace(r"^(\d+)\.\s*", r"\1 | ", regex=True)
+            df_b_show["Fecha de creación"] = df_b_show["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna("")
+            cols_ver = ["Número de registro", "Fecha de creación", "Área", "TIPO_GESTION", "Asunto", "Ubicación Área", "Ubicación Persona", "Sugerencia_GASTO"]
+            cols_ver = [c for c in cols_ver if c in df_b_show.columns]
+            styler_b = (
+                df_b_show[cols_ver].style
+                .set_table_styles([
+                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
+                    {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top")]},
+                    {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("min-width", "160px"), ("max-width", "320px"), ("white-space", "normal !important")]},
+                    {"selector": "th:nth-child(8), td:nth-child(8)", "props": [("min-width", "160px"), ("max-width", "280px"), ("white-space", "normal !important")]}
+                ])
+            )
+            html_b = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_b.hide(axis='index').to_html()}</div>"
+            st.markdown(html_b, unsafe_allow_html=True)
+            
+
 
     with t_diario:
         tipos_disp = ["Todos los demás"] + sorted(df_otros_siged["TIPO_GESTION"].dropna().astype(str).unique().tolist())
