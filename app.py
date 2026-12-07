@@ -535,6 +535,7 @@ with tab_mod_mef:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
             if st.button("🔄 Actualizar", use_container_width=True, type="primary"):
                 st.cache_data.clear()
+                st.session_state.pop("fecha_sel", None)
                 st.rerun()
         with c_fec:
             fecha_sel = st.selectbox("Fecha de corte", fechas, key="fecha_sel")
