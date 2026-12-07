@@ -1507,13 +1507,10 @@ with tab_mod_siged:
                 "Ubicación Persona", "Expedientes_Relacionados", "Administrado"
             ]
             cols_busqueda = [c for c in cols_busqueda if c in df_universo.columns]
-            texto_indexado = (
-                df_universo[cols_busqueda]
-                .fillna("")
-                .astype(str)
-                .apply(" ".join, axis=1)
-                .str.lower()
-            )
+            texto_indexado = pd.Series(
+                [" ".join(vals) for vals in df_universo[cols_busqueda].fillna("").astype(str).values],
+                index=df_universo.index
+            ).str.lower()
             if "SIAF" in df_universo.columns:
                 texto_indexado = texto_indexado + " siaf " + df_universo["SIAF"].fillna("").astype(str).str.lower()
             if "OS" in df_universo.columns:
@@ -1773,18 +1770,17 @@ with tab_mod_siged:
             if sel_est_i != "Todos los estados":
                 df_imp_view = df_imp_view[df_imp_view["Estado_GASTO"] == sel_est_i]
             if filtro_txt_i and filtro_txt_i.strip():
-                t_low = filtro_txt_i.strip().lower()
-                cols_txt_i = [c for c in df_imp_view.columns if c != "Fecha_Creacion_DT"]
-                blob_i = df_imp_view[cols_txt_i].fillna("").astype(str).apply(" ".join, axis=1).str.lower()
-                df_imp_view = df_imp_view[blob_i.str.contains(re.escape(t_low), na=False)]
-
-            if filtro_txt_i and filtro_txt_i.strip():
-                t_low = filtro_txt_i.strip().lower()
-                terms_i = [t for t in t_low.split() if t]
-                cols_txt_i = [c for c in df_imp_view.columns if c != "Fecha_Creacion_DT"]
-                blob_i = df_imp_view[cols_txt_i].fillna("").astype(str).apply(" ".join, axis=1).str.lower()
-                for tk in terms_i:
-                    df_imp_view = df_imp_view[blob_i.str.contains(re.escape(tk), na=False)]
+                terms_i = [t.strip().lower() for t in filtro_txt_i.strip().split() if t.strip()]
+                if not df_imp_view.empty and terms_i:
+                    cols_txt_i = [c for c in df_imp_view.columns if c != "Fecha_Creacion_DT"]
+                    blob_i = pd.Series(
+                        [" ".join(vals) for vals in df_imp_view[cols_txt_i].fillna("").astype(str).values],
+                        index=df_imp_view.index
+                    ).str.lower()
+                    mask_i = pd.Series(True, index=df_imp_view.index)
+                    for tk in terms_i:
+                        mask_i &= blob_i.str.contains(re.escape(tk), na=False)
+                    df_imp_view = df_imp_view[mask_i].copy()
                 CAMPOS_IMP_LABELS = {
                     "Número de registro": "Expediente",
                     "SIAF": "SIAF",
@@ -1797,7 +1793,7 @@ with tab_mod_siged:
                     "Expedientes_Relacionados": "Relacionado"
                 }
                 df_imp_view["🔍 Coincidencia"] = detectar_campo_coincidencia(df_imp_view, terms_i, CAMPOS_IMP_LABELS)
-
+                
             df_imp_view = df_imp_view.sort_values(by=["Fecha_Creacion_DT", "Número de registro"], ascending=[False, False])
             st.caption(f"Mostrando **{len(df_imp_view):,}** expedientes imputados en GASTO y sus vínculos entre etapas.")
 
