@@ -33,13 +33,26 @@ st.markdown("""
         background-color: var(--secondary-background-color);
         border: 1px solid rgba(128, 128, 128, 0.15);
         border-top: 4px solid #3B82F6;
-        padding: 12px 14px;
-        border-radius: 16px;
+        padding: 10px 10px !important;
+        border-radius: 14px;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
     }
+    div[data-testid="stMetricLabel"] p {
+        font-size: clamp(0.68rem, 0.9vw, 0.85rem) !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+    }
     div[data-testid="stMetricValue"] {
-        font-size: 1.3rem !important;
+        font-size: clamp(0.92rem, 1.35vw, 1.35rem) !important;
         font-weight: 800 !important;
+    }
+    div[data-testid="stMetricValue"] > div {
+        white-space: nowrap !important;
+        overflow: visible !important;
+    }
+    div[data-testid="stMetricDelta"] {
+        font-size: clamp(0.65rem, 0.8vw, 0.80rem) !important;
     }
 
     table {
