@@ -1622,7 +1622,7 @@ with tab_mod_siged:
 
             df_u_pg = df_pend_gasto[~df_pend_gasto["Número de registro"].isin(exps_ya_en_u)].copy() if not df_pend_gasto.empty else pd.DataFrame()
             if not df_u_pg.empty:
-                df_u_pg["Estado_Cruce"] = "🆕 POR IMPUTAR"
+                df_u_pg["Estado_Cruce"] = "🆕 POR IMPUTAR (" + df_u_pg["TIPO_GESTION"].fillna("").astype(str) + ")"
                 df_u_pg["Etapa_GASTO"] = "Pendiente registro"
                 df_u_pg["SIAF"] = ""
                 df_u_pg["OS"] = ""
@@ -1632,8 +1632,8 @@ with tab_mod_siged:
 
             df_u_ot = df_otros_siged[~df_otros_siged["Número de registro"].isin(exps_ya_en_u)].copy() if not df_otros_siged.empty else pd.DataFrame()
             if not df_u_ot.empty:
-                df_u_ot["Estado_Cruce"] = "📁 OTROS / TÉCNICO"
-                df_u_ot["Etapa_GASTO"] = "No aplica / Sin imputar"
+                df_u_ot["Estado_Cruce"] = "📁 " + df_u_ot["TIPO_GESTION"].fillna("81. TÉCNICO RESIDUAL").astype(str)
+                df_u_ot["Etapa_GASTO"] = df_u_ot["TIPO_GESTION"].fillna("81. TÉCNICO RESIDUAL").astype(str)
                 df_u_ot["SIAF"] = ""
                 df_u_ot["OS"] = ""
                 df_u_ot["Persona_GASTO"] = ""
