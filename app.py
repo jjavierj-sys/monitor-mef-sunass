@@ -77,17 +77,32 @@ st.markdown("""
         pointer-events: none !important;
     }
 
-    @media (max-width: 640px) {
-        div[data-testid="stHorizontalBlock"] {
+    @media (max-width: 900px) {
+        /* En celular o ventana estrecha, la cabecera principal (Filtros + KPIs) se apila verticalmente */
+        div[data-testid="stVerticalBlock"] > div[data-testid="stHorizontalBlock"]:first-of-type {
+            display: flex !important;
+            flex-direction: column !important;
+            gap: 0.75rem !important;
+        }
+        div[data-testid="stVerticalBlock"] > div[data-testid="stHorizontalBlock"]:first-of-type > div[data-testid="column"] {
+            width: 100% !important;
+            flex: 1 1 100% !important;
+        }
+        /* Y dentro de cada bloque, las sub-filas se muestran en cuadrícula amplia de 2 columnas */
+        div[data-testid="column"] div[data-testid="stHorizontalBlock"] {
             display: grid !important;
             grid-template-columns: 1fr 1fr !important;
             gap: 0.6rem !important;
         }
-        div[data-testid="stHorizontalBlock"] > div {
+        div[data-testid="column"] div[data-testid="stHorizontalBlock"] > div {
             width: 100% !important;
             min-width: 0 !important;
         }
+        div[data-testid="stMetricValue"] {
+            font-size: 1.25rem !important;
+        }
     }
+
     </style>
 """, unsafe_allow_html=True)
 
