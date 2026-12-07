@@ -1662,6 +1662,16 @@ with tab_mod_siged:
                     mask_g &= texto_indexado.str.contains(re.escape(term), na=False)
 
                 res_google = df_universo[mask_g].copy()
+                if "Fecha_Creacion_DT" in res_google.columns:
+                    res_google = res_google.sort_values(
+                        by=["Fecha_Creacion_DT", "Número de registro"],
+                        ascending=[False, False],
+                        na_position="last"
+                    )
+                    res_google["Fecha de creación"] = res_google["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna(
+                        res_google.get("Fecha de creación", "").fillna("").astype(str)
+                    )
+
                 st.caption(f"🔎 Resultados para *«{query_google.strip()}»*: **{len(res_google):,}** coincidencias")
 
                 if res_google.empty:
@@ -1681,7 +1691,7 @@ with tab_mod_siged:
                     }
                     res_google["🔍 Coincidencia"] = detectar_campo_coincidencia(res_google, terminos, CAMPOS_BUSQ_LABELS)
                     cols_g_show = [
-                        "Número de registro", "Estado_Cruce", "🔍 Coincidencia", "Fecha de creación",
+                        "Número de registro", "Fecha de creación", "Estado_Cruce", "🔍 Coincidencia",
                         "SIAF", "OS", "Persona_GASTO", "Asunto",
                         "Ubicación Área", "Ubicación Persona", "Expedientes_Relacionados"
                     ]
@@ -1692,7 +1702,7 @@ with tab_mod_siged:
                             {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem"), ("table-layout", "auto")]},
                             {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
                             {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "break-word")]},
-                            {"selector": "td:nth-child(1)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
+                            {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
                             {"selector": "td:nth-child(8)", "props": [("min-width", "200px"), ("max-width", "340px")]},
                             {"selector": "td:last-child", "props": [("min-width", "210px"), ("max-width", "360px")]}
                         ])
@@ -1748,16 +1758,23 @@ with tab_mod_siged:
             }
             df_imp_view, hay_busq_i = filtrar_y_marcar_coincidencia(df_imp_view, filtro_txt_i, CAMPOS_IMP_LABELS)
 
-            df_imp_view = df_imp_view.sort_values(by=["Fecha_Creacion_DT", "Número de registro"], ascending=[False, False])
+            df_imp_view = df_imp_view.sort_values(
+                by=["Fecha_Creacion_DT", "Número de registro"],
+                ascending=[False, False],
+                na_position="last"
+            )
+            df_imp_view["Fecha de creación"] = df_imp_view["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna(
+                df_imp_view.get("Fecha de creación", "").fillna("").astype(str)
+            )
             st.caption(f"Mostrando **{len(df_imp_view):,}** expedientes imputados en GASTO y sus vínculos entre etapas.")
 
             cols_imp_show = [
-                "Número de registro", "Etapa_GASTO", "SIAF", "OS",
+                "Número de registro", "Fecha de creación", "Etapa_GASTO", "SIAF", "OS",
                 "Persona_GASTO", "Genérica_GASTO", "Estado_GASTO",
                 "🔍 Coincidencia", "Asunto", "Expedientes_Relacionados"
             ]
             cols_imp_show = [c for c in cols_imp_show if c in df_imp_view.columns and (c != "🔍 Coincidencia" or hay_busq_i)]
-            
+
             def estilo_estado_gasto(val):
                 v = str(val).upper()
                 if "DEVENGADO" in v and "POR" not in v:
@@ -1773,14 +1790,14 @@ with tab_mod_siged:
                     {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem"), ("table-layout", "auto")]},
                     {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
                     {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "break-word")]},
-                    {"selector": "td:nth-child(1)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
-                    {"selector": "td:nth-child(3), td:nth-child(4)", "props": [("white-space", "nowrap !important")]},
-                    {"selector": "td:nth-child(8)", "props": [("min-width", "210px"), ("max-width", "350px")]},
-                    {"selector": "td:nth-child(9)", "props": [("min-width", "220px"), ("max-width", "380px"), ("color", "#1E40AF")]}
+                    {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
+                    {"selector": "td:nth-child(4), td:nth-child(5)", "props": [("white-space", "nowrap !important")]},
+                    {"selector": "td:nth-last-child(2)", "props": [("min-width", "210px"), ("max-width", "350px")]},
+                    {"selector": "td:last-child", "props": [("min-width", "220px"), ("max-width", "380px"), ("color", "#1E40AF")]}
                 ])
             )
             html_imp = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_imp.hide(axis='index').to_html()}</div>"
-            st.markdown(html_imp, unsafe_allow_html=True)    
+            st.markdown(html_imp, unsafe_allow_html=True)  
 
     with t_bandeja:
         opciones_mes_g = construir_opciones_mes(df_pend_gasto)
