@@ -1457,6 +1457,9 @@ with tab_mod_siged:
             hallazgos.append(" | ".join(dict.fromkeys(encontrados)) if encontrados else "Coincidencia general")
         return pd.Series(hallazgos, index=df_res.index)
     
+    def limpiar_buscador_google():
+        st.session_state.buscador_google_siged = ""
+
     c_busq, c_limp_busq = st.columns([5.2, 0.8])
     with c_busq:
         query_google = st.text_input(
@@ -1466,9 +1469,7 @@ with tab_mod_siged:
             label_visibility="collapsed"
         )
     with c_limp_busq:
-        if st.button("✖ Limpiar", use_container_width=True, key="btn_limp_google"):
-            st.session_state.buscador_google_siged = ""
-            st.rerun()
+        st.button("✖ Limpiar", use_container_width=True, key="btn_limp_google", on_click=limpiar_buscador_google)
 
     if query_google and query_google.strip():
         terminos = [t.strip().lower() for t in query_google.strip().split() if t.strip()]
