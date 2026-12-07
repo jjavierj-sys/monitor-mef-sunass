@@ -1375,21 +1375,27 @@ with tab_mod_siged:
     s2.metric("🆕 Pendientes GASTO", f"{len(df_pend_gasto):,}", "Rubros 01 a 05 por imputar")
     s3.metric("📅 Otros / Presupuesto / Técnico", f"{len(df_otros_siged):,}", "Explorador por fecha")
 
-    def construir_opciones_fecha(df_base):
+    def construir_opciones_mes(df_base):
         fechas_validas = df_base["Fecha_Creacion_DT"].dropna().sort_values(ascending=False)
         if fechas_validas.empty:
-            return ["Todas las fechas"]
-        dias_unicos = list(dict.fromkeys(fechas_validas.dt.strftime("%d/%m/%Y")))
-        meses_unicos = list(dict.fromkeys("Mes: " + fechas_validas.dt.strftime("%m/%Y")))
-        return ["Todas las fechas"] + meses_unicos + dias_unicos
+            return ["Todos los meses"]
+        return ["Todos los meses"] + list(dict.fromkeys(fechas_validas.dt.strftime("%m/%Y")))
 
-    def aplicar_filtro_fecha(df_base, sel_fec):
-        if sel_fec == "Todas las fechas" or not sel_fec:
-            return df_base
-        if sel_fec.startswith("Mes: "):
-            mes_anio = sel_fec.replace("Mes: ", "").strip()
-            return df_base[df_base["Fecha_Creacion_DT"].dt.strftime("%m/%Y") == mes_anio]
-        return df_base[df_base["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y") == sel_fec]
+    def construir_opciones_dia(df_base, mes_sel):
+        fechas_validas = df_base["Fecha_Creacion_DT"].dropna().sort_values(ascending=False)
+        if mes_sel and mes_sel != "Todos los meses":
+            fechas_validas = fechas_validas[fechas_validas.dt.strftime("%m/%Y") == mes_sel]
+        if fechas_validas.empty:
+            return ["Todas las fechas"]
+        return ["Todas las fechas"] + list(dict.fromkeys(fechas_validas.dt.strftime("%d/%m/%Y")))
+
+    def aplicar_filtro_mes_dia(df_base, sel_mes, sel_dia):
+        res = df_base
+        if sel_mes and sel_mes != "Todos los meses":
+            res = res[res["Fecha_Creacion_DT"].dt.strftime("%m/%Y") == sel_mes]
+        if sel_dia and sel_dia != "Todas las fechas":
+            res = res[res["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y") == sel_dia]
+        return res
 
     def aplicar_filtro_origen(df_base, sel_orig):
         if sel_orig == "Todas las áreas" or not sel_orig:
@@ -1424,27 +1430,37 @@ with tab_mod_siged:
     ])
 
     with t_bandeja:
-        opciones_fec_g = construir_opciones_fecha(df_pend_gasto)
+        opciones_mes_g = construir_opciones_mes(df_pend_gasto)
         if "f_rubro_g" not in st.session_state:
             st.session_state.f_rubro_g = "Todos de GASTO"
-        if "f_fec_g" not in st.session_state or st.session_state.f_fec_g not in opciones_fec_g:
+        if "f_mes_g" not in st.session_state or st.session_state.f_mes_g not in opciones_mes_g:
+            st.session_state.f_mes_g = "Todos los meses"
+
+        opciones_dia_g = construir_opciones_dia(df_pend_gasto, st.session_state.f_mes_g)
+        if "f_fec_g" not in st.session_state or st.session_state.f_fec_g not in opciones_dia_g:
             st.session_state.f_fec_g = "Todas las fechas"
         if "f_orig_g" not in st.session_state:
             st.session_state.f_orig_g = "Todas las áreas"
 
         def limpiar_bandeja_gasto():
             st.session_state.f_rubro_g = "Todos de GASTO"
+            st.session_state.f_mes_g = "Todos los meses"
             st.session_state.f_fec_g = "Todas las fechas"
             st.session_state.f_orig_g = "Todas las áreas"
 
-        b1, b2, b3, b4 = st.columns([1.4, 1.1, 1.1, 0.9])
+        b1, b2, b3, b4, b5 = st.columns([1.3, 0.9, 0.9, 1.0, 0.8])
         with b1:
             f_rubro = st.selectbox("Concepto / Trámite", ["Todos de GASTO"] + rubros_gasto, key="f_rubro_g")
         with b2:
-            sel_fec_g = st.selectbox("Fecha de creación", opciones_fec_g, key="f_fec_g")
+            sel_mes_g = st.selectbox("Mes", opciones_mes_g, key="f_mes_g")
         with b3:
-            sel_orig_g = st.selectbox("Área / Flujo", opciones_origen, key="f_orig_g")
+            opciones_dia_g = construir_opciones_dia(df_pend_gasto, sel_mes_g)
+            if st.session_state.f_fec_g not in opciones_dia_g:
+                st.session_state.f_fec_g = "Todas las fechas"
+            sel_fec_g = st.selectbox("Fecha", opciones_dia_g, key="f_fec_g")
         with b4:
+            sel_orig_g = st.selectbox("Área / Flujo", opciones_origen, key="f_orig_g")
+        with b5:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
             st.button("🧹 Limpiar", on_click=limpiar_bandeja_gasto, use_container_width=True, key="btn_limp_g")
 
@@ -1454,8 +1470,9 @@ with tab_mod_siged:
 
         if f_rubro != "Todos de GASTO":
             df_b = df_b[df_b["TIPO_GESTION"] == f_rubro]
-        df_b = aplicar_filtro_fecha(df_b, sel_fec_g)
+        df_b = aplicar_filtro_mes_dia(df_b, sel_mes_g, sel_fec_g)
         df_b = aplicar_filtro_origen(df_b, sel_orig_g)
+
 
         if df_b.empty:
             st.success("🎉 ¡Cero expedientes pendientes para los filtros seleccionados!")
@@ -1469,37 +1486,49 @@ with tab_mod_siged:
 
     with t_diario:
         tipos_disp = ["Todos los demás"] + sorted(df_otros_siged["TIPO_GESTION"].dropna().astype(str).unique().tolist())
-        opciones_fec_o = construir_opciones_fecha(df_otros_siged)
-        fec_default_o = opciones_fec_o[len([x for x in opciones_fec_o if x.startswith("Mes: ")]) + 1] if len(opciones_fec_o) > 2 else "Todas las fechas"
+        opciones_mes_o = construir_opciones_mes(df_otros_siged)
 
         if "f_tipo_o" not in st.session_state or st.session_state.f_tipo_o not in tipos_disp:
             st.session_state.f_tipo_o = "Todos los demás"
-        if "f_fec_o" not in st.session_state or st.session_state.f_fec_o not in opciones_fec_o:
+        if "f_mes_o" not in st.session_state or st.session_state.f_mes_o not in opciones_mes_o:
+            st.session_state.f_mes_o = "Todos los meses"
+
+        opciones_dia_o = construir_opciones_dia(df_otros_siged, st.session_state.f_mes_o)
+        fec_default_o = opciones_dia_o[1] if len(opciones_dia_o) > 1 else "Todas las fechas"
+
+        if "f_fec_o" not in st.session_state or st.session_state.f_fec_o not in opciones_dia_o:
             st.session_state.f_fec_o = fec_default_o
         if "f_orig_o" not in st.session_state:
             st.session_state.f_orig_o = "Todas las áreas"
 
         def limpiar_explorador_otros():
             st.session_state.f_tipo_o = "Todos los demás"
+            st.session_state.f_mes_o = "Todos los meses"
             st.session_state.f_fec_o = fec_default_o
             st.session_state.f_orig_o = "Todas las áreas"
 
-        f1, f2, f3, f4 = st.columns([1.4, 1.1, 1.1, 0.9])
+        f1, f2, f3, f4, f5 = st.columns([1.3, 0.9, 0.9, 1.0, 0.8])
         with f1:
             f_tipo_otro = st.selectbox("Concepto / TIPO_GESTION", tipos_disp, key="f_tipo_o")
         with f2:
-            sel_fec_o = st.selectbox("Fecha de creación", opciones_fec_o, key="f_fec_o")
+            sel_mes_o = st.selectbox("Mes", opciones_mes_o, key="f_mes_o")
         with f3:
-            sel_orig_o = st.selectbox("Área / Flujo", opciones_origen, key="f_orig_o")
+            opciones_dia_o = construir_opciones_dia(df_otros_siged, sel_mes_o)
+            if st.session_state.f_fec_o not in opciones_dia_o:
+                st.session_state.f_fec_o = "Todas las fechas"
+            sel_fec_o = st.selectbox("Fecha", opciones_dia_o, key="f_fec_o")
         with f4:
+            sel_orig_o = st.selectbox("Área / Flujo", opciones_origen, key="f_orig_o")
+        with f5:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
             st.button("🧹 Limpiar", on_click=limpiar_explorador_otros, use_container_width=True, key="btn_limp_o")
 
         df_d = df_otros_siged.copy()
         if f_tipo_otro != "Todos los demás":
             df_d = df_d[df_d["TIPO_GESTION"] == f_tipo_otro]
-        df_d = aplicar_filtro_fecha(df_d, sel_fec_o)
+        df_d = aplicar_filtro_mes_dia(df_d, sel_mes_o, sel_fec_o)
         df_d = aplicar_filtro_origen(df_d, sel_orig_o)
+
 
         df_d["_orden_tg"] = pd.to_numeric(df_d["TIPO_GESTION"].astype(str).str.extract(r"^(\d+)")[0], errors="coerce").fillna(9999)
         df_d = df_d.sort_values(by=["Fecha_Creacion_DT", "_orden_tg", "Número de registro"], ascending=[False, True, True])
