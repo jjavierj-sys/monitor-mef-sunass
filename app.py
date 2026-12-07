@@ -1452,8 +1452,9 @@ with tab_mod_siged:
             st.session_state.f_fec_g = "Todas las fechas"
 
         def on_change_dia_g():
-            if st.session_state.f_fec_g != "Todas las fechas":
-                st.session_state.f_mes_g = "Todos los meses"
+            fec = st.session_state.f_fec_g
+            if fec != "Todas las fechas" and len(fec) == 10:
+                st.session_state.f_mes_g = fec[3:]
 
         b1, b2, b3, b4, b5 = st.columns([1.3, 0.9, 0.9, 1.0, 0.8])
         with b1:
@@ -1516,8 +1517,9 @@ with tab_mod_siged:
             st.session_state.f_fec_o = "Todas las fechas"
 
         def on_change_dia_o():
-            if st.session_state.f_fec_o != "Todas las fechas":
-                st.session_state.f_mes_o = "Todos los meses"
+            fec = st.session_state.f_fec_o
+            if fec != "Todas las fechas" and len(fec) == 10:
+                st.session_state.f_mes_o = fec[3:]
 
         f1, f2, f3, f4, f5 = st.columns([1.3, 0.9, 0.9, 1.0, 0.8])
         with f1:
