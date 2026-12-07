@@ -591,19 +591,19 @@ with tab_mod_mef:
     pct_bar = min(max(pct_tot, 0), 100)
     dt_corte = pd.to_datetime(fecha_sel, errors="coerce")
     mes_corte = dt_corte.month if pd.notna(dt_corte) else 12
-    meta_esperada = (mes_corte / 12.0) * 100.0
-    brecha_ritmo = pct_tot - meta_esperada
+    meta_min = 98.0 if mes_corte == 12 else round((mes_corte / 12.0) * 98.0, 1)
+    meta_max = 100.0 if mes_corte == 12 else round((mes_corte / 12.0) * 100.0, 1)
 
-    if brecha_ritmo >= -2.0:
+    if pct_tot >= meta_min:
         color_estado = "#10B981"
-        texto_estado = f"🌟 ¡Excelente ritmo! <b>{unidad_opt}</b> ejecutó el <b>{pct_tot:.1f}%</b> de su presupuesto (meta al mes: {meta_esperada:.1f}%)."
-    elif brecha_ritmo >= -12.0:
+        texto_estado = f"🌟 ¡Excelente ritmo! <b>{unidad_opt}</b> ejecutó el <b>{pct_tot:.1f}%</b> de su presupuesto (meta del mes: {meta_min:.0f}% - {meta_max:.0f}%)."
+    elif pct_tot >= (meta_min - 3.0):
         color_estado = "#0EA5E9"
-        texto_estado = f"📈 Buen avance: <b>{unidad_opt}</b> lleva el <b>{pct_tot:.1f}%</b> ejecutado frente a la meta esperada del mes ({meta_esperada:.1f}%)."
+        texto_estado = f"📈 Buen avance: <b>{unidad_opt}</b> lleva el <b>{pct_tot:.1f}%</b> ejecutado (meta del mes: {meta_min:.0f}% - {meta_max:.0f}%)."
     else:
         color_estado = "#F59E0B"
-        texto_estado = f"⚠️ Atención al cierre: <b>{unidad_opt}</b> va en <b>{pct_tot:.1f}%</b> (meta esperada al mes: {meta_esperada:.1f}%)."
-
+        texto_estado = f"⚠️ Atención al cierre: <b>{unidad_opt}</b> va en <b>{pct_tot:.1f}%</b> (meta mínima del mes: {meta_min:.0f}%)."
+    
     with zona_kpis_mef:
         st.markdown(f"""
         <div style="background-color: var(--secondary-background-color); border-radius: 16px; padding: 14px 16px; margin: 4px 0 12px 0; border: 1px solid rgba(128,128,128,0.15); box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
