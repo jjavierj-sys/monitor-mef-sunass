@@ -1154,6 +1154,7 @@ with tab_mod_siged:
                     guardar_dataframe_en_sheet(wb, "SIGED_Consolidado", df_nuevo_siged)
                     guardar_dataframe_en_sheet(wb, "UA_Vuelos", df_nuevo_ua)
                     st.cache_data.clear()
+                    st.session_state.pop("f_fec_o", None)
                     st.success(f"¡Listo! {len(df_nuevo_siged):,} expedientes SIGED y {len(df_nuevo_ua):,} rastreos UA sincronizados.")
                     if errs:
                         st.caption("Avisos: " + " | ".join(errs))
@@ -1480,7 +1481,7 @@ with tab_mod_siged:
 
         def limpiar_explorador_otros():
             st.session_state.f_tipo_o = "Todos los demás"
-            st.session_state.f_fec_o = "Todas las fechas"
+            st.session_state.f_fec_o = fec_default_o
             st.session_state.f_orig_o = "Todas las áreas"
 
         f1, f2, f3, f4 = st.columns([1.4, 1.1, 1.1, 0.9])
