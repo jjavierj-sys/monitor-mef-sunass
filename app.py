@@ -1448,16 +1448,21 @@ with tab_mod_siged:
             st.session_state.f_fec_g = "Todas las fechas"
             st.session_state.f_orig_g = "Todas las áreas"
 
+        def on_change_mes_g():
+            st.session_state.f_fec_g = "Todas las fechas"
+
+        def on_change_dia_g():
+            if st.session_state.f_fec_g != "Todas las fechas":
+                st.session_state.f_mes_g = "Todos los meses"
+
         b1, b2, b3, b4, b5 = st.columns([1.3, 0.9, 0.9, 1.0, 0.8])
         with b1:
             f_rubro = st.selectbox("Concepto / Trámite", ["Todos de GASTO"] + rubros_gasto, key="f_rubro_g")
         with b2:
-            sel_mes_g = st.selectbox("Mes", opciones_mes_g, key="f_mes_g")
+            sel_mes_g = st.selectbox("Mes", opciones_mes_g, key="f_mes_g", on_change=on_change_mes_g)
         with b3:
             opciones_dia_g = construir_opciones_dia(df_pend_gasto, sel_mes_g)
-            if st.session_state.f_fec_g not in opciones_dia_g:
-                st.session_state.f_fec_g = "Todas las fechas"
-            sel_fec_g = st.selectbox("Fecha", opciones_dia_g, key="f_fec_g")
+            sel_fec_g = st.selectbox("Fecha", opciones_dia_g, key="f_fec_g", on_change=on_change_dia_g)
         with b4:
             sel_orig_g = st.selectbox("Área / Flujo", opciones_origen, key="f_orig_g")
         with b5:
@@ -1507,16 +1512,21 @@ with tab_mod_siged:
             st.session_state.f_fec_o = fec_default_o
             st.session_state.f_orig_o = "Todas las áreas"
 
+        def on_change_mes_o():
+            st.session_state.f_fec_o = "Todas las fechas"
+
+        def on_change_dia_o():
+            if st.session_state.f_fec_o != "Todas las fechas":
+                st.session_state.f_mes_o = "Todos los meses"
+
         f1, f2, f3, f4, f5 = st.columns([1.3, 0.9, 0.9, 1.0, 0.8])
         with f1:
             f_tipo_otro = st.selectbox("Concepto / TIPO_GESTION", tipos_disp, key="f_tipo_o")
         with f2:
-            sel_mes_o = st.selectbox("Mes", opciones_mes_o, key="f_mes_o")
+            sel_mes_o = st.selectbox("Mes", opciones_mes_o, key="f_mes_o", on_change=on_change_mes_o)
         with f3:
             opciones_dia_o = construir_opciones_dia(df_otros_siged, sel_mes_o)
-            if st.session_state.f_fec_o not in opciones_dia_o:
-                st.session_state.f_fec_o = "Todas las fechas"
-            sel_fec_o = st.selectbox("Fecha", opciones_dia_o, key="f_fec_o")
+            sel_fec_o = st.selectbox("Fecha", opciones_dia_o, key="f_fec_o", on_change=on_change_dia_o)
         with f4:
             sel_orig_o = st.selectbox("Área / Flujo", opciones_origen, key="f_orig_o")
         with f5:
