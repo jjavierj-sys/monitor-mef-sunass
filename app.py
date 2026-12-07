@@ -845,6 +845,8 @@ with tab_mod_mef:
 
     with tab_td:
         mapa_td = {
+            "DIARIO (Corte Actual)": ("DIARIO", "", False),
+            "MENSUAL (Ene - Dic)": ("MENSUAL", "", False),
             "PIM": ("Dif_PIM", ".PIM", False),
             "CERT (Certificación)": ("Dif_Certificacion", ".Certificacion", False),
             "COMP (Compromiso)": ("Dif_Compromiso", ".Compromiso", False),
@@ -863,98 +865,204 @@ with tab_mod_mef:
         sel_td = st.selectbox("Selecciona Tabla Dinámica (Matriz Histórica)", list(mapa_td.keys()), key="sel_matriz_td")
         col_dif, col_flag, es_pct = mapa_td[sel_td]
 
-        df_td_base = filtrar_generica(filtrar_unidad(df_cons.copy()))
-        if fuente_opt != "Todas":
-            df_td_base = df_td_base[df_td_base['Fuente'] == fuente_opt]
+        def render_tabla_td_estilizada(df_show, cols_num, es_var_dif=False, col_base=""):
+            for c in cols_num:
+                df_show[c] = df_show[c].apply(lambda v: float("nan") if pd.isna(v) or abs(float(v)) < 0.005 else round(float(v), 2))
 
-        if col_flag in df_td_base.columns:
-            df_td_base = df_td_base[df_td_base[col_flag].astype(str).str.strip() == col_flag]
+            def estilo_celda(val, col_name):
+                if pd.isna(val):
+                    return "color: transparent;"
+                if col_name == "%Ejec.":
+                    return "font-weight: 700; color: #1D4ED8;"
+                if not es_var_dif or col_name in [col_base, "Total General"]:
+                    return "font-weight: 600;"
+                if val > 0:
+                    return "color: #1D4ED8; font-weight: 700;"
+                if val < 0:
+                    return "color: #DC2626; font-weight: 700;"
+                return ""
 
-        if df_td_base.empty or col_dif not in df_td_base.columns:
-            st.info(f"No hay movimientos registrados para **{sel_td}** con los filtros seleccionados.")
-        else:
-            df_td_base[col_dif] = pd.to_numeric(df_td_base[col_dif], errors="coerce").fillna(0)
-            piv = df_td_base.pivot_table(
-                index=["Programa", "EspecificaCompleta"],
-                columns="Fecha",
-                values=col_dif,
-                aggfunc="sum",
-                fill_value=0.0
-            )
-            # Ordenar columnas de fecha cronológicamente
-            cols_fec_ord = sorted(piv.columns, key=lambda f: pd.to_datetime(str(f).strip(), format="mixed", errors="coerce"))
-            piv = piv[cols_fec_ord]
-            piv = piv.loc[(piv.abs().sum(axis=1) > 0.001), (piv.abs().sum(axis=0) > 0.001)]
+            def sombrear_totales(row):
+                prog_val = str(row["Programa"]).strip()
+                if prog_val == "TOTAL GENERAL":
+                    return ["background-color: rgba(59, 130, 246, 0.14); font-weight: 800; border-top: 2px solid rgba(59, 130, 246, 0.45); border-bottom: 2px solid rgba(59, 130, 246, 0.45);"] * len(row)
+                if prog_val.startswith("Total "):
+                    return ["background-color: rgba(128, 128, 128, 0.12); font-weight: 700; border-top: 1px solid rgba(128, 128, 128, 0.35); border-bottom: 1px solid rgba(128, 128, 128, 0.35);"] * len(row)
+                return [""] * len(row)
 
-            if piv.empty:
-                st.info(f"Sin variaciones netas para **{sel_td}**.")
+            fmt_dict = {}
+            for c in cols_num:
+                fmt_dict[c] = "{:,.2f}%" if (es_pct or c == "%Ejec.") else "{:,.2f}"
+
+            styler = df_show.style.format(formatter=fmt_dict, na_rep="")
+            styler = styler.apply(sombrear_totales, axis=1)
+            for c in cols_num:
+                styler = styler.map(lambda v, col=c: estilo_celda(v, col), subset=[c])
+
+            styler = styler.set_table_styles([
+                {"selector": "table", "props": [("width", "100%"), ("border-collapse", "collapse"), ("font-size", "0.82rem")]},
+                {"selector": "th", "props": [("background-color", "rgba(59, 130, 246, 0.12)"), ("color", "inherit"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "right !important"), ("white-space", "nowrap"), ("position", "sticky"), ("top", "0"), ("z-index", "2")]},
+                {"selector": "th:nth-child(1), th:nth-child(2)", "props": [("text-align", "left !important")]},
+                {"selector": "td", "props": [("padding", "6px 10px"), ("text-align", "right !important"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("text-align", "left !important")]}
+            ])
+            html_out = f"<div style='overflow-x: auto; max-height: 540px; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler.hide(axis='index').to_html()}</div>"
+            st.markdown(html_out, unsafe_allow_html=True)
+
+        # -------------------------------------------------------------
+        # 1. TD DIARIO (Corte seleccionado arriba)
+        # -------------------------------------------------------------
+        if col_dif == "DIARIO":
+            st.caption(f"Corte presupuestal al **{fecha_sel}** (PIM > 0)")
+            df_d_td = df_view[df_view["PIM"] > 0].copy() if not df_view.empty else pd.DataFrame()
+            if df_d_td.empty:
+                st.info("Sin partidas con PIM > 0 para los filtros seleccionados.")
             else:
-                piv.columns = [pd.to_datetime(str(c), format="mixed").strftime("%d/%m/%Y") for c in piv.columns]
-                piv["Total General"] = piv.sum(axis=1)
+                cols_rub = ["PIA", "PIM", "Certificacion", "Compromiso", "AtencionMensual", "Devengado", "Girado"]
+                grp_d = df_d_td.groupby(["Programa", "EspecificaCompleta"], as_index=False)[cols_rub].sum()
+                grp_d["PIM - DEV"] = grp_d["PIM"] - grp_d["Devengado"]
+                grp_d["%Ejec."] = grp_d.apply(lambda r: (r["Devengado"] / r["PIM"] * 100) if r["PIM"] > 0 else 0.0, axis=1)
 
-                # Construir tabla con subtotales por Programa (APNOP / PNSU) y Total General
-                filas_out = []
-                for prog, sub_df in piv.groupby(level=0):
-                    for (_, esp), vals in sub_df.iterrows():
-                        fila_d = {"Programa": prog, "Específica": esp}
+                filas_d = []
+                for prog, sub in grp_d.groupby("Programa"):
+                    for _, r in sub.iterrows():
+                        filas_d.append({
+                            "Programa": prog, "Específica": r["EspecificaCompleta"],
+                            "PIA": r["PIA"], "PIM": r["PIM"], "Certificación": r["Certificacion"],
+                            "Compromiso": r["Compromiso"], "At. Mensual": r["AtencionMensual"],
+                            "Devengado": r["Devengado"], "Girado": r["Girado"],
+                            "PIM - DEV": r["PIM - DEV"], "%Ejec.": r["%Ejec."]
+                        })
+                    p_pim, p_dev = sub["PIM"].sum(), sub["Devengado"].sum()
+                    filas_d.append({
+                        "Programa": f"Total {prog}", "Específica": "",
+                        "PIA": sub["PIA"].sum(), "PIM": p_pim, "Certificación": sub["Certificacion"].sum(),
+                        "Compromiso": sub["Compromiso"].sum(), "At. Mensual": sub["AtencionMensual"].sum(),
+                        "Devengado": p_dev, "Girado": sub["Girado"].sum(),
+                        "PIM - DEV": p_pim - p_dev, "%Ejec.": (p_dev / p_pim * 100) if p_pim > 0 else 0.0
+                    })
+
+                t_pim, t_dev = grp_d["PIM"].sum(), grp_d["Devengado"].sum()
+                filas_d.append({
+                    "Programa": "TOTAL GENERAL", "Específica": "",
+                    "PIA": grp_d["PIA"].sum(), "PIM": t_pim, "Certificación": grp_d["Certificacion"].sum(),
+                    "Compromiso": grp_d["Compromiso"].sum(), "At. Mensual": grp_d["AtencionMensual"].sum(),
+                    "Devengado": t_dev, "Girado": grp_d["Girado"].sum(),
+                    "PIM - DEV": t_pim - t_dev, "%Ejec.": (t_dev / t_pim * 100) if t_pim > 0 else 0.0
+                })
+
+                df_show_d = pd.DataFrame(filas_d)
+                cols_num_d = [c for c in df_show_d.columns if c not in ["Programa", "Específica"]]
+                render_tabla_td_estilizada(df_show_d, cols_num_d, es_var_dif=False)
+
+        # -------------------------------------------------------------
+        # 2. TD MENSUAL (Enero a Diciembre por Específica)
+        # -------------------------------------------------------------
+        elif col_dif == "MENSUAL":
+            var_td_m = st.selectbox(
+                "Variable mensual a mostrar",
+                ["Devengado", "Certificacion", "Compromiso", "AtencionMensual", "Girado"],
+                key="var_td_mensual",
+                label_visibility="collapsed"
+            )
+            df_m_td = filtrar_generica(filtrar_unidad(df_mens.copy()))
+            if fuente_opt != "Todas":
+                df_m_td = df_m_td[df_m_td["Fuente"] == fuente_opt]
+
+            if df_m_td.empty:
+                st.info("Sin datos mensuales para los filtros seleccionados.")
+            else:
+                orden_meses = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"]
+                piv_m = df_m_td.pivot_table(
+                    index=["Programa", "EspecificaCompleta"],
+                    columns="Mes",
+                    values=var_td_m,
+                    aggfunc="sum",
+                    fill_value=0.0
+                )
+                cols_m_ord = [m for m in orden_meses if m in piv_m.columns]
+                piv_m = piv_m[cols_m_ord]
+                piv_m = piv_m.loc[piv_m.abs().sum(axis=1) > 0.001]
+
+                if piv_m.empty:
+                    st.info("Sin ejecución mensual registrada con los filtros actuales.")
+                else:
+                    piv_m["Total General"] = piv_m.sum(axis=1)
+                    filas_m = []
+                    for prog, sub_m in piv_m.groupby(level=0):
+                        for (_, esp), vals in sub_m.iterrows():
+                            fd = {"Programa": prog, "Específica": esp}
+                            for c in piv_m.columns:
+                                fd[c] = vals[c]
+                            filas_m.append(fd)
+                        st_m = {"Programa": f"Total {prog}", "Específica": ""}
+                        for c in piv_m.columns:
+                            st_m[c] = sub_m[c].sum()
+                        filas_m.append(st_m)
+
+                    tg_m = {"Programa": "TOTAL GENERAL", "Específica": ""}
+                    for c in piv_m.columns:
+                        tg_m[c] = piv_m[c].sum()
+                    filas_m.append(tg_m)
+
+                    df_show_m = pd.DataFrame(filas_m)
+                    cols_num_m = [c for c in df_show_m.columns if c not in ["Programa", "Específica"]]
+                    render_tabla_td_estilizada(df_show_m, cols_num_m, es_var_dif=False)
+
+        # -------------------------------------------------------------
+        # 3. RESTO DE LAS 13 MATRICES HISTÓRICAS DE VARIACIÓN
+        # -------------------------------------------------------------
+        else:
+            df_td_base = filtrar_generica(filtrar_unidad(df_cons.copy()))
+            if fuente_opt != "Todas":
+                df_td_base = df_td_base[df_td_base['Fuente'] == fuente_opt]
+
+            if col_flag in df_td_base.columns:
+                df_td_base = df_td_base[df_td_base[col_flag].astype(str).str.strip() == col_flag]
+
+            if df_td_base.empty or col_dif not in df_td_base.columns:
+                st.info(f"No hay movimientos registrados para **{sel_td}** con los filtros seleccionados.")
+            else:
+                df_td_base[col_dif] = pd.to_numeric(df_td_base[col_dif], errors="coerce").fillna(0)
+                piv = df_td_base.pivot_table(
+                    index=["Programa", "EspecificaCompleta"],
+                    columns="Fecha",
+                    values=col_dif,
+                    aggfunc="sum",
+                    fill_value=0.0
+                )
+                cols_fec_ord = sorted(piv.columns, key=lambda f: pd.to_datetime(str(f).strip(), format="mixed", errors="coerce"))
+                piv = piv[cols_fec_ord]
+                piv = piv.loc[(piv.abs().sum(axis=1) > 0.001), (piv.abs().sum(axis=0) > 0.001)]
+
+                if piv.empty:
+                    st.info(f"Sin variaciones netas para **{sel_td}**.")
+                else:
+                    piv.columns = [pd.to_datetime(str(c), format="mixed").strftime("%d/%m/%Y") for c in piv.columns]
+                    piv["Total General"] = piv.sum(axis=1)
+
+                    filas_out = []
+                    for prog, sub_df in piv.groupby(level=0):
+                        for (_, esp), vals in sub_df.iterrows():
+                            fila_d = {"Programa": prog, "Específica": esp}
+                            for c in piv.columns:
+                                fila_d[c] = vals[c]
+                            filas_out.append(fila_d)
+                        sub_tot = {"Programa": f"Total {prog}", "Específica": ""}
                         for c in piv.columns:
-                            fila_d[c] = vals[c]
-                        filas_out.append(fila_d)
-                    sub_tot = {"Programa": f"Total {prog}", "Específica": ""}
+                            sub_tot[c] = sub_df[c].sum()
+                        filas_out.append(sub_tot)
+
+                    tot_gen = {"Programa": "TOTAL GENERAL", "Específica": ""}
                     for c in piv.columns:
-                        sub_tot[c] = sub_df[c].sum()
-                    filas_out.append(sub_tot)
+                        tot_gen[c] = piv[c].sum()
+                    filas_out.append(tot_gen)
 
-                tot_gen = {"Programa": "TOTAL GENERAL", "Específica": ""}
-                for c in piv.columns:
-                    tot_gen[c] = piv[c].sum()
-                filas_out.append(tot_gen)
+                    df_td_show = pd.DataFrame(filas_out)
+                    cols_num_td = [c for c in df_td_show.columns if c not in ["Programa", "Específica"]]
+                    col_dia_cero = cols_num_td[0] if len(cols_num_td) > 0 else ""
+                    render_tabla_td_estilizada(df_td_show, cols_num_td, es_var_dif=True, col_base=col_dia_cero)
 
-                df_td_show = pd.DataFrame(filas_out)
-                cols_num_td = [c for c in df_td_show.columns if c not in ["Programa", "Específica"]]
-                col_dia_cero = cols_num_td[0] if len(cols_num_td) > 0 else ""
-
-                for c in cols_num_td:
-                    df_td_show[c] = df_td_show[c].apply(lambda v: float("nan") if abs(v) < 0.005 else round(float(v), 2))
-
-                def estilo_variacion_td(val, col_name):
-                    if pd.isna(val):
-                        return "color: transparent;"
-                    if col_name in [col_dia_cero, "Total General"]:
-                        return "font-weight: 600;"
-                    if val > 0:
-                        return "color: #1D4ED8; font-weight: 700;"
-                    if val < 0:
-                        return "color: #DC2626; font-weight: 700;"
-                    return ""
-
-                def sombrear_filas_totales(row):
-                    prog_val = str(row["Programa"]).strip()
-                    if prog_val == "TOTAL GENERAL":
-                        return ["background-color: rgba(59, 130, 246, 0.14); font-weight: 800; border-top: 2px solid rgba(59, 130, 246, 0.45); border-bottom: 2px solid rgba(59, 130, 246, 0.45);"] * len(row)
-                    if prog_val.startswith("Total "):
-                        return ["background-color: rgba(128, 128, 128, 0.12); font-weight: 700; border-top: 1px solid rgba(128, 128, 128, 0.35); border-bottom: 1px solid rgba(128, 128, 128, 0.35);"] * len(row)
-                    return [""] * len(row)
-
-                fmt_str = "{:,.2f}%" if es_pct else "{:,.2f}"
-                styler_td = df_td_show.style.format(subset=cols_num_td, formatter=fmt_str, na_rep="")
-                styler_td = styler_td.apply(sombrear_filas_totales, axis=1)
-                for c in cols_num_td:
-                    styler_td = styler_td.map(lambda v, col=c: estilo_variacion_td(v, col), subset=[c])
-
-                styler_td = styler_td.set_table_styles([
-                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "collapse"), ("font-size", "0.82rem")]},
-                    {"selector": "th", "props": [("background-color", "rgba(59, 130, 246, 0.12)"), ("color", "inherit"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "right !important"), ("white-space", "nowrap"), ("position", "sticky"), ("top", "0"), ("z-index", "2")]},
-                    {"selector": "th:nth-child(1), th:nth-child(2)", "props": [("text-align", "left !important")]},
-                    {"selector": "td", "props": [("padding", "6px 10px"), ("text-align", "right !important"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                    {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("text-align", "left !important")]}
-                ])
-
-                html_td = f"<div style='overflow-x: auto; max-height: 540px; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_td.hide(axis='index').to_html()}</div>"
-                st.markdown(html_td, unsafe_allow_html=True)
-
-
-    
     @st.cache_data(ttl=600)
     def generar_excel_mef_bytes(_df_c, _df_m):
         buf = io.BytesIO()
