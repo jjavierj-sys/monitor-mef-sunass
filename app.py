@@ -1566,7 +1566,18 @@ with tab_mod_siged:
             df_d_show["Fecha de creación"] = df_d_show["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna("")
             cols_ver_d = ["Número de registro", "Fecha de creación", "Área", "TIPO_GESTION", "Asunto", "Ubicación Área", "Ubicación Persona"]
             cols_ver_d = [c for c in cols_ver_d if c in df_d_show.columns]
-            st.table(df_d_show[cols_ver_d].set_index("Número de registro"))
+            styler_d = (
+                df_d_show[cols_ver_d].style
+                .set_table_styles([
+                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
+                    {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top")]},
+                    {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("width", "230px !important"), ("max-width", "230px !important"), ("white-space", "normal !important")]}
+                ])
+            )
+            html_d = f"<div style='overflow-x: auto; max-height: 540px; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_d.hide(axis='index').to_html()}</div>"
+            st.markdown(html_d, unsafe_allow_html=True)
+
 
 
     with t_gestion:
