@@ -596,13 +596,13 @@ with tab_mod_mef:
 
     if pct_tot >= meta_min:
         color_estado = "#10B981"
-        texto_estado = f"🌟 ¡Excelente ritmo! <b>{unidad_opt}</b> ejecutó el <b>{pct_tot:.1f}%</b> de su presupuesto (meta del mes: {meta_min:.0f}% - {meta_max:.0f}%)."
+        texto_estado = f"🌟 ¡Excelente ritmo! <b>{unidad_opt}</b> ejecutó el <b>{pct_tot:.1f}%</b> (dentro del rango óptimo {meta_min:.0f}% – {meta_max:.0f}%)."
     elif pct_tot >= (meta_min - 3.0):
         color_estado = "#0EA5E9"
-        texto_estado = f"📈 Buen avance: <b>{unidad_opt}</b> lleva el <b>{pct_tot:.1f}%</b> ejecutado (meta del mes: {meta_min:.0f}% - {meta_max:.0f}%)."
+        texto_estado = f"📈 Buen avance: <b>{unidad_opt}</b> lleva <b>{pct_tot:.1f}%</b> (muy cerca de la meta mínima del {meta_min:.0f}%)."
     else:
         color_estado = "#F59E0B"
-        texto_estado = f"⚠️ Atención al cierre: <b>{unidad_opt}</b> va en <b>{pct_tot:.1f}%</b> (meta mínima del mes: {meta_min:.0f}%)."
+        texto_estado = f"⚠️ Atención al cierre: <b>{unidad_opt}</b> va en <b>{pct_tot:.1f}%</b> (por debajo del mínimo esperado del {meta_min:.0f}%)."
     
     with zona_kpis_mef:
         st.markdown(f"""
