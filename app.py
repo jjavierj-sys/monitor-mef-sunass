@@ -1378,15 +1378,15 @@ with tab_mod_siged:
 
     ult_fec_o = fec_otras_validas.max().strftime("%d/%m/%Y") if not fec_otras_validas.empty else "sin fecha"
     n_ult_o = int((fec_otras_validas.dt.strftime("%d/%m/%Y") == ult_fec_o).sum()) if not fec_otras_validas.empty else 0
-
+    
     s1, s2, s3 = st.columns(3)
     s1.metric("📥 Expedientes SIGED", f"{len(df_siged):,}")
     s2.metric("🆕 Pendientes GASTO", f"{len(df_pend_gasto):,}", "Rubros 01 a 05 por imputar", delta_color="off")
     s3.metric(
         "📅 Otros / Presupuesto / Técnico",
         f"{len(df_otros_siged):,}",
-        f"{n_ult_o} el {ult_fec_o}",
-        delta_color="off"
+        f"{n_ult_o} el {ult_fec_o}" if n_ult_o > 0 else "Sin registros recientes",
+        delta_color="normal" if n_ult_o > 0 else "off"
     )
 
     def construir_opciones_mes(df_base):
