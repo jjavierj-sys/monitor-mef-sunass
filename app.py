@@ -1376,10 +1376,18 @@ with tab_mod_siged:
     </div>
     """, unsafe_allow_html=True)
 
+    ult_fec_o = fec_otras_validas.max().strftime("%d/%m/%Y") if not fec_otras_validas.empty else "sin fecha"
+    n_ult_o = int((fec_otras_validas.dt.strftime("%d/%m/%Y") == ult_fec_o).sum()) if not fec_otras_validas.empty else 0
+
     s1, s2, s3 = st.columns(3)
     s1.metric("📥 Expedientes SIGED", f"{len(df_siged):,}")
-    s2.metric("🆕 Pendientes GASTO", f"{len(df_pend_gasto):,}", "Rubros 01 a 05 por imputar")
-    s3.metric("📅 Otros / Presupuesto / Técnico", f"{len(df_otros_siged):,}", "Explorador por fecha")
+    s2.metric("🆕 Pendientes GASTO", f"{len(df_pend_gasto):,}", "Rubros 01 a 05 por imputar", delta_color="off")
+    s3.metric(
+        "📅 Otros / Presupuesto / Técnico",
+        f"{len(df_otros_siged):,}",
+        f"{n_ult_o} el {ult_fec_o}",
+        delta_color="off"
+    )
 
     def construir_opciones_mes(df_base):
         fechas_validas = df_base["Fecha_Creacion_DT"].dropna().sort_values(ascending=False)
