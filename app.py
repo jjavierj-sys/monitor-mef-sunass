@@ -64,7 +64,7 @@ st.markdown("""
         pointer-events: none !important;
     }
 
-    @media (max-width: 640px) {
+    @media (max-width: 900px) {
         div[data-testid="stHorizontalBlock"] {
             display: grid !important;
             grid-template-columns: 1fr 1fr !important;
