@@ -1494,8 +1494,8 @@ with tab_mod_siged:
                     {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
                     {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
                     {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top")]},
-                    {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("width", "185px !important"), ("max-width", "185px !important"), ("white-space", "normal !important")]},
-                    {"selector": "th:nth-child(8), td:nth-child(8)", "props": [("width", "185px !important"), ("max-width", "185px !important"), ("white-space", "normal !important")]}
+                    {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("min-width", "160px"), ("max-width", "320px"), ("white-space", "normal !important")]},
+                    {"selector": "th:nth-child(8), td:nth-child(8)", "props": [("min-width", "160px"), ("max-width", "280px"), ("white-space", "normal !important")]}
                 ])
             )
             html_b = f"<div style='overflow-x: auto;  border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_b.hide(axis='index').to_html()}</div>"
@@ -1572,7 +1572,7 @@ with tab_mod_siged:
                     {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
                     {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
                     {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top")]},
-                    {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("width", "230px !important"), ("max-width", "230px !important"), ("white-space", "normal !important")]}
+                    {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("min-width", "160px"), ("max-width", "340px"), ("white-space", "normal !important")]}
                 ])
             )
             html_d = f"<div style='overflow-x: auto;  border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_d.hide(axis='index').to_html()}</div>"
