@@ -33,26 +33,13 @@ st.markdown("""
         background-color: var(--secondary-background-color);
         border: 1px solid rgba(128, 128, 128, 0.15);
         border-top: 4px solid #3B82F6;
-        padding: 10px 10px !important;
-        border-radius: 14px;
+        padding: 12px 14px;
+        border-radius: 16px;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
     }
-    div[data-testid="stMetricLabel"] p {
-        font-size: clamp(0.68rem, 0.9vw, 0.85rem) !important;
-        white-space: nowrap !important;
-        overflow: hidden !important;
-        text-overflow: ellipsis !important;
-    }
     div[data-testid="stMetricValue"] {
-        font-size: clamp(0.92rem, 1.35vw, 1.35rem) !important;
+        font-size: 1.3rem !important;
         font-weight: 800 !important;
-    }
-    div[data-testid="stMetricValue"] > div {
-        white-space: nowrap !important;
-        overflow: visible !important;
-    }
-    div[data-testid="stMetricDelta"] {
-        font-size: clamp(0.65rem, 0.8vw, 0.80rem) !important;
     }
 
     table {
@@ -77,32 +64,17 @@ st.markdown("""
         pointer-events: none !important;
     }
 
-    @media (max-width: 900px) {
-        /* En celular o ventana estrecha, la cabecera principal (Filtros + KPIs) se apila verticalmente */
-        div[data-testid="stVerticalBlock"] > div[data-testid="stHorizontalBlock"]:first-of-type {
-            display: flex !important;
-            flex-direction: column !important;
-            gap: 0.75rem !important;
-        }
-        div[data-testid="stVerticalBlock"] > div[data-testid="stHorizontalBlock"]:first-of-type > div[data-testid="column"] {
-            width: 100% !important;
-            flex: 1 1 100% !important;
-        }
-        /* Y dentro de cada bloque, las sub-filas se muestran en cuadrícula amplia de 2 columnas */
-        div[data-testid="column"] div[data-testid="stHorizontalBlock"] {
+    @media (max-width: 640px) {
+        div[data-testid="stHorizontalBlock"] {
             display: grid !important;
             grid-template-columns: 1fr 1fr !important;
             gap: 0.6rem !important;
         }
-        div[data-testid="column"] div[data-testid="stHorizontalBlock"] > div {
+        div[data-testid="stHorizontalBlock"] > div {
             width: 100% !important;
             min-width: 0 !important;
         }
-        div[data-testid="stMetricValue"] {
-            font-size: 1.25rem !important;
-        }
     }
-
     </style>
 """, unsafe_allow_html=True)
 
@@ -554,26 +526,28 @@ with tab_mod_mef:
         st.session_state.fuente_opt = "Todas"
         st.session_state.gen_opt = "Todas"
 
-    zona_cabecera_mef = st.container()
-    col_filtros_mef, col_kpis_mef = zona_cabecera_mef.columns([1.05, 1.95], gap="medium")
+    zona_kpis_mef = st.container()
+    zona_filtros_mef = st.container()
 
-    with col_filtros_mef:
-        r1a, r1b = st.columns(2)
-        fecha_sel = r1a.selectbox("Fecha de corte", fechas, key="fecha_sel")
-        unidad_opt = r1b.selectbox("Unidad Orgánica", ["DRE (Global)", "SRT", "SDEM"], key="unidad_opt")
-
-        r2a, r2b = st.columns(2)
-        fuente_opt = r2a.selectbox("Fuente", ["Todas", "RO", "RDR"], key="fuente_opt")
-        gen_opt = r2b.selectbox("Genérica", ["Todas", "2.1", "2.3", "2.3 (Sin practicantes)"], key="gen_opt")
-
-        r3a, r3b = st.columns(2)
-        with r3a:
+    with zona_filtros_mef:
+        c_act, c_fec, c_uni, c_fue, c_gen, c_limp = st.columns([0.95, 1.05, 1.15, 0.9, 1.35, 0.85])
+        with c_act:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
             if st.button("🔄 Actualizar", use_container_width=True, type="primary"):
                 st.cache_data.clear()
-                st.session_state.pop("fecha_sel", None)
                 st.rerun()
-        with r3b:
+        with c_fec:
+            fecha_sel = st.selectbox("Fecha de corte", fechas, key="fecha_sel")
+        with c_uni:
+            unidad_opt = st.selectbox("Unidad Orgánica", ["DRE (Global)", "SRT", "SDEM"], key="unidad_opt")
+        with c_fue:
+            fuente_opt = st.selectbox("Fuente", ["Todas", "RO", "RDR"], key="fuente_opt")
+        with c_gen:
+            gen_opt = st.selectbox("Genérica", ["Todas", "2.1", "2.3", "2.3 (Sin practicantes)"], key="gen_opt")
+        with c_limp:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
             st.button("🧹 Limpiar", on_click=limpiar_filtros, use_container_width=True)
+
 
     def filtrar_unidad(df):
         if unidad_opt == "SRT":
@@ -630,12 +604,12 @@ with tab_mod_mef:
     else:
         color_estado = "#F59E0B"
         texto_estado = f"⚠️ Atención al cierre: <b>{unidad_opt}</b> va en <b>{pct_tot:.1f}%</b> (por debajo del mínimo esperado del {meta_min:.0f}%)."
-
-    with col_kpis_mef:
+    
+    with zona_kpis_mef:
         st.markdown(f"""
-        <div style="background-color: var(--secondary-background-color); border-radius: 14px; padding: 10px 14px; margin: 0 0 10px 0; border: 1px solid rgba(128,128,128,0.15);">
-            <div style="font-size: 0.90rem; margin-bottom: 6px;">{texto_estado}</div>
-            <div style="width: 100%; background-color: rgba(128,128,128,0.2); border-radius: 999px; height: 10px; overflow: hidden;">
+        <div style="background-color: var(--secondary-background-color); border-radius: 14px; padding: 12px 16px; margin: 4px 0 12px 0; border: 1px solid rgba(128,128,128,0.15); box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
+            <div style="font-size: 0.92rem; margin-bottom: 6px;">{texto_estado}</div>
+            <div style="width: 100%; background-color: rgba(128,128,128,0.2); border-radius: 999px; height: 11px; overflow: hidden;">
                 <div style="width: {pct_bar}%; background: linear-gradient(90deg, #3B82F6, {color_estado}); height: 100%; border-radius: 999px;"></div>
             </div>
         </div>
