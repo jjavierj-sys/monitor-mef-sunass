@@ -1378,10 +1378,16 @@ with tab_mod_siged:
 
     ult_fec_o = fec_otras_validas.max().strftime("%d/%m/%Y") if not fec_otras_validas.empty else "sin fecha"
     n_ult_o = int((fec_otras_validas.dt.strftime("%d/%m/%Y") == ult_fec_o).sum()) if not fec_otras_validas.empty else 0
-    
+    n_pend = len(df_pend_gasto)
+
     s1, s2, s3 = st.columns(3)
     s1.metric("📥 Expedientes SIGED", f"{len(df_siged):,}")
-    s2.metric("🆕 Pendientes GASTO", f"{len(df_pend_gasto):,}", "Rubros 01 a 05 por imputar", delta_color="off")
+    s2.metric(
+        "🆕 Pendientes GASTO",
+        f"{n_pend:,}",
+        f"{n_pend} por imputar (Rubros 01-05)" if n_pend > 0 else "Al día (sin pendientes)",
+        delta_color="normal" if n_pend > 0 else "off"
+    )
     s3.metric(
         "📅 Otros / Presupuesto / Técnico",
         f"{len(df_otros_siged):,}",
