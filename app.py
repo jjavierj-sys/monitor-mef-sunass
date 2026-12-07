@@ -1456,6 +1456,28 @@ with tab_mod_siged:
                         encontrados.append(f"{etiqueta}: {resumen_val}")
             hallazgos.append(" | ".join(dict.fromkeys(encontrados)) if encontrados else "Coincidencia general")
         return pd.Series(hallazgos, index=df_res.index)
+
+    def filtrar_y_marcar_coincidencia(df_base, query_txt, mapa_campos):
+        if df_base.empty or not (query_txt and query_txt.strip()):
+            return df_base, False
+        terms = [t.strip().lower() for t in query_txt.strip().split() if t.strip()]
+        if not terms:
+            return df_base, False
+        cols_txt = [c for c in df_base.columns if c != "Fecha_Creacion_DT"]
+        blob = pd.Series(
+            [" ".join(vals) for vals in df_base[cols_txt].fillna("").astype(str).values],
+            index=df_base.index
+        ).str.lower()
+        if "SIAF" in df_base.columns:
+            blob = blob + " siaf " + df_base["SIAF"].fillna("").astype(str).str.lower()
+        if "OS" in df_base.columns:
+            blob = blob + " os " + df_base["OS"].fillna("").astype(str).str.lower()
+        mask = pd.Series(True, index=df_base.index)
+        for tk in terms:
+            mask &= blob.str.contains(re.escape(tk), na=False)
+        df_res = df_base[mask].copy()
+        df_res["🔍 Coincidencia"] = detectar_campo_coincidencia(df_res, terms, mapa_campos)
+        return df_res, True
     
     # =================================================================
     # BANNER EJECUTIVO Y 4 TARJETAS MÉTRICAS
@@ -1686,7 +1708,13 @@ with tab_mod_siged:
             gens_disp = ["Todas las genéricas"] + sorted([g for g in df_imputados["Genérica_GASTO"].dropna().unique().tolist() if str(g).strip()])
             estados_disp = ["Todos los estados"] + sorted([e for e in df_imputados["Estado_GASTO"].dropna().unique().tolist() if str(e).strip()])
 
-            i1, i2, i3, i4 = st.columns([1.2, 1.0, 1.0, 1.3])
+            def limpiar_imputados():
+                st.session_state.f_etapa_imp = "Todas las etapas"
+                st.session_state.f_gen_imp = "Todas las genéricas"
+                st.session_state.f_est_imp = "Todos los estados"
+                st.session_state.f_txt_imp = ""
+
+            i1, i2, i3, i4, i5 = st.columns([1.15, 0.95, 0.95, 1.35, 0.7])
             with i1:
                 sel_etapa_i = st.selectbox("Etapa en GASTO", etapas_disp, key="f_etapa_imp")
             with i2:
@@ -1695,6 +1723,10 @@ with tab_mod_siged:
                 sel_est_i = st.selectbox("Estado GASTO", estados_disp, key="f_est_imp")
             with i4:
                 filtro_txt_i = st.text_input("Filtrar imputados (SIAF, SIGED, Persona, OS...)", key="f_txt_imp")
+            with i5:
+                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                st.button("🧹 Limpiar", on_click=limpiar_imputados, use_container_width=True, key="btn_limp_imp")
+                
 
             df_imp_view = df_imputados.copy()
             if sel_etapa_i != "Todas las etapas":
@@ -1703,31 +1735,19 @@ with tab_mod_siged:
                 df_imp_view = df_imp_view[df_imp_view["Genérica_GASTO"] == sel_gen_i]
             if sel_est_i != "Todos los estados":
                 df_imp_view = df_imp_view[df_imp_view["Estado_GASTO"] == sel_est_i]
-            if filtro_txt_i and filtro_txt_i.strip():
-                terms_i = [t.strip().lower() for t in filtro_txt_i.strip().split() if t.strip()]
-                if not df_imp_view.empty and terms_i:
-                    cols_txt_i = [c for c in df_imp_view.columns if c != "Fecha_Creacion_DT"]
-                    blob_i = pd.Series(
-                        [" ".join(vals) for vals in df_imp_view[cols_txt_i].fillna("").astype(str).values],
-                        index=df_imp_view.index
-                    ).str.lower()
-                    mask_i = pd.Series(True, index=df_imp_view.index)
-                    for tk in terms_i:
-                        mask_i &= blob_i.str.contains(re.escape(tk), na=False)
-                    df_imp_view = df_imp_view[mask_i].copy()
-                CAMPOS_IMP_LABELS = {
-                    "Número de registro": "Expediente",
-                    "SIAF": "SIAF",
-                    "OS": "OS",
-                    "Persona_GASTO": "Proveedor/Comisionado",
-                    "Ubicación Persona": "Ubicación Persona",
-                    "Ubicación Área": "Ubicación Área",
-                    "Asunto": "Asunto",
-                    "Observación": "Observación",
-                    "Expedientes_Relacionados": "Relacionado"
-                }
-                df_imp_view["🔍 Coincidencia"] = detectar_campo_coincidencia(df_imp_view, terms_i, CAMPOS_IMP_LABELS)
-                
+            CAMPOS_IMP_LABELS = {
+                "Número de registro": "Expediente",
+                "SIAF": "SIAF",
+                "OS": "OS",
+                "Persona_GASTO": "Proveedor/Comisionado",
+                "Ubicación Persona": "Ubicación Persona",
+                "Ubicación Área": "Ubicación Área",
+                "Asunto": "Asunto",
+                "Observación": "Observación",
+                "Expedientes_Relacionados": "Relacionado"
+            }
+            df_imp_view, hay_busq_i = filtrar_y_marcar_coincidencia(df_imp_view, filtro_txt_i, CAMPOS_IMP_LABELS)
+
             df_imp_view = df_imp_view.sort_values(by=["Fecha_Creacion_DT", "Número de registro"], ascending=[False, False])
             st.caption(f"Mostrando **{len(df_imp_view):,}** expedientes imputados en GASTO y sus vínculos entre etapas.")
 
@@ -1736,7 +1756,7 @@ with tab_mod_siged:
                 "Persona_GASTO", "Genérica_GASTO", "Estado_GASTO",
                 "🔍 Coincidencia", "Asunto", "Expedientes_Relacionados"
             ]
-            cols_imp_show = [c for c in cols_imp_show if c in df_imp_view.columns and (c != "🔍 Coincidencia" or (filtro_txt_i and filtro_txt_i.strip()))]
+            cols_imp_show = [c for c in cols_imp_show if c in df_imp_view.columns and (c != "🔍 Coincidencia" or hay_busq_i)]
             
             def estilo_estado_gasto(val):
                 v = str(val).upper()
@@ -1780,6 +1800,7 @@ with tab_mod_siged:
             st.session_state.f_mes_g = "Todos los meses"
             st.session_state.f_fec_g = "Todas las fechas"
             st.session_state.f_orig_g = "Todas las áreas"
+            st.session_state.f_txt_g = ""
 
         def on_change_mes_g():
             st.session_state.f_fec_g = "Todas las fechas"
@@ -1812,14 +1833,31 @@ with tab_mod_siged:
         df_b = aplicar_filtro_mes_dia(df_b, sel_mes_g, sel_fec_g)
         df_b = aplicar_filtro_origen(df_b, sel_orig_g)
 
+        filtro_txt_g = st.text_input(
+            "Buscar en Por Imputar",
+            placeholder="🔎 Buscar en Por Imputar: ej. 'SIAF 5296', '2026-I01...', nombre o palabra del asunto...",
+            key="f_txt_g",
+            label_visibility="collapsed"
+        )
+        CAMPOS_PG_LABELS = {
+            "Número de registro": "Expediente",
+            "TIPO_GESTION": "Rubro",
+            "Asunto": "Asunto",
+            "Observación": "Observación",
+            "Ubicación Área": "Ubicación Área",
+            "Ubicación Persona": "Ubicación Persona",
+            "Sugerencia_GASTO": "Sugerencia GASTO"
+        }
+        df_b, hay_busq_g = filtrar_y_marcar_coincidencia(df_b, filtro_txt_g, CAMPOS_PG_LABELS)
+        
         if df_b.empty:
             st.success("🎉 ¡Cero expedientes pendientes para los filtros seleccionados!")
         else:
             df_b_show = df_b.copy()
             df_b_show["TIPO_GESTION"] = df_b_show["TIPO_GESTION"].astype(str).str.replace(r"^(\d+)\.\s*", r"\1 | ", regex=True)
             df_b_show["Fecha de creación"] = df_b_show["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna("")
-            cols_ver = ["Número de registro", "Fecha de creación", "Área", "TIPO_GESTION", "Asunto", "Ubicación Área", "Ubicación Persona", "Sugerencia_GASTO"]
-            cols_ver = [c for c in cols_ver if c in df_b_show.columns]
+            cols_ver = ["Número de registro", "Fecha de creación", "Área", "TIPO_GESTION", "🔍 Coincidencia", "Asunto", "Ubicación Área", "Ubicación Persona", "Sugerencia_GASTO"]
+            cols_ver = [c for c in cols_ver if c in df_b_show.columns and (c != "🔍 Coincidencia" or hay_busq_g)]
             styler_b = (
                 df_b_show[cols_ver].style
                 .set_table_styles([
@@ -1857,7 +1895,8 @@ with tab_mod_siged:
             st.session_state.f_mes_o = "Todos los meses"
             st.session_state.f_fec_o = fec_default_o
             st.session_state.f_orig_o = "Todas las áreas"
-
+            st.session_state.f_txt_o = ""
+            
         def on_change_mes_o():
             st.session_state.f_fec_o = "Todas las fechas"
 
@@ -1886,6 +1925,24 @@ with tab_mod_siged:
         df_d = aplicar_filtro_mes_dia(df_d, sel_mes_o, sel_fec_o)
         df_d = aplicar_filtro_origen(df_d, sel_orig_o)
 
+        filtro_txt_o = st.text_input(
+            "Buscar en Otros / Diario",
+            placeholder="🔎 Buscar en Otros / Diario: ej. '2026-E01...', 'PAC', 'VACACIONES', 'SEDAPAL', ubicación o asunto...",
+            key="f_txt_o",
+            label_visibility="collapsed"
+        )
+        CAMPOS_OT_LABELS = {
+            "Número de registro": "Expediente",
+            "TIPO_GESTION": "Concepto",
+            "Asunto": "Asunto",
+            "Observación": "Observación",
+            "Ubicación Área": "Ubicación Área",
+            "Ubicación Persona": "Ubicación Persona",
+            "Administrado": "Administrado"
+        }
+        df_d, hay_busq_o = filtrar_y_marcar_coincidencia(df_d, filtro_txt_o, CAMPOS_OT_LABELS)
+        
+
         df_d["_orden_tg"] = pd.to_numeric(df_d["TIPO_GESTION"].astype(str).str.extract(r"^(\d+)")[0], errors="coerce").fillna(9999)
         df_d = df_d.sort_values(by=["Fecha_Creacion_DT", "_orden_tg", "Número de registro"], ascending=[False, True, True])
 
@@ -1896,8 +1953,8 @@ with tab_mod_siged:
             df_d_show = df_d.copy()
             df_d_show["TIPO_GESTION"] = df_d_show["TIPO_GESTION"].astype(str).str.replace(r"^(\d+)\.\s*", r"\1 | ", regex=True)
             df_d_show["Fecha de creación"] = df_d_show["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna("")
-            cols_ver_d = ["Número de registro", "Fecha de creación", "Área", "TIPO_GESTION", "Asunto", "Ubicación Área", "Ubicación Persona"]
-            cols_ver_d = [c for c in cols_ver_d if c in df_d_show.columns]
+            cols_ver_d = ["Número de registro", "Fecha de creación", "Área", "TIPO_GESTION", "🔍 Coincidencia", "Asunto", "Ubicación Área", "Ubicación Persona"]
+            cols_ver_d = [c for c in cols_ver_d if c in df_d_show.columns and (c != "🔍 Coincidencia" or hay_busq_o)]
             styler_d = (
                 df_d_show[cols_ver_d].style
                 .set_table_styles([
