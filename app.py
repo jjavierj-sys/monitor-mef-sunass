@@ -1264,10 +1264,10 @@ with tab_mod_siged:
                 detalle_val = str(rg.get("Detalle", rg.get("Concepto", rg.get("Descripción", "")))).strip()
 
                 for exp_act, etapa_act in exps_en_fila:
-                    otros_fila = [
+                    otros_fila = list(dict.fromkeys([
                         f"{e} ({et})" for e, et in exps_en_fila
                         if not (e == exp_act and et == etapa_act)
-                    ]
+                    ]))
                     indice_imputados.setdefault(exp_act, []).append({
                         "Etapa": etapa_act,
                         "SIAF": siaf_val,
@@ -1303,6 +1303,7 @@ with tab_mod_siged:
                 "Genérica_GASTO": genericas_unicas,
                 "Estado_GASTO": estados_unicos,
                 "Asunto": info_s.get("Asunto", detalles_g if detalles_g else "(Registrado directamente en GASTO)"),
+                "Observación": info_s.get("Observación", ""),
                 "Ubicación Área": info_s.get("Ubicación Área", ""),
                 "Ubicación Persona": info_s.get("Ubicación Persona", ""),
                 "Expedientes_Relacionados": rels_unicos if rels_unicos else "Sin otros expedientes en fila"
@@ -1439,6 +1440,23 @@ with tab_mod_siged:
     # =================================================================
     # BUSCADOR INTELIGENTE TIPO GOOGLE (EXPEDIENTE, SIAF, OS, ASUNTO)
     # =================================================================
+
+    def detectar_campo_coincidencia(df_res, terminos, mapa_campos):
+        if df_res.empty or not terminos:
+            return pd.Series("", index=df_res.index)
+        hallazgos = []
+        for _, fila in df_res.iterrows():
+            encontrados = []
+            for col, etiqueta in mapa_campos.items():
+                if col in df_res.columns:
+                    val_str = str(fila.get(col, "")).strip()
+                    val_low = val_str.lower()
+                    if any(t in val_low for t in terminos):
+                        resumen_val = val_str if len(val_str) <= 65 else val_str[:62] + "..."
+                        encontrados.append(f"{etiqueta}: {resumen_val}")
+            hallazgos.append(" | ".join(dict.fromkeys(encontrados)) if encontrados else "Coincidencia general")
+        return pd.Series(hallazgos, index=df_res.index)
+    
     c_busq, c_limp_busq = st.columns([5.2, 0.8])
     with c_busq:
         query_google = st.text_input(
@@ -1511,8 +1529,21 @@ with tab_mod_siged:
             if res_google.empty:
                 st.warning("No se encontraron expedientes, SIAF ni asuntos que coincidan con todos los términos buscados.")
             else:
+                CAMPOS_BUSQ_LABELS = {
+                    "Número de registro": "Expediente",
+                    "SIAF": "SIAF",
+                    "OS": "OS",
+                    "Persona_GASTO": "Proveedor/Comisionado",
+                    "Ubicación Persona": "Ubicación Persona",
+                    "Ubicación Área": "Ubicación Área",
+                    "Asunto": "Asunto",
+                    "Observación": "Observación",
+                    "Expedientes_Relacionados": "Relacionado",
+                    "Administrado": "Administrado"
+                }
+                res_google["🔍 Coincidencia"] = detectar_campo_coincidencia(res_google, terminos, CAMPOS_BUSQ_LABELS)
                 cols_g_show = [
-                    "Número de registro", "Estado_Cruce", "Fecha de creación",
+                    "Número de registro", "Estado_Cruce", "🔍 Coincidencia", "Fecha de creación",
                     "SIAF", "OS", "Persona_GASTO", "Asunto",
                     "Ubicación Área", "Ubicación Persona", "Expedientes_Relacionados"
                 ]
@@ -1747,16 +1778,36 @@ with tab_mod_siged:
                 blob_i = df_imp_view[cols_txt_i].fillna("").astype(str).apply(" ".join, axis=1).str.lower()
                 df_imp_view = df_imp_view[blob_i.str.contains(re.escape(t_low), na=False)]
 
+            if filtro_txt_i and filtro_txt_i.strip():
+                t_low = filtro_txt_i.strip().lower()
+                terms_i = [t for t in t_low.split() if t]
+                cols_txt_i = [c for c in df_imp_view.columns if c != "Fecha_Creacion_DT"]
+                blob_i = df_imp_view[cols_txt_i].fillna("").astype(str).apply(" ".join, axis=1).str.lower()
+                for tk in terms_i:
+                    df_imp_view = df_imp_view[blob_i.str.contains(re.escape(tk), na=False)]
+                CAMPOS_IMP_LABELS = {
+                    "Número de registro": "Expediente",
+                    "SIAF": "SIAF",
+                    "OS": "OS",
+                    "Persona_GASTO": "Proveedor/Comisionado",
+                    "Ubicación Persona": "Ubicación Persona",
+                    "Ubicación Área": "Ubicación Área",
+                    "Asunto": "Asunto",
+                    "Observación": "Observación",
+                    "Expedientes_Relacionados": "Relacionado"
+                }
+                df_imp_view["🔍 Coincidencia"] = detectar_campo_coincidencia(df_imp_view, terms_i, CAMPOS_IMP_LABELS)
+
             df_imp_view = df_imp_view.sort_values(by=["Fecha_Creacion_DT", "Número de registro"], ascending=[False, False])
             st.caption(f"Mostrando **{len(df_imp_view):,}** expedientes imputados en GASTO y sus vínculos entre etapas.")
 
             cols_imp_show = [
                 "Número de registro", "Etapa_GASTO", "SIAF", "OS",
                 "Persona_GASTO", "Genérica_GASTO", "Estado_GASTO",
-                "Asunto", "Expedientes_Relacionados"
+                "🔍 Coincidencia", "Asunto", "Expedientes_Relacionados"
             ]
-            cols_imp_show = [c for c in cols_imp_show if c in df_imp_view.columns]
-
+            cols_imp_show = [c for c in cols_imp_show if c in df_imp_view.columns and (c != "🔍 Coincidencia" or (filtro_txt_i and filtro_txt_i.strip()))]
+            
             def estilo_estado_gasto(val):
                 v = str(val).upper()
                 if "DEVENGADO" in v and "POR" not in v:
