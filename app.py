@@ -526,28 +526,25 @@ with tab_mod_mef:
         st.session_state.fuente_opt = "Todas"
         st.session_state.gen_opt = "Todas"
 
-    zona_kpis_mef = st.container()
-    zona_filtros_mef = st.container()
+    zona_cabecera_mef = st.container()
+    col_filtros_mef, col_kpis_mef = zona_cabecera_mef.columns([1.05, 1.95], gap="medium")
 
-    with zona_filtros_mef:
-        c_act, c_fec, c_uni, c_fue, c_gen, c_limp = st.columns([0.95, 1.05, 1.15, 0.9, 1.35, 0.85])
-        with c_act:
-            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+    with col_filtros_mef:
+        r1a, r1b = st.columns(2)
+        fecha_sel = r1a.selectbox("Fecha de corte", fechas, key="fecha_sel")
+        unidad_opt = r1b.selectbox("Unidad Orgánica", ["DRE (Global)", "SRT", "SDEM"], key="unidad_opt")
+
+        r2a, r2b = st.columns(2)
+        fuente_opt = r2a.selectbox("Fuente", ["Todas", "RO", "RDR"], key="fuente_opt")
+        gen_opt = r2b.selectbox("Genérica", ["Todas", "2.1", "2.3", "2.3 (Sin practicantes)"], key="gen_opt")
+
+        r3a, r3b = st.columns(2)
+        with r3a:
             if st.button("🔄 Actualizar", use_container_width=True, type="primary"):
                 st.cache_data.clear()
                 st.rerun()
-        with c_fec:
-            fecha_sel = st.selectbox("Fecha de corte", fechas, key="fecha_sel")
-        with c_uni:
-            unidad_opt = st.selectbox("Unidad Orgánica", ["DRE (Global)", "SRT", "SDEM"], key="unidad_opt")
-        with c_fue:
-            fuente_opt = st.selectbox("Fuente", ["Todas", "RO", "RDR"], key="fuente_opt")
-        with c_gen:
-            gen_opt = st.selectbox("Genérica", ["Todas", "2.1", "2.3", "2.3 (Sin practicantes)"], key="gen_opt")
-        with c_limp:
-            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        with r3b:
             st.button("🧹 Limpiar", on_click=limpiar_filtros, use_container_width=True)
-
 
     def filtrar_unidad(df):
         if unidad_opt == "SRT":
@@ -604,12 +601,12 @@ with tab_mod_mef:
     else:
         color_estado = "#F59E0B"
         texto_estado = f"⚠️ Atención al cierre: <b>{unidad_opt}</b> va en <b>{pct_tot:.1f}%</b> (por debajo del mínimo esperado del {meta_min:.0f}%)."
-    
-    with zona_kpis_mef:
+
+    with col_kpis_mef:
         st.markdown(f"""
-        <div style="background-color: var(--secondary-background-color); border-radius: 14px; padding: 12px 16px; margin: 4px 0 12px 0; border: 1px solid rgba(128,128,128,0.15); box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
-            <div style="font-size: 0.92rem; margin-bottom: 6px;">{texto_estado}</div>
-            <div style="width: 100%; background-color: rgba(128,128,128,0.2); border-radius: 999px; height: 11px; overflow: hidden;">
+        <div style="background-color: var(--secondary-background-color); border-radius: 14px; padding: 10px 14px; margin: 0 0 10px 0; border: 1px solid rgba(128,128,128,0.15);">
+            <div style="font-size: 0.90rem; margin-bottom: 6px;">{texto_estado}</div>
+            <div style="width: 100%; background-color: rgba(128,128,128,0.2); border-radius: 999px; height: 10px; overflow: hidden;">
                 <div style="width: {pct_bar}%; background: linear-gradient(90deg, #3B82F6, {color_estado}); height: 100%; border-radius: 999px;"></div>
             </div>
         </div>
