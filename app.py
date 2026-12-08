@@ -1515,10 +1515,28 @@ with tab_mod_siged:
     n_ult_o = int((fec_otras_validas.dt.strftime("%d/%m/%Y") == ult_fec_o).sum()) if not fec_otras_validas.empty else 0
     n_filas_gasto = len(df_gasto) if not df_gasto.empty else 0
 
-    exps_siged_set = set(df_siged["Número de registro"])
-    n_imp_en_siged = int(df_imputados["Número de registro"].isin(exps_siged_set).sum()) if not df_imputados.empty else 0
-    n_imp_externos_ua = len(df_imputados) - n_imp_en_siged
+    def desglose_areas_txt(df_sub, col_area="Área"):
+        if df_sub is None or df_sub.empty or col_area not in df_sub.columns:
+            return "Sin registros"
+        s = df_sub[col_area].fillna("").astype(str).str.strip().str.upper()
+        partes = []
+        for ar in ["DRE", "SDEM", "SRT", "UA"]:
+            cnt = int((s == ar).sum())
+            if cnt > 0:
+                partes.append(f"{ar}: {cnt:,}")
+        otros_cnt = int((~s.isin(["DRE", "SDEM", "SRT", "UA"])).sum())
+        if otros_cnt > 0:
+            partes.append(f"Otros: {otros_cnt:,}")
+        return " · ".join(partes) if partes else "Sin área"
 
+    exps_siged_set = set(df_siged["Número de registro"])
+
+    # 1. Imputados: normalizar Área (si vino directo de GASTO sin SIGED, queda como UA)
+    df_imp_areas = df_imputados.copy() if not df_imputados.empty else pd.DataFrame()
+    if not df_imp_areas.empty:
+        df_imp_areas["Área_Clean"] = df_imp_areas["Área"].replace({"UA/GASTO": "UA", "GASTO": "UA"}).fillna("UA")
+
+    # 2. Anulados dentro de SIGED_Consolidado
     df_anul_hoja = leer_hoja_segura("ANULADOS")
     exps_anul_siged = set()
     if not df_anul_hoja.empty:
@@ -1527,42 +1545,46 @@ with tab_mod_siged:
             v for v in df_anul_hoja[col_a0].dropna().astype(str).str.strip().str.upper()
             if v in exps_siged_set
         }
+    df_anul_siged = df_siged[df_siged["Número de registro"].isin(exps_anul_siged)].copy()
 
-    n_pg_en_siged = int(df_pend_gasto["Número de registro"].isin(exps_siged_set).sum()) if not df_pend_gasto.empty else 0
-    n_pg_ua = len(df_pend_gasto) - n_pg_en_siged
-    total_universo = len(df_imputados) + len(df_pend_gasto) + len(exps_anul_siged) + len(df_otros_siged)
-    total_ua_extra = n_imp_externos_ua + n_pg_ua
+    # 3. Universo consolidado de los 4 grupos para el desglose total
+    df_tot_univ = pd.concat([
+        df_imp_areas[["Número de registro", "Área_Clean"]].rename(columns={"Área_Clean": "Área"}) if not df_imp_areas.empty else pd.DataFrame(),
+        df_pend_gasto[["Número de registro", "Área"]] if not df_pend_gasto.empty else pd.DataFrame(),
+        df_anul_siged[["Número de registro", "Área"]] if not df_anul_siged.empty else pd.DataFrame(),
+        df_otros_siged[["Número de registro", "Área"]] if not df_otros_siged.empty else pd.DataFrame()
+    ], ignore_index=True)
 
     s1, s2, s3, s4, s5 = st.columns(5)
     s1.metric(
         "📥 Total Universo SIGED",
-        f"{total_universo:,}",
-        f"{len(df_siged):,} DRE/SDEM/SRT + {total_ua_extra:,} UA",
+        f"{len(df_tot_univ):,}",
+        desglose_areas_txt(df_tot_univ, "Área"),
         delta_color="off"
     )
     s2.metric(
         "✅ Imputados (GASTO)",
         f"{len(df_imputados):,}",
-        f"{n_imp_en_siged:,} de SIGED + {n_imp_externos_ua:,} UA",
+        desglose_areas_txt(df_imp_areas, "Área_Clean"),
         delta_color="off"
     )
     s3.metric(
         "🆕 Por Imputar (GASTO)",
         f"{len(df_pend_gasto):,}",
-        f"{n_pg_en_siged:,} de SIGED + {n_pg_ua:,} UA ({n_ult_g} el {ult_fec_g})" if n_ult_g > 0 else f"{n_pg_en_siged:,} de SIGED + {n_pg_ua:,} UA",
-        delta_color="normal" if n_ult_g > 0 else "off"
+        desglose_areas_txt(df_pend_gasto, "Área"),
+        delta_color="normal" if len(df_pend_gasto) > 0 else "off"
     )
     s4.metric(
         "🚫 Anulados",
-        f"{len(exps_anul_siged):,}",
-        "Excluidos de bandejas",
+        f"{len(df_anul_siged):,}",
+        desglose_areas_txt(df_anul_siged, "Área"),
         delta_color="off"
     )
     s5.metric(
         "📅 Otros / Técnico",
         f"{len(df_otros_siged):,}",
-        f"{n_ult_o} el {ult_fec_o}" if n_ult_o > 0 else "Sin registros recientes",
-        delta_color="normal" if n_ult_o > 0 else "off"
+        desglose_areas_txt(df_otros_siged, "Área"),
+        delta_color="off"
     )
 
     def construir_opciones_mes(df_base):
