@@ -1555,37 +1555,19 @@ with tab_mod_siged:
         df_otros_siged[["Número de registro", "Área"]] if not df_otros_siged.empty else pd.DataFrame()
     ], ignore_index=True)
 
+    n_imp_dre = int(df_imp_areas["Área_Clean"].isin(["DRE", "SDEM", "SRT"]).sum()) if not df_imp_areas.empty else 0
+    n_imp_ua = len(df_imputados) - n_imp_dre
+    n_pg_dre = int(df_pend_gasto["Área"].isin(["DRE", "SDEM", "SRT"]).sum()) if not df_pend_gasto.empty else 0
+    n_pg_ua = len(df_pend_gasto) - n_pg_dre
+    tot_dre = len(df_siged)
+    tot_ua = n_imp_ua + n_pg_ua
+
     s1, s2, s3, s4, s5 = st.columns(5)
-    s1.metric(
-        "📥 Total Universo SIGED",
-        f"{len(df_tot_univ):,}",
-        desglose_areas_txt(df_tot_univ, "Área"),
-        delta_color="off"
-    )
-    s2.metric(
-        "✅ Imputados (GASTO)",
-        f"{len(df_imputados):,}",
-        desglose_areas_txt(df_imp_areas, "Área_Clean"),
-        delta_color="off"
-    )
-    s3.metric(
-        "🆕 Por Imputar (GASTO)",
-        f"{len(df_pend_gasto):,}",
-        desglose_areas_txt(df_pend_gasto, "Área"),
-        delta_color="normal" if len(df_pend_gasto) > 0 else "off"
-    )
-    s4.metric(
-        "🚫 Anulados",
-        f"{len(df_anul_siged):,}",
-        desglose_areas_txt(df_anul_siged, "Área"),
-        delta_color="off"
-    )
-    s5.metric(
-        "📅 Otros / Técnico",
-        f"{len(df_otros_siged):,}",
-        desglose_areas_txt(df_otros_siged, "Área"),
-        delta_color="off"
-    )
+    s1.metric("📥 Total Universo", f"{len(df_tot_univ):,}", f"{tot_dre:,} DRE + {tot_ua:,} UA", delta_color="off")
+    s2.metric("✅ Imputados", f"{len(df_imputados):,}", f"{n_imp_dre:,} DRE + {n_imp_ua:,} UA", delta_color="off")
+    s3.metric("🆕 Por Imputar", f"{len(df_pend_gasto):,}", f"{n_pg_dre:,} DRE + {n_pg_ua:,} UA", delta_color="normal" if len(df_pend_gasto) > 0 else "off")
+    s4.metric("🚫 Anulados", f"{len(df_anul_siged):,}", "En hoja ANULADOS", delta_color="off")
+    s5.metric("📅 Otros / Técnico", f"{len(df_otros_siged):,}", "Otras gestiones DRE", delta_color="off")
 
     def construir_opciones_mes(df_base):
         if df_base.empty or "Fecha_Creacion_DT" not in df_base.columns:
