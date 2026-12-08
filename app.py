@@ -1241,19 +1241,41 @@ with tab_mod_siged:
         exps_g_set = set()
         indice_imputados = {}
 
+
+        COLS_CLAVE_DEV = ["Exp.Devengado", "Exp.Dev.De.Ref.1", "Exp.Dev.De.Ref.2"]
+        COLS_CLAVE_REND = ["Exp.Rendición", "Exp.Rend.De.Ref.1"]
+
+        def num_gasto(fila_g, col_m):
+            val = pd.to_numeric(fila_g.get(col_m, 0), errors="coerce")
+            return 0.0 if pd.isna(val) else float(val)
+
+        # Índice inverso de expedientes imputados en GASTO
+        exps_g_set = set()
+        indice_imputados = {}
+
         if not df_gasto_loc.empty:
             cols_presentes = [c for c in cols_exp_gasto if c in df_gasto_loc.columns]
             for idx_g, rg in df_gasto_loc.iterrows():
-                exps_en_fila = []
+                exps_en_fila = []  # lista de (col, exp, etapa)
                 for col in cols_presentes:
                     val = str(rg.get(col, "")).strip().upper()
                     if val.startswith("202"):
                         etapa_nom = MAPA_ETAPAS_GASTO[col]
-                        exps_en_fila.append((val, etapa_nom))
+                        exps_en_fila.append((col, val, etapa_nom))
                         exps_g_set.add(val)
 
                 if not exps_en_fila:
                     continue
+
+                # Identificar como máximo 1 columna clave de Devengado y 1 de Rendición en la fila
+                col_clave_dev = next((c for c in COLS_CLAVE_DEV if any(c == col for col, _, _ in exps_en_fila)), None)
+                col_clave_rend = next((c for c in COLS_CLAVE_REND if any(c == col for col, _, _ in exps_en_fila)), None)
+
+                m_dev = num_gasto(rg, "Monto.Dev.")
+                m_pdev = num_gasto(rg, "Monto.Por.Devengar")
+                m_prend = num_gasto(rg, "Monto.Por.Rendir")
+                m_devol = num_gasto(rg, "Monto.Devuelto")
+                m_usd = num_gasto(rg, "Monto.USD")
 
                 siaf_val = str(rg.get("SIAF", "")).strip()
                 if siaf_val.endswith(".0"):
@@ -1264,13 +1286,23 @@ with tab_mod_siged:
                 estado_g = str(rg.get("GASTO", "")).strip()
                 detalle_val = str(rg.get("Detalle", rg.get("Concepto", rg.get("Descripción", "")))).strip()
 
-                for exp_act, etapa_act in exps_en_fila:
+                for col_act, exp_act, etapa_act in exps_en_fila:
                     otros_fila = list(dict.fromkeys([
-                        f"{e} ({et})" for e, et in exps_en_fila
+                        f"{e} ({et})" for _, e, et in exps_en_fila
                         if not (e == exp_act and et == etapa_act)
                     ]))
+
+                    es_clave_dev = (col_act == col_clave_dev)
+                    es_clave_rend = (col_act == col_clave_rend)
+
                     indice_imputados.setdefault(exp_act, []).append({
                         "Etapa": etapa_act,
+                        "Dev_PEN": m_dev if es_clave_dev else 0.0,
+                        "PorDev_PEN": m_pdev if es_clave_dev else 0.0,
+                        "Dev_USD": m_usd if es_clave_dev else 0.0,
+                        "PorRendir_PEN": m_prend if es_clave_rend else 0.0,
+                        "Devuelto_PEN": m_devol if es_clave_rend else 0.0,
+                        "Es_Clave": es_clave_dev or es_clave_rend,
                         "SIAF": siaf_val,
                         "OS": os_val,
                         "Persona": pers_val,
@@ -1292,12 +1324,33 @@ with tab_mod_siged:
             rels_unicos = " ; ".join(dict.fromkeys(r["Relacionados"] for r in regs_g if r["Relacionados"] != "Único en fila"))
             detalles_g = " | ".join(dict.fromkeys(r["Detalle_GASTO"] for r in regs_g if r["Detalle_GASTO"]))
 
+            # Consolidar montos solo si fue SIGED clave (sin duplicar entre etapas)
+            tot_dev = sum(r["Dev_PEN"] for r in regs_g)
+            tot_pdev = sum(r["PorDev_PEN"] for r in regs_g)
+            tot_usd = sum(r["Dev_USD"] for r in regs_g)
+            tot_prend = sum(r["PorRendir_PEN"] for r in regs_g)
+            tot_devol = sum(r["Devuelto_PEN"] for r in regs_g)
+
+            partes_imp = []
+            if tot_dev > 0:
+                partes_imp.append(f"Dev: S/ {tot_dev:,.2f}")
+            if tot_pdev > 0:
+                partes_imp.append(f"Por Dev: S/ {tot_pdev:,.2f}")
+            if tot_usd > 0:
+                partes_imp.append(f"USD {tot_usd:,.2f}")
+            if tot_prend > 0:
+                partes_imp.append(f"Por Rendir: S/ {tot_prend:,.2f}")
+            if tot_devol > 0:
+                partes_imp.append(f"Devuelto: S/ {tot_devol:,.2f}")
+            importe_clave_txt = " | ".join(partes_imp)
+
             filas_imp.append({
                 "Número de registro": exp_cod,
                 "Fecha de creación": info_s.get("Fecha de creación", ""),
                 "Área": info_s.get("Área", "UA/GASTO" if exp_cod in mapa_ua_loc else "GASTO"),
                 "TIPO_GESTION": info_s.get("TIPO_GESTION", "IMPUTADO EN GASTO"),
                 "Etapa_GASTO": etapas_unicas,
+                "💰 Importe Clave": importe_clave_txt,
                 "SIAF": siafs_unicos,
                 "OS": os_unicos,
                 "Persona_GASTO": personas_unicas,
@@ -1309,6 +1362,8 @@ with tab_mod_siged:
                 "Ubicación Persona": info_s.get("Ubicación Persona", ""),
                 "Expedientes_Relacionados": rels_unicos if rels_unicos else "Sin otros expedientes en fila"
             })
+
+        
 
         df_imputados_loc = pd.DataFrame(filas_imp)
         if not df_imputados_loc.empty:
@@ -1805,8 +1860,8 @@ with tab_mod_siged:
             st.caption(f"Mostrando **{len(df_imp_view):,}** expedientes imputados en GASTO y sus vínculos entre etapas.")
 
             cols_imp_show = [
-                "Número de registro", "Fecha de creación", "Etapa_GASTO", "SIAF", "OS",
-                "Persona_GASTO", "Genérica_GASTO", "Estado_GASTO",
+                "Número de registro", "Fecha de creación", "Etapa_GASTO", "💰 Importe Clave",
+                "SIAF", "OS", "Persona_GASTO", "Genérica_GASTO", "Estado_GASTO",
                 "🔍 Coincidencia", "Asunto", "Expedientes_Relacionados"
             ]
             cols_imp_show = [c for c in cols_imp_show if c in df_imp_view.columns and (c != "🔍 Coincidencia" or hay_busq_i)]
@@ -1827,7 +1882,8 @@ with tab_mod_siged:
                     {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
                     {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "break-word")]},
                     {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
-                    {"selector": "td:nth-child(4), td:nth-child(5)", "props": [("white-space", "nowrap !important")]},
+                    {"selector": "td:nth-child(4)", "props": [("white-space", "nowrap !important"), ("font-weight", "700"), ("color", "#0F172A")]},
+                    {"selector": "td:nth-child(5), td:nth-child(6)", "props": [("white-space", "nowrap !important")]},
                     {"selector": "td:nth-last-child(2)", "props": [("min-width", "210px"), ("max-width", "350px")]},
                     {"selector": "td:last-child", "props": [("min-width", "220px"), ("max-width", "380px"), ("color", "#1E40AF")]}
                 ])
