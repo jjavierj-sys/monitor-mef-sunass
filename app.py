@@ -1549,7 +1549,7 @@ with tab_mod_siged:
     s3.metric(
         "🆕 Por Imputar (GASTO)",
         f"{len(df_pend_gasto):,}",
-        f"{n_ult_g} el {ult_fec_g}" if n_ult_g > 0 else "Sin ingresos recientes",
+        f"{n_pg_en_siged:,} de SIGED + {n_pg_ua:,} UA ({n_ult_g} el {ult_fec_g})" if n_ult_g > 0 else f"{n_pg_en_siged:,} de SIGED + {n_pg_ua:,} UA",
         delta_color="normal" if n_ult_g > 0 else "off"
     )
     s4.metric(
