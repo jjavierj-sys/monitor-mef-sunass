@@ -1056,6 +1056,7 @@ with tab_mod_mef:
         # -------------------------------------------------------------
         else:
             df_td_base = filtrar_generica(filtrar_unidad(df_cons.copy()))
+            df_td_base = df_td_base[df_td_base['Fecha'] <= fecha_sel]
             if fuente_opt != "Todas":
                 df_td_base = df_td_base[df_td_base['Fuente'] == fuente_opt]
 
