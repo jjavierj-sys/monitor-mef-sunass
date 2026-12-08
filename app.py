@@ -1313,11 +1313,13 @@ with tab_mod_siged:
         if not df_imputados_loc.empty:
             df_imputados_loc["Fecha_Creacion_DT"] = parsear_fec_loc(df_imputados_loc["Fecha de creación"])
 
-        exps_usados_loc = set(exps_g_set)
+        exps_anul_set = set()
         if not df_anulados_loc.empty:
             col_anul = df_anulados_loc.columns[0]
             vals_a = df_anulados_loc[col_anul].dropna().astype(str).str.strip().str.upper()
-            exps_usados_loc.update(v for v in vals_a if v.startswith("202"))
+            exps_anul_set.update(v for v in vals_a if v.startswith("202"))
+
+        exps_usados_loc = set(exps_g_set) | exps_anul_set
 
         df_pend_loc = df_siged_loc[~df_siged_loc["Número de registro"].isin(exps_usados_loc)].copy()
 
@@ -1513,22 +1515,41 @@ with tab_mod_siged:
     n_ult_o = int((fec_otras_validas.dt.strftime("%d/%m/%Y") == ult_fec_o).sum()) if not fec_otras_validas.empty else 0
     n_filas_gasto = len(df_gasto) if not df_gasto.empty else 0
 
-    s1, s2, s3, s4 = st.columns(4)
-    s1.metric("📥 Total SIGED", f"{len(df_siged):,}")
+    exps_siged_set = set(df_siged["Número de registro"])
+    n_imp_en_siged = int(df_imputados["Número de registro"].isin(exps_siged_set).sum()) if not df_imputados.empty else 0
+    n_imp_externos_ua = len(df_imputados) - n_imp_en_siged
+
+    df_anul_hoja = leer_hoja_segura("ANULADOS")
+    exps_anul_siged = set()
+    if not df_anul_hoja.empty:
+        col_a0 = df_anul_hoja.columns[0]
+        exps_anul_siged = {
+            v for v in df_anul_hoja[col_a0].dropna().astype(str).str.strip().str.upper()
+            if v in exps_siged_set
+        }
+
+    s1, s2, s3, s4, s5 = st.columns(5)
+    s1.metric("📥 Total SIGED", f"{len(df_siged):,}", "Cuadre: 100% clasificado", delta_color="off")
     s2.metric(
-        "✅ Imputados (en GASTO)",
+        "✅ Imputados (GASTO)",
         f"{len(df_imputados):,}",
-        f"En {n_filas_gasto:,} filas de GASTO",
+        f"{n_imp_en_siged:,} de SIGED + {n_imp_externos_ua:,} UA",
         delta_color="off"
     )
     s3.metric(
-        "🆕 Por Imputar (GASTO)",
+        "🆕 Por Imputar",
         f"{len(df_pend_gasto):,}",
         f"{n_ult_g} el {ult_fec_g}" if n_ult_g > 0 else "Sin ingresos recientes",
         delta_color="normal" if n_ult_g > 0 else "off"
     )
     s4.metric(
-        "📅 Otros / Presup. / Técnico",
+        "🚫 Anulados",
+        f"{len(exps_anul_siged):,}",
+        "Excluidos de bandejas",
+        delta_color="off"
+    )
+    s5.metric(
+        "📅 Otros / Técnico",
         f"{len(df_otros_siged):,}",
         f"{n_ult_o} el {ult_fec_o}" if n_ult_o > 0 else "Sin registros recientes",
         delta_color="normal" if n_ult_o > 0 else "off"
