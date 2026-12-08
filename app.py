@@ -1530,19 +1530,26 @@ with tab_mod_siged:
 
     n_pg_en_siged = int(df_pend_gasto["Número de registro"].isin(exps_siged_set).sum()) if not df_pend_gasto.empty else 0
     n_pg_ua = len(df_pend_gasto) - n_pg_en_siged
+    total_universo = len(df_imputados) + len(df_pend_gasto) + len(exps_anul_siged) + len(df_otros_siged)
+    total_ua_extra = n_imp_externos_ua + n_pg_ua
 
     s1, s2, s3, s4, s5 = st.columns(5)
-    s1.metric("📥 Total SIGED", f"{len(df_siged):,}", "656 + 18 + 58 + 4,901 = 100%", delta_color="off")
+    s1.metric(
+        "📥 Total Universo SIGED",
+        f"{total_universo:,}",
+        f"{len(df_siged):,} DRE/SDEM/SRT + {total_ua_extra:,} UA",
+        delta_color="off"
+    )
     s2.metric(
-        "✅ Imputados (SIGED)",
-        f"{n_imp_en_siged:,}",
-        f"+ {n_imp_externos_ua:,} externos UA (Tot: {len(df_imputados):,})",
+        "✅ Imputados (GASTO)",
+        f"{len(df_imputados):,}",
+        f"{n_imp_en_siged:,} de SIGED + {n_imp_externos_ua:,} UA",
         delta_color="off"
     )
     s3.metric(
-        "🆕 Por Imputar (SIGED)",
-        f"{n_pg_en_siged:,}",
-        f"+ {n_pg_ua:,} UA ({n_ult_g} el {ult_fec_g})" if n_pg_ua > 0 else f"{n_ult_g} el {ult_fec_g}",
+        "🆕 Por Imputar (GASTO)",
+        f"{len(df_pend_gasto):,}",
+        f"{n_ult_g} el {ult_fec_g}" if n_ult_g > 0 else "Sin ingresos recientes",
         delta_color="normal" if n_ult_g > 0 else "off"
     )
     s4.metric(
