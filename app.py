@@ -2298,6 +2298,9 @@ with tab_mod_siged:
     # =========================================================================
     # PESTAÑA: 🧳 Viáticos y Rendiciones - TD Detallada de Hoja12
     # =========================================================================
+    # =========================================================================
+    # PESTAÑA: 🧳 Viáticos y Rendiciones - TD Detallada de Hoja12 + Alertas
+    # =========================================================================
     with t_viaticos:
         if df_gasto is None or df_gasto.empty:
             st.info("Sube o sincroniza el archivo GASTO para visualizar la Tabla Dinámica de Hoja12 (Viáticos y Rendiciones).")
@@ -2330,9 +2333,51 @@ with tab_mod_siged:
             df_h12["Fecha.Inicio"] = dt_ini12.dt.strftime("%d/%m/%Y").fillna("")
             df_h12["Fecha.Fin"] = dt_fin12.dt.strftime("%d/%m/%Y").fillna("")
             df_h12["_Mes_H12"] = dt_ini12.dt.strftime("%m/%Y").fillna("Sin fecha")
-
-            # Dirección: prioriza Exp.Devengado (para viáticos sin solicitud), luego Exp.Solicitud, luego APNOP=SDEM / PP082=SRT
             df_h12["Dirección"] = df_h12.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp.Solicitud"]), axis=1)
+
+            # Preparar expedientes pendientes de Viáticos/Rendiciones ya detectados en SIGED
+            df_pg_vr = df_pend_gasto[df_pend_gasto["TIPO_GESTION"].astype(str).str.startswith(("02.", "03."))].copy() if not df_pend_gasto.empty else pd.DataFrame()
+
+            def buscar_pendiente_vr(row):
+                siaf_r = str(row.get("SIAF", "")).strip().lstrip("0")
+                pers_r = str(row.get("Persona", "")).strip().lower()
+                sol_r = str(row.get("Exp.Solicitud", "")).strip().upper()
+                dev_r = str(row.get("Exp.Devengado", "")).strip().upper()
+                ren_r = str(row.get("Exp.Rendición", "")).strip().upper()
+                est_g = str(row.get("GASTO", "")).strip().upper()
+                est_r = str(row.get("RENDICIÓN", "")).strip().upper()
+                por_rendir = float(row.get("Monto.Por.Rendir", 0.0))
+
+                hallados = []
+                # 1. Buscar en observaciones de Exp.Devengado o Exp.Solicitud si aún falta Exp.Rendición o Exp.Devengado
+                for cod_ref in [dev_r, sol_r]:
+                    if cod_ref.startswith("202") and cod_ref in mapa_info_siged_all:
+                        obs_txt = mapa_info_siged_all[cod_ref].get("Obs", "")
+                        for cit in extraer_expedientes_en_texto(obs_txt):
+                            if cit not in [sol_r, dev_r, ren_r] and cit not in exps_gasto_set:
+                                hallados.append(f"Obs: {cit}")
+
+                # 2. Cruzar contra df_pend_gasto (02. VIÁTICOS y 03. RENDICIONES) por SIAF o Persona
+                if not df_pg_vr.empty:
+                    apellidos = [p for p in pers_r.split() if len(p) > 3]
+                    for _, rpg in df_pg_vr.iterrows():
+                        exp_pg = str(rpg.get("Número de registro", "")).strip().upper()
+                        asunto_pg = str(rpg.get("Asunto", "")).lower()
+                        tipo_pg = str(rpg.get("TIPO_GESTION", "")).strip()
+                        coincide_siaf = (siaf_r and len(siaf_r) >= 2 and re.search(rf"siaf[^\d]{{0,8}}0*{re.escape(siaf_r)}\b", asunto_pg))
+                        coincide_pers = (len(apellidos) >= 2 and sum(1 for a in apellidos if a in asunto_pg) >= 2)
+                        if coincide_siaf or coincide_pers:
+                            if ("02." in tipo_pg and not dev_r.startswith("202")) or ("03." in tipo_pg and not ren_r.startswith("202")):
+                                hallados.append(f"{tipo_pg}: {exp_pg}")
+
+                hallados_unicos = list(dict.fromkeys(hallados))
+                if hallados_unicos:
+                    return f"⚠️ Falta registrar en GASTO ({' | '.join(hallados_unicos[:2])})"
+                if por_rendir > 0.005 or "POR PAGAR" in est_r or "PENDIENTE" in est_r:
+                    return "⏳ Por rendir (sin exp. en SIGED)"
+                if est_g == "POR DEVENGAR":
+                    return "💸 Por devengar"
+                return "✅ OK en GASTO"
 
             def obtener_ubic_h12(r):
                 for col_e in ["Exp.Rendición", "Exp.Devengado", "Exp.Solicitud"]:
@@ -2343,9 +2388,9 @@ with tab_mod_siged:
                         return mapa_ua_full[cod]["Ubic"]
                 return str(r.get("Dirección", "")).strip()
 
+            df_h12["Situación / Ajuste"] = df_h12.apply(buscar_pendiente_vr, axis=1)
             df_h12["SIGED.Ubicación"] = df_h12.apply(obtener_ubic_h12, axis=1)
-
-            h12_1, h12_2, h12_3, h12_4, h12_5, h12_6 = st.columns([0.85, 0.9, 1.0, 1.05, 1.15, 0.65])
+            h12_1, h12_2, h12_3, h12_4, h12_5, h12_6, h12_7 = st.columns([0.8, 0.8, 0.9, 1.0, 1.15, 1.05, 0.6])
             with h12_1:
                 sel_mes_12 = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_h12["_Mes_H12"].unique() if x != "Sin fecha"], reverse=True), key="h12_mes")
             with h12_2:
@@ -2353,13 +2398,24 @@ with tab_mod_siged:
             with h12_3:
                 sel_est_12 = st.selectbox("ESTADO", ["Todos"] + sorted([x for x in df_h12["GASTO"].unique() if x]), key="h12_est")
             with h12_4:
-                sel_ren_12 = st.selectbox("RENDICIÓN", ["Todas"] + sorted([x for x in df_h12["RENDICIÓN"].unique() if x]), key="h12_ren")
+                sel_prend_12 = st.selectbox("Por Rendir", [
+                    "Todos",
+                    "🔴 Con saldo por rendir (> 0)",
+                    "🟢 Sin saldo por rendir (= 0)"
+                ], key="h12_prend")
             with h12_5:
-                sel_per_12 = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_h12["Persona"].unique() if x]), key="h12_per")
+                sel_sit_12 = st.selectbox("Situación / Ajuste", [
+                    "Todos",
+                    "⚠️ Pendientes de registrar en GASTO",
+                    "⏳ Por rendir (sin exp. en SIGED)",
+                    "💸 Por devengar"
+                ], key="h12_sit")
             with h12_6:
+                sel_per_12 = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_h12["Persona"].unique() if x]), key="h12_per")
+            with h12_7:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                 if st.button("🧹 Limpiar", key="btn_limp_h12", use_container_width=True):
-                    for k in ["h12_mes", "h12_dir", "h12_est", "h12_ren", "h12_per"]:
+                    for k in ["h12_mes", "h12_dir", "h12_est", "h12_prend", "h12_sit", "h12_per"]:
                         st.session_state.pop(k, None)
                     st.rerun()
 
@@ -2369,8 +2425,16 @@ with tab_mod_siged:
                 df_h12 = df_h12[df_h12["Dirección"] == sel_dir_12]
             if sel_est_12 != "Todos":
                 df_h12 = df_h12[df_h12["GASTO"] == sel_est_12]
-            if sel_ren_12 != "Todas":
-                df_h12 = df_h12[df_h12["RENDICIÓN"] == sel_ren_12]
+            if sel_prend_12 == "🔴 Con saldo por rendir (> 0)":
+                df_h12 = df_h12[(df_h12["Monto.Por.Rendir"] > 0.005) | (df_h12["RENDICIÓN"].str.upper().str.contains("POR PAGAR|PENDIENTE", na=False))]
+            elif sel_prend_12 == "🟢 Sin saldo por rendir (= 0)":
+                df_h12 = df_h12[(df_h12["Monto.Por.Rendir"] <= 0.005) & (~df_h12["RENDICIÓN"].str.upper().str.contains("POR PAGAR|PENDIENTE", na=False))]
+            if sel_sit_12 == "⚠️ Pendientes de registrar en GASTO":
+                df_h12 = df_h12[df_h12["Situación / Ajuste"].str.startswith("⚠️")]
+            elif sel_sit_12 == "⏳ Por rendir (sin exp. en SIGED)":
+                df_h12 = df_h12[df_h12["Situación / Ajuste"].str.startswith("⏳")]
+            elif sel_sit_12 == "💸 Por devengar":
+                df_h12 = df_h12[df_h12["Situación / Ajuste"].str.startswith("💸")]
             if sel_per_12 != "Todas":
                 df_h12 = df_h12[df_h12["Persona"] == sel_per_12]
 
@@ -2380,7 +2444,7 @@ with tab_mod_siged:
                 st.info("Sin registros de viáticos o rendiciones en Hoja12 para los filtros elegidos.")
             else:
                 cols_h12_show = [
-                    "Programa", "Fuente", "GASTO", "RENDICIÓN", "Actividad",
+                    "Programa", "Fuente", "GASTO", "RENDICIÓN", "Situación / Ajuste", "Actividad",
                     "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
                     "SIAF", "CCP", "Exp.Solicitud", "Exp.Devengado", "Exp.Rendición",
                     "SIGED.Ubicación", "Monto.Dev.", "Monto.Por.Devengar", "Monto.Devuelto", "Monto.Por.Rendir"
@@ -2395,6 +2459,8 @@ with tab_mod_siged:
                 def estilo_h12(row):
                     if str(row["Programa"]) == "TOTAL GENERAL":
                         return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                    if str(row["Situación / Ajuste"]).startswith("⚠️"):
+                        return ["background-color: #FEF3C7;"] * len(row)
                     return [""] * len(row)
 
                 styler_h12 = (
@@ -2406,12 +2472,14 @@ with tab_mod_siged:
                         {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
                         {"selector": "th:nth-last-child(-n+4), td:nth-last-child(-n+4)", "props": [("text-align", "right !important"), ("font-weight", "700")]},
                         {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(5), td:nth-child(9), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "140px"), ("max-width", "220px")]}
+                        {"selector": "td:nth-child(5), td:nth-child(6), td:nth-child(10), td:nth-child(16)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
                     ])
                 )
                 st.caption(f"Mostrando **{len(df_h12):,}** registros detallados de Viáticos y Rendiciones (ordenados por Fecha de Inicio descendente)")
                 st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_h12.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
+
+    
     
     @st.cache_data(ttl=600)
     def generar_excel_siged_bytes(_df_pg, _df_imp, _df_ot, _df_sig, _df_gas):
