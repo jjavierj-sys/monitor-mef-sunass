@@ -2098,6 +2098,16 @@ with tab_mod_siged:
     # =========================================================================
     # FUNCIONES AUXILIARES DE FECHA, DIRECCIÓN Y TRAZABILIDAD (HOJA 8 Y HOJA 12)
     # =========================================================================
+    def limpiar_puntos_texto(df, cols):
+        df = df.copy()
+        for c in cols:
+            if c in df.columns:
+                df[c] = df[c].astype(str).apply(
+                    lambda s: re.sub(r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])", " ", s)
+                )
+        return df
+
+    
     def parsear_fecha_excel_str(serie):
         return serie.apply(
             lambda x: pd.to_datetime(x, unit="D", origin="1899-12-30")
@@ -2275,7 +2285,8 @@ with tab_mod_siged:
                     if str(row["Situación / Ajuste"]).startswith("⚠️"):
                         return ["background-color: #FEF3C7;"] * len(row)
                     return [""] * len(row)
-
+                
+                df_h8_tab = limpiar_puntos_texto(df_h8_tab, ["Actividad", "SIGA", "SIAF", "CCP", "OS", "Exp.Solicitud", "Exp.Devengado"])
                 styler_h8 = (
                     df_h8_tab.style
                     .format({"Monto.USD": "{:,.3f}", "IMP (S/)": "{:,.2f}"})
@@ -2432,6 +2443,7 @@ with tab_mod_siged:
                         return ["background-color: #FEF3C7;"] * len(row)
                     return [""] * len(row)
 
+                df_vi_tab = limpiar_puntos_texto(df_vi_tab, ["Actividad", "SIGA", "SIAF", "CCP", "Exp.Devengado"])
                 styler_vi = (
                     df_vi_tab.style
                     .format({"Monto.Dev.": "{:,.2f}", "Monto.Por.Devengar": "{:,.2f}"})
@@ -2658,6 +2670,7 @@ with tab_mod_siged:
                         return ["background-color: #FEF3C7;"] * len(row)
                     return [""] * len(row)
 
+                df_re_tab = limpiar_puntos_texto(df_re_tab, ["Actividad", "SIGA", "SIAF", "Exp.Devengado", "Exp.Rendición"])
                 styler_re = (
                     df_re_tab.style
                     .format({"Monto.Devuelto": "{:,.2f}", "Monto.Por.Rendir": "{:,.2f}"})
