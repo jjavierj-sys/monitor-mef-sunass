@@ -2094,194 +2094,226 @@ with tab_mod_siged:
         
 
     # =========================================================================
-    # PESTAÑA: 🛫 Vuelos (USD/PEN) - Réplica dinámica de Hoja8 (pivotTable)
+    # PESTAÑA: ✈️ Vuelos (USD/PEN) - TD Detallada de Hoja8
     # =========================================================================
     with t_vuelos:
         if df_gasto is None or df_gasto.empty:
-            st.info("Sube o sincroniza el archivo GASTO para visualizar la Tabla Dinámica de Vuelos.")
+            st.info("Sube o sincroniza el archivo GASTO para visualizar la Tabla Dinámica de Hoja8 (Vuelos).")
         else:
-            df_v = df_gasto.copy()
-            col_gen_v = "Genérica" if "Genérica" in df_v.columns else ("Generica" if "Generica" in df_v.columns else None)
-            for c_num in ["Monto.USD", "Monto.Dev.", "Monto.Por.Devengar"]:
-                if c_num not in df_v.columns:
-                    df_v[c_num] = 0.0
-                df_v[c_num] = pd.to_numeric(df_v[c_num], errors="coerce").fillna(0.0)
+            df_h8 = df_gasto.copy()
+            col_gen_8 = "Genérica" if "Genérica" in df_h8.columns else ("Generica" if "Generica" in df_h8.columns else None)
+            for c_n in ["Monto.USD", "Monto.Dev.", "Monto.Por.Devengar"]:
+                if c_n not in df_h8.columns:
+                    df_h8[c_n] = 0.0
+                df_h8[c_n] = pd.to_numeric(df_h8[c_n], errors="coerce").fillna(0.0)
 
-            if col_gen_v:
-                mask_vuelos = df_v[col_gen_v].astype(str).str.lower().str.contains("vuelo", na=False) | (df_v["Monto.USD"].abs() > 0)
-                df_v = df_v[mask_vuelos].copy()
+            if col_gen_8:
+                df_h8 = df_h8[df_h8[col_gen_8].astype(str).str.lower().str.contains("vuelo", na=False) | (df_h8["Monto.USD"].abs() > 0)].copy()
             else:
-                df_v = df_v[df_v["Monto.USD"].abs() > 0].copy()
+                df_h8 = df_h8[df_h8["Monto.USD"].abs() > 0].copy()
 
-            for c_txt, default_v in [("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"), ("Dirección", "Todas"), ("Persona", "Todas")]:
-                if c_txt not in df_v.columns:
-                    df_v[c_txt] = default_v
-                df_v[c_txt] = df_v[c_txt].fillna("").astype(str).str.strip()
+            # Enriquecer con ubicación actual en SIGED si existe Exp.Solicitud o Exp.Devengado
+            mapa_ubic_s = {}
+            if not df_siged.empty and "Número de registro" in df_siged.columns:
+                for _, rs in df_siged.iterrows():
+                    cod_s = str(rs.get("Número de registro", "")).strip().upper()
+                    mapa_ubic_s[cod_s] = f"{rs.get('Ubicación Área', '')} ({rs.get('Ubicación Persona', '')})".strip(" ()")
 
-            col_fec_v = "Fecha.Inicio" if "Fecha.Inicio" in df_v.columns else ("Fecha.Devengue" if "Fecha.Devengue" in df_v.columns else None)
-            if col_fec_v:
-                dt_v = pd.to_datetime(df_v[col_fec_v], dayfirst=True, errors="coerce")
-                df_v["_Mes_Vuelo"] = dt_v.dt.strftime("%m/%Y").fillna("Sin fecha")
-            else:
-                df_v["_Mes_Vuelo"] = "Todos"
+            def obtener_ubic_h8(r):
+                for col_e in ["Exp.Devengado", "Exp.Solicitud"]:
+                    cod = str(r.get(col_e, "")).strip().upper()
+                    if cod in mapa_ubic_s and mapa_ubic_s[cod]:
+                        return mapa_ubic_s[cod]
+                return str(r.get("Dirección", "")).strip()
 
-            vf1, vf2, vf3, vf4, vf5 = st.columns([1.0, 1.0, 1.3, 1.1, 0.7])
-            with vf1:
-                opts_dir_v = ["Todas"] + sorted([x for x in df_v["Dirección"].unique() if x])
-                sel_dir_v = st.selectbox("Dirección / Área", opts_dir_v, key="v_dir")
-            with vf2:
-                opts_gas_v = ["Todos"] + sorted([x for x in df_v["GASTO"].unique() if x])
-                sel_gas_v = st.selectbox("Estado GASTO", opts_gas_v, key="v_gasto")
-            with vf3:
-                opts_per_v = ["Todas"] + sorted([x for x in df_v["Persona"].unique() if x])
-                sel_per_v = st.selectbox("Comisionado / Persona", opts_per_v, key="v_pers")
-            with vf4:
-                opts_mes_v = ["Todos"] + sorted([x for x in df_v["_Mes_Vuelo"].unique() if x != "Todos"], reverse=True)
-                sel_mes_v = st.selectbox("Mes Inicio", opts_mes_v, key="v_mes")
-            with vf5:
+            df_h8["SIGED.Ubicación"] = df_h8.apply(obtener_ubic_h8, axis=1)
+            df_h8["IMP (S/)"] = df_h8["Monto.Dev."] + df_h8["Monto.Por.Devengar"]
+
+            for c_txt in ["Programa", "Fuente", "GASTO", "Actividad", "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona", "SIGA", "SIAF", "CCP", "OS", "Exp.Solicitud", "Exp.Devengado"]:
+                if c_txt not in df_h8.columns:
+                    df_h8[c_txt] = ""
+                df_h8[c_txt] = df_h8[c_txt].fillna("").astype(str).str.strip()
+                if c_txt in ["SIAF", "CCP", "SIGA"]:
+                    df_h8[c_txt] = df_h8[c_txt].str.replace(r"\.0$", "", regex=True)
+
+            dt_ini8 = pd.to_datetime(df_h8["Fecha.Inicio"], dayfirst=True, errors="coerce")
+            df_h8["_Mes_H8"] = dt_ini8.dt.strftime("%m/%Y").fillna("Sin fecha")
+
+            # Filtros dinámicos idénticos a Hoja8
+            h8_1, h8_2, h8_3, h8_4, h8_5 = st.columns([0.9, 1.0, 1.2, 1.2, 0.7])
+            with h8_1:
+                sel_mes_8 = st.selectbox("FECHA (Mes)", ["Todos"] + sorted([x for x in df_h8["_Mes_H8"].unique() if x != "Sin fecha"], reverse=True), key="h8_mes")
+            with h8_2:
+                sel_dir_8 = st.selectbox("Área / Dirección", ["Todas"] + sorted([x for x in df_h8["Dirección"].unique() if x]), key="h8_dir")
+            with h8_3:
+                sel_per_8 = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_h8["Persona"].unique() if x]), key="h8_per")
+            with h8_4:
+                sel_act_8 = st.selectbox("Actividad", ["Todas"] + sorted([x for x in df_h8["Actividad"].unique() if x]), key="h8_act")
+            with h8_5:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                if st.button("🧹 Limpiar", key="btn_limp_vuelos", use_container_width=True):
-                    for k in ["v_dir", "v_gasto", "v_pers", "v_mes"]:
+                if st.button("🧹 Limpiar", key="btn_limp_h8", use_container_width=True):
+                    for k in ["h8_mes", "h8_dir", "h8_per", "h8_act"]:
                         st.session_state.pop(k, None)
                     st.rerun()
 
-            if sel_dir_v != "Todas":
-                df_v = df_v[df_v["Dirección"] == sel_dir_v]
-            if sel_gas_v != "Todos":
-                df_v = df_v[df_v["GASTO"] == sel_gas_v]
-            if sel_per_v != "Todas":
-                df_v = df_v[df_v["Persona"] == sel_per_v]
-            if sel_mes_v != "Todos":
-                df_v = df_v[df_v["_Mes_Vuelo"] == sel_mes_v]
+            if sel_mes_8 != "Todos":
+                df_h8 = df_h8[df_h8["_Mes_H8"] == sel_mes_8]
+            if sel_dir_8 != "Todas":
+                df_h8 = df_h8[df_h8["Dirección"] == sel_dir_8]
+            if sel_per_8 != "Todas":
+                df_h8 = df_h8[df_h8["Persona"] == sel_per_8]
+            if sel_act_8 != "Todas":
+                df_h8 = df_h8[df_h8["Actividad"] == sel_act_8]
 
-            if df_v.empty:
-                st.info("No hay registros de vuelos con los filtros seleccionados.")
+            if df_h8.empty:
+                st.info("Sin registros de vuelos en Hoja8 para los filtros elegidos.")
             else:
-                piv_v = df_v.groupby(["Programa", "Fuente", "GASTO"], as_index=False)[["Monto.USD", "Monto.Dev.", "Monto.Por.Devengar"]].sum()
-                piv_v = piv_v.sort_values(by=["Programa", "Fuente", "GASTO"])
+                cols_h8_show = [
+                    "Programa", "Fuente", "GASTO", "Actividad", "Fecha.Inicio", "Fecha.Fin",
+                    "Dirección", "Persona", "SIGA", "SIAF", "CCP", "OS",
+                    "Exp.Solicitud", "Exp.Devengado", "SIGED.Ubicación", "Monto.USD", "IMP (S/)"
+                ]
+                df_h8_tab = df_h8[cols_h8_show].copy()
+                tot_h8 = {c: "" for c in cols_h8_show}
+                tot_h8["Programa"] = "TOTAL GENERAL"
+                tot_h8["Monto.USD"] = df_h8_tab["Monto.USD"].sum()
+                tot_h8["IMP (S/)"] = df_h8_tab["IMP (S/)"].sum()
+                df_h8_tab = pd.concat([df_h8_tab, pd.DataFrame([tot_h8])], ignore_index=True)
 
-                tot_v = pd.DataFrame([{
-                    "Programa": "TOTAL GENERAL",
-                    "Fuente": "",
-                    "GASTO": "",
-                    "Monto.USD": piv_v["Monto.USD"].sum(),
-                    "Monto.Dev.": piv_v["Monto.Dev."].sum(),
-                    "Monto.Por.Devengar": piv_v["Monto.Por.Devengar"].sum()
-                }])
-                df_v_show = pd.concat([piv_v, tot_v], ignore_index=True)
-
-                def estilo_fila_vuelos(row):
-                    if str(row["Programa"]).strip() == "TOTAL GENERAL":
+                def estilo_h8(row):
+                    if str(row["Programa"]) == "TOTAL GENERAL":
                         return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
                     return [""] * len(row)
 
-                styler_v = (
-                    df_v_show.style
-                    .format({"Monto.USD": "{:,.3f}", "Monto.Dev.": "{:,.2f}", "Monto.Por.Devengar": "{:,.2f}"})
-                    .apply(estilo_fila_vuelos, axis=1)
+                styler_h8 = (
+                    df_h8_tab.style
+                    .format({"Monto.USD": "{:,.3f}", "IMP (S/)": "{:,.2f}"})
+                    .apply(estilo_h8, axis=1)
                     .set_table_styles([
-                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.83rem")]},
-                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 12px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
-                        {"selector": "th:nth-child(-n+3), td:nth-child(-n+3)", "props": [("text-align", "left !important")]},
-                        {"selector": "th:nth-child(n+4), td:nth-child(n+4)", "props": [("text-align", "right !important")]},
-                        {"selector": "td", "props": [("padding", "7px 12px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
+                        {"selector": "th:nth-last-child(-n+2), td:nth-last-child(-n+2)", "props": [("text-align", "right !important"), ("font-weight", "700")]},
+                        {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                        {"selector": "td:nth-child(4), td:nth-child(8), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "140px"), ("max-width", "220px")]}
                     ])
                 )
-                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_v.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+                st.caption(f"Mostrando **{len(df_h8):,}** registros detallados (TD Hoja8)")
+                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_h8.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
 
     # =========================================================================
-    # PESTAÑA: 💼 Viáticos y Rendiciones - Réplica dinámica de Hoja12
+    # PESTAÑA: 🧳 Viáticos y Rendiciones - TD Detallada de Hoja12
     # =========================================================================
     with t_viaticos:
         if df_gasto is None or df_gasto.empty:
-            st.info("Sube o sincroniza el archivo GASTO para visualizar la Tabla Dinámica de Viáticos y Rendiciones.")
+            st.info("Sube o sincroniza el archivo GASTO para visualizar la Tabla Dinámica de Hoja12 (Viáticos y Rendiciones).")
         else:
-            df_r = df_gasto.copy()
-            for c_num in ["Monto.Dev.", "Monto.Por.Devengar", "Monto.Devuelto", "Monto.Por.Rendir"]:
-                if c_num not in df_r.columns:
-                    df_r[c_num] = 0.0
-                df_r[c_num] = pd.to_numeric(df_r[c_num], errors="coerce").fillna(0.0)
+            df_h12 = df_gasto.copy()
+            for c_n in ["Monto.Dev.", "Monto.Por.Devengar", "Monto.Devuelto", "Monto.Por.Rendir"]:
+                if c_n not in df_h12.columns:
+                    df_h12[c_n] = 0.0
+                df_h12[c_n] = pd.to_numeric(df_h12[c_n], errors="coerce").fillna(0.0)
 
-            for c_txt, default_v in [("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"), ("RENDICIÓN", "SIN RENDICIÓN"), ("Dirección", "Todas"), ("Persona", "Todas")]:
-                if c_txt not in df_r.columns:
-                    df_r[c_txt] = default_v
-                df_r[c_txt] = df_r[c_txt].fillna("").astype(str).str.strip()
+            for c_txt, def_v in [("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"), ("RENDICIÓN", "SIN RENDICIÓN"), ("Actividad", ""), ("Fecha.Inicio", ""), ("Fecha.Fin", ""), ("Dirección", ""), ("Persona", ""), ("SIAF", ""), ("CCP", ""), ("Exp.Solicitud", ""), ("Exp.Devengado", ""), ("Exp.Rendición", "")]:
+                if c_txt not in df_h12.columns:
+                    df_h12[c_txt] = def_v
+                df_h12[c_txt] = df_h12[c_txt].fillna("").astype(str).str.strip()
+                if c_txt in ["SIAF", "CCP"]:
+                    df_h12[c_txt] = df_h12[c_txt].str.replace(r"\.0$", "", regex=True)
 
-            col_gen_r = "Genérica" if "Genérica" in df_r.columns else ("Generica" if "Generica" in df_r.columns else None)
-            mask_viat = (
-                df_r["RENDICIÓN"].str.upper().str.contains("RENDICI", na=False) |
-                (df_r["Monto.Por.Rendir"].abs() > 0) |
-                (df_r["Monto.Devuelto"].abs() > 0) |
-                (df_r[col_gen_r].astype(str).str.lower().str.contains("viat|viát", na=False) if col_gen_r else False)
+            col_gen_12 = "Genérica" if "Genérica" in df_h12.columns else ("Generica" if "Generica" in df_h12.columns else None)
+            mask_v12 = (
+                df_h12["RENDICIÓN"].str.upper().str.contains("RENDICI", na=False) |
+                (df_h12["Monto.Por.Rendir"].abs() > 0) |
+                (df_h12["Monto.Devuelto"].abs() > 0) |
+                (df_h12[col_gen_12].astype(str).str.lower().str.contains("viat|viát", na=False) if col_gen_12 else False)
             )
-            df_r = df_r[mask_viat].copy()
+            df_h12 = df_h12[mask_v12].copy()
 
-            rf1, rf2, rf3, rf4, rf5 = st.columns([1.0, 1.0, 1.1, 1.2, 0.7])
-            with rf1:
-                opts_dir_r = ["Todas"] + sorted([x for x in df_r["Dirección"].unique() if x])
-                sel_dir_r = st.selectbox("Dirección / Área", opts_dir_r, key="r_dir")
-            with rf2:
-                opts_gas_r = ["Todos"] + sorted([x for x in df_r["GASTO"].unique() if x])
-                sel_gas_r = st.selectbox("Estado GASTO", opts_gas_r, key="r_gasto")
-            with rf3:
-                opts_ren_r = ["Todas"] + sorted([x for x in df_r["RENDICIÓN"].unique() if x])
-                sel_ren_r = st.selectbox("Estado Rendición", opts_ren_r, key="r_rend")
-            with rf4:
-                opts_per_r = ["Todas"] + sorted([x for x in df_r["Persona"].unique() if x])
-                sel_per_r = st.selectbox("Comisionado / Persona", opts_per_r, key="r_pers")
-            with rf5:
+            # Enriquecer con ubicación actual en SIGED (priorizando Rendición -> Devengado -> Solicitud)
+            mapa_ubic_12 = {}
+            if not df_siged.empty and "Número de registro" in df_siged.columns:
+                for _, rs in df_siged.iterrows():
+                    cod_s = str(rs.get("Número de registro", "")).strip().upper()
+                    mapa_ubic_12[cod_s] = f"{rs.get('Ubicación Área', '')} ({rs.get('Ubicación Persona', '')})".strip(" ()")
+
+            def obtener_ubic_h12(r):
+                for col_e in ["Exp.Rendición", "Exp.Devengado", "Exp.Solicitud"]:
+                    cod = str(r.get(col_e, "")).strip().upper()
+                    if cod in mapa_ubic_12 and mapa_ubic_12[cod]:
+                        return mapa_ubic_12[cod]
+                return str(r.get("Dirección", "")).strip()
+
+            df_h12["SIGED.Ubicación"] = df_h12.apply(obtener_ubic_h12, axis=1)
+
+            dt_ini12 = pd.to_datetime(df_h12["Fecha.Inicio"], dayfirst=True, errors="coerce")
+            df_h12["_Mes_H12"] = dt_ini12.dt.strftime("%m/%Y").fillna("Sin fecha")
+
+            # Filtros dinámicos idénticos a Hoja12
+            h12_1, h12_2, h12_3, h12_4, h12_5, h12_6 = st.columns([0.85, 0.9, 1.0, 1.05, 1.15, 0.65])
+            with h12_1:
+                sel_mes_12 = st.selectbox("FECHA (Mes)", ["Todos"] + sorted([x for x in df_h12["_Mes_H12"].unique() if x != "Sin fecha"], reverse=True), key="h12_mes")
+            with h12_2:
+                sel_dir_12 = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_h12["Dirección"].unique() if x]), key="h12_dir")
+            with h12_3:
+                sel_est_12 = st.selectbox("ESTADO", ["Todos"] + sorted([x for x in df_h12["GASTO"].unique() if x]), key="h12_est")
+            with h12_4:
+                sel_ren_12 = st.selectbox("RENDICIÓN", ["Todas"] + sorted([x for x in df_h12["RENDICIÓN"].unique() if x]), key="h12_ren")
+            with h12_5:
+                sel_per_12 = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_h12["Persona"].unique() if x]), key="h12_per")
+            with h12_6:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-                if st.button("🧹 Limpiar", key="btn_limp_rend", use_container_width=True):
-                    for k in ["r_dir", "r_gasto", "r_rend", "r_pers"]:
+                if st.button("🧹 Limpiar", key="btn_limp_h12", use_container_width=True):
+                    for k in ["h12_mes", "h12_dir", "h12_est", "h12_ren", "h12_per"]:
                         st.session_state.pop(k, None)
                     st.rerun()
 
-            if sel_dir_r != "Todas":
-                df_r = df_r[df_r["Dirección"] == sel_dir_r]
-            if sel_gas_r != "Todos":
-                df_r = df_r[df_r["GASTO"] == sel_gas_r]
-            if sel_ren_r != "Todas":
-                df_r = df_r[df_r["RENDICIÓN"] == sel_ren_r]
-            if sel_per_r != "Todas":
-                df_r = df_r[df_r["Persona"] == sel_per_r]
+            if sel_mes_12 != "Todos":
+                df_h12 = df_h12[df_h12["_Mes_H12"] == sel_mes_12]
+            if sel_dir_12 != "Todas":
+                df_h12 = df_h12[df_h12["Dirección"] == sel_dir_12]
+            if sel_est_12 != "Todos":
+                df_h12 = df_h12[df_h12["GASTO"] == sel_est_12]
+            if sel_ren_12 != "Todas":
+                df_h12 = df_h12[df_h12["RENDICIÓN"] == sel_ren_12]
+            if sel_per_12 != "Todas":
+                df_h12 = df_h12[df_h12["Persona"] == sel_per_12]
 
-            if df_r.empty:
-                st.info("No hay registros de viáticos o rendiciones con los filtros seleccionados.")
+            if df_h12.empty:
+                st.info("Sin registros de viáticos o rendiciones en Hoja12 para los filtros elegidos.")
             else:
-                piv_r = df_r.groupby(["Programa", "Fuente", "GASTO", "RENDICIÓN"], as_index=False)[["Monto.Dev.", "Monto.Por.Devengar", "Monto.Devuelto", "Monto.Por.Rendir"]].sum()
-                piv_r = piv_r.sort_values(by=["Programa", "Fuente", "GASTO", "RENDICIÓN"])
+                cols_h12_show = [
+                    "Programa", "Fuente", "GASTO", "RENDICIÓN", "Actividad",
+                    "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
+                    "SIAF", "CCP", "Exp.Solicitud", "Exp.Devengado", "Exp.Rendición",
+                    "SIGED.Ubicación", "Monto.Dev.", "Monto.Por.Devengar", "Monto.Devuelto", "Monto.Por.Rendir"
+                ]
+                df_h12_tab = df_h12[cols_h12_show].copy()
+                tot_h12 = {c: "" for c in cols_h12_show}
+                tot_h12["Programa"] = "TOTAL GENERAL"
+                for c_sum in ["Monto.Dev.", "Monto.Por.Devengar", "Monto.Devuelto", "Monto.Por.Rendir"]:
+                    tot_h12[c_sum] = df_h12_tab[c_sum].sum()
+                df_h12_tab = pd.concat([df_h12_tab, pd.DataFrame([tot_h12])], ignore_index=True)
 
-                tot_r = pd.DataFrame([{
-                    "Programa": "TOTAL GENERAL",
-                    "Fuente": "",
-                    "GASTO": "",
-                    "RENDICIÓN": "",
-                    "Monto.Dev.": piv_r["Monto.Dev."].sum(),
-                    "Monto.Por.Devengar": piv_r["Monto.Por.Devengar"].sum(),
-                    "Monto.Devuelto": piv_r["Monto.Devuelto"].sum(),
-                    "Monto.Por.Rendir": piv_r["Monto.Por.Rendir"].sum()
-                }])
-                df_r_show = pd.concat([piv_r, tot_r], ignore_index=True)
-
-                def estilo_fila_rend(row):
-                    if str(row["Programa"]).strip() == "TOTAL GENERAL":
+                def estilo_h12(row):
+                    if str(row["Programa"]) == "TOTAL GENERAL":
                         return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
                     return [""] * len(row)
 
-                styler_r = (
-                    df_r_show.style
+                styler_h12 = (
+                    df_h12_tab.style
                     .format({"Monto.Dev.": "{:,.2f}", "Monto.Por.Devengar": "{:,.2f}", "Monto.Devuelto": "{:,.2f}", "Monto.Por.Rendir": "{:,.2f}"})
-                    .apply(estilo_fila_rend, axis=1)
+                    .apply(estilo_h12, axis=1)
                     .set_table_styles([
-                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.83rem")]},
-                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 12px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
-                        {"selector": "th:nth-child(-n+4), td:nth-child(-n+4)", "props": [("text-align", "left !important")]},
-                        {"selector": "th:nth-child(n+5), td:nth-child(n+5)", "props": [("text-align", "right !important")]},
-                        {"selector": "td", "props": [("padding", "7px 12px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
+                        {"selector": "th:nth-last-child(-n+4), td:nth-last-child(-n+4)", "props": [("text-align", "right !important"), ("font-weight", "700")]},
+                        {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                        {"selector": "td:nth-child(5), td:nth-child(9), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "140px"), ("max-width", "220px")]}
                     ])
                 )
-                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_r.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+                st.caption(f"Mostrando **{len(df_h12):,}** registros detallados (TD Hoja12)")
+                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_h12.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
     
 
