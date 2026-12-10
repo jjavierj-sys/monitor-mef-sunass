@@ -2338,26 +2338,31 @@ with tab_mod_siged:
             # Preparar expedientes pendientes de Viáticos/Rendiciones ya detectados en SIGED
             df_pg_vr = df_pend_gasto[df_pend_gasto["TIPO_GESTION"].astype(str).str.startswith(("02.", "03."))].copy() if not df_pend_gasto.empty else pd.DataFrame()
 
-            def buscar_pendiente_vr(row):
+            def evaluar_ciclo_viatico(row):
                 siaf_r = str(row.get("SIAF", "")).strip().lstrip("0")
                 pers_r = str(row.get("Persona", "")).strip().lower()
                 sol_r = str(row.get("Exp.Solicitud", "")).strip().upper()
                 dev_r = str(row.get("Exp.Devengado", "")).strip().upper()
                 ren_r = str(row.get("Exp.Rendición", "")).strip().upper()
-                est_g = str(row.get("GASTO", "")).strip().upper()
                 est_r = str(row.get("RENDICIÓN", "")).strip().upper()
-                por_rendir = float(row.get("Monto.Por.Rendir", 0.0))
 
-                hallados = []
-                # 1. Buscar en observaciones de Exp.Devengado o Exp.Solicitud si aún falta Exp.Rendición o Exp.Devengado
+                m_dev = float(row.get("Monto.Dev.", 0.0))
+                m_pdev = float(row.get("Monto.Por.Devengar", 0.0))
+                m_devol = float(row.get("Monto.Devuelto", 0.0))
+                m_prend = float(row.get("Monto.Por.Rendir", 0.0))
+
+                tiene_exp_dev = dev_r.startswith("202")
+                tiene_exp_ren = ren_r.startswith("202")
+
+                # 1. Buscar expedientes pendientes en SIGED / Observaciones no cargados aún en GASTO
+                hallados_siged = []
                 for cod_ref in [dev_r, sol_r]:
                     if cod_ref.startswith("202") and cod_ref in mapa_info_siged_all:
                         obs_txt = mapa_info_siged_all[cod_ref].get("Obs", "")
                         for cit in extraer_expedientes_en_texto(obs_txt):
                             if cit not in [sol_r, dev_r, ren_r] and cit not in exps_gasto_set:
-                                hallados.append(f"Obs: {cit}")
+                                hallados_siged.append(f"Obs: {cit}")
 
-                # 2. Cruzar contra df_pend_gasto (02. VIÁTICOS y 03. RENDICIONES) por SIAF o Persona
                 if not df_pg_vr.empty:
                     apellidos = [p for p in pers_r.split() if len(p) > 3]
                     for _, rpg in df_pg_vr.iterrows():
@@ -2367,17 +2372,43 @@ with tab_mod_siged:
                         coincide_siaf = (siaf_r and len(siaf_r) >= 2 and re.search(rf"siaf[^\d]{{0,8}}0*{re.escape(siaf_r)}\b", asunto_pg))
                         coincide_pers = (len(apellidos) >= 2 and sum(1 for a in apellidos if a in asunto_pg) >= 2)
                         if coincide_siaf or coincide_pers:
-                            if ("02." in tipo_pg and not dev_r.startswith("202")) or ("03." in tipo_pg and not ren_r.startswith("202")):
-                                hallados.append(f"{tipo_pg}: {exp_pg}")
+                            if ("02." in tipo_pg and not tiene_exp_dev) or ("03." in tipo_pg and not tiene_exp_ren):
+                                hallados_siged.append(f"{tipo_pg}: {exp_pg}")
+                hallados_unicos = list(dict.fromkeys(hallados_siged))
 
-                hallados_unicos = list(dict.fromkeys(hallados))
-                if hallados_unicos:
-                    return f"⚠️ Falta registrar en GASTO ({' | '.join(hallados_unicos[:2])})"
-                if por_rendir > 0.005 or "POR PAGAR" in est_r or "PENDIENTE" in est_r:
-                    return "⏳ Por rendir (sin exp. en SIGED)"
-                if est_g == "POR DEVENGAR":
-                    return "💸 Por devengar"
-                return "✅ OK en GASTO"
+                # 2. ESTADO DEL VIÁTICO (3 estados)
+                if m_dev > 0.005:
+                    est_viatico = "🟢 Viático Devengado"
+                elif tiene_exp_dev or m_pdev > 0.005:
+                    est_viatico = "🟡 Viático Por Devengar"
+                else:
+                    est_viatico = "⚪ Viático Programado"
+
+                # 3. ESTADO DE LA RENDICIÓN (4 escenarios + inconsistencia)
+                inconsistencia = ""
+                if (tiene_exp_ren or m_devol > 0.005) and m_dev <= 0.005:
+                    est_rendicion = "🚨 INCONSISTENCIA: Rendición sin viático devengado"
+                    inconsistencia = "🚨 Rendición/devolución registrada sin viático devengado"
+                elif tiene_exp_ren and m_devol > 0.005:
+                    if m_prend <= 0.005 and ("PAGAD" in est_r or "DEVENGAD" in est_r):
+                        est_rendicion = "✅ Rendición Devengada (T6 MEF)"
+                    else:
+                        est_rendicion = "🟠 Rendición Por Devengar (T6 pendiente)"
+                elif tiene_exp_ren and m_devol <= 0.005:
+                    est_rendicion = "⚠️ Exp. Rendición sin monto devuelto"
+                    inconsistencia = "⚠️ Tiene Exp.Rendición pero Monto.Devuelto = 0"
+                else:
+                    est_rendicion = "📋 Rendición Proyectada"
+
+                # 4. COLUMNA DE ALERTA / AJUSTE OPERATIVO
+                if inconsistencia:
+                    alerta = inconsistencia
+                elif hallados_unicos:
+                    alerta = f"⚠️ Falta registrar en GASTO ({' | '.join(hallados_unicos[:2])})"
+                else:
+                    alerta = "✅ OK"
+
+                return pd.Series([est_viatico, est_rendicion, alerta])
 
             def obtener_ubic_h12(r):
                 for col_e in ["Exp.Rendición", "Exp.Devengado", "Exp.Solicitud"]:
@@ -2388,34 +2419,42 @@ with tab_mod_siged:
                         return mapa_ua_full[cod]["Ubic"]
                 return str(r.get("Dirección", "")).strip()
 
-            df_h12["Situación / Ajuste"] = df_h12.apply(buscar_pendiente_vr, axis=1)
+            df_h12[["Estado Viático", "Estado Rendición", "Situación / Ajuste"]] = df_h12.apply(evaluar_ciclo_viatico, axis=1)
             df_h12["SIGED.Ubicación"] = df_h12.apply(obtener_ubic_h12, axis=1)
-            h12_1, h12_2, h12_3, h12_4, h12_5, h12_6, h12_7 = st.columns([0.8, 0.8, 0.9, 1.0, 1.15, 1.05, 0.6])
+
+
+            h12_1, h12_2, h12_3, h12_4, h12_5, h12_6, h12_7 = st.columns([0.75, 0.75, 1.0, 1.15, 1.15, 1.05, 0.55])
             with h12_1:
                 sel_mes_12 = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_h12["_Mes_H12"].unique() if x != "Sin fecha"], reverse=True), key="h12_mes")
             with h12_2:
                 sel_dir_12 = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_h12["Dirección"].unique() if x]), key="h12_dir")
             with h12_3:
-                sel_est_12 = st.selectbox("ESTADO", ["Todos"] + sorted([x for x in df_h12["GASTO"].unique() if x]), key="h12_est")
-            with h12_4:
-                sel_prend_12 = st.selectbox("Por Rendir", [
+                sel_eviat_12 = st.selectbox("Estado Viático", [
                     "Todos",
-                    "🔴 Con saldo por rendir (> 0)",
-                    "🟢 Sin saldo por rendir (= 0)"
-                ], key="h12_prend")
+                    "⚪ Viático Programado",
+                    "🟡 Viático Por Devengar",
+                    "🟢 Viático Devengado"
+                ], key="h12_eviat")
+            with h12_4:
+                sel_eren_12 = st.selectbox("Estado Rendición", [
+                    "Todos",
+                    "📋 Rendición Proyectada",
+                    "🟠 Rendición Por Devengar (T6 pendiente)",
+                    "✅ Rendición Devengada (T6 MEF)",
+                    "🚨 INCONSISTENCIA"
+                ], key="h12_eren")
             with h12_5:
                 sel_sit_12 = st.selectbox("Situación / Ajuste", [
                     "Todos",
-                    "⚠️ Pendientes de registrar en GASTO",
-                    "⏳ Por rendir (sin exp. en SIGED)",
-                    "💸 Por devengar"
+                    "🚨 Inconsistencias",
+                    "⚠️ Pendientes de registrar en GASTO"
                 ], key="h12_sit")
             with h12_6:
                 sel_per_12 = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_h12["Persona"].unique() if x]), key="h12_per")
             with h12_7:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                 if st.button("🧹 Limpiar", key="btn_limp_h12", use_container_width=True):
-                    for k in ["h12_mes", "h12_dir", "h12_est", "h12_prend", "h12_sit", "h12_per"]:
+                    for k in ["h12_mes", "h12_dir", "h12_eviat", "h12_eren", "h12_sit", "h12_per"]:
                         st.session_state.pop(k, None)
                     st.rerun()
 
@@ -2423,28 +2462,26 @@ with tab_mod_siged:
                 df_h12 = df_h12[df_h12["_Mes_H12"] == sel_mes_12]
             if sel_dir_12 != "Todas":
                 df_h12 = df_h12[df_h12["Dirección"] == sel_dir_12]
-            if sel_est_12 != "Todos":
-                df_h12 = df_h12[df_h12["GASTO"] == sel_est_12]
-            if sel_prend_12 == "🔴 Con saldo por rendir (> 0)":
-                df_h12 = df_h12[(df_h12["Monto.Por.Rendir"] > 0.005) | (df_h12["RENDICIÓN"].str.upper().str.contains("POR PAGAR|PENDIENTE", na=False))]
-            elif sel_prend_12 == "🟢 Sin saldo por rendir (= 0)":
-                df_h12 = df_h12[(df_h12["Monto.Por.Rendir"] <= 0.005) & (~df_h12["RENDICIÓN"].str.upper().str.contains("POR PAGAR|PENDIENTE", na=False))]
-            if sel_sit_12 == "⚠️ Pendientes de registrar en GASTO":
+            if sel_eviat_12 != "Todos":
+                df_h12 = df_h12[df_h12["Estado Viático"] == sel_eviat_12]
+            if sel_eren_12 == "🚨 INCONSISTENCIA":
+                df_h12 = df_h12[df_h12["Estado Rendición"].str.startswith(("🚨", "⚠️"))]
+            elif sel_eren_12 != "Todos":
+                df_h12 = df_h12[df_h12["Estado Rendición"] == sel_eren_12]
+            if sel_sit_12 == "🚨 Inconsistencias":
+                df_h12 = df_h12[df_h12["Situación / Ajuste"].str.startswith("🚨")]
+            elif sel_sit_12 == "⚠️ Pendientes de registrar en GASTO":
                 df_h12 = df_h12[df_h12["Situación / Ajuste"].str.startswith("⚠️")]
-            elif sel_sit_12 == "⏳ Por rendir (sin exp. en SIGED)":
-                df_h12 = df_h12[df_h12["Situación / Ajuste"].str.startswith("⏳")]
-            elif sel_sit_12 == "💸 Por devengar":
-                df_h12 = df_h12[df_h12["Situación / Ajuste"].str.startswith("💸")]
             if sel_per_12 != "Todas":
                 df_h12 = df_h12[df_h12["Persona"] == sel_per_12]
 
             df_h12 = df_h12.sort_values(by=["_DT_Inicio", "SIAF"], ascending=[False, False], na_position="last")
 
             if df_h12.empty:
-                st.info("Sin registros de viáticos o rendiciones en Hoja12 para los filtros elegidos.")
+                st.info("Sin registros de viáticos o rendiciones para los filtros elegidos.")
             else:
                 cols_h12_show = [
-                    "Programa", "Fuente", "GASTO", "RENDICIÓN", "Situación / Ajuste", "Actividad",
+                    "Programa", "Fuente", "Estado Viático", "Estado Rendición", "Situación / Ajuste", "Actividad",
                     "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
                     "SIAF", "CCP", "Exp.Devengado", "Exp.Rendición",
                     "SIGED.Ubicación", "Monto.Dev.", "Monto.Por.Devengar", "Monto.Devuelto", "Monto.Por.Rendir"
@@ -2459,6 +2496,8 @@ with tab_mod_siged:
                 def estilo_h12(row):
                     if str(row["Programa"]) == "TOTAL GENERAL":
                         return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                    if str(row["Situación / Ajuste"]).startswith("🚨"):
+                        return ["background-color: #FEE2E2; color: #991B1B;"] * len(row)
                     if str(row["Situación / Ajuste"]).startswith("⚠️"):
                         return ["background-color: #FEF3C7;"] * len(row)
                     return [""] * len(row)
@@ -2472,7 +2511,7 @@ with tab_mod_siged:
                         {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
                         {"selector": "th:nth-last-child(-n+4), td:nth-last-child(-n+4)", "props": [("text-align", "right !important"), ("font-weight", "700")]},
                         {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(5), td:nth-child(6), td:nth-child(10), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
+                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(6), td:nth-child(10), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
                     ])
                 )
                 st.caption(f"Mostrando **{len(df_h12):,}** registros detallados de Viáticos y Rendiciones (ordenados por Fecha de Inicio descendente)")
