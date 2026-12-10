@@ -2131,7 +2131,7 @@ with tab_mod_siged:
         prog = str(row.get("Programa", "")).strip().upper()
         if "APNOP" in prog:
             return "SDEM"
-        if "082" in prog:
+        if "PNSU" in prog or "082" in prog:
             return "SRT"
         return "DRE"
 
