@@ -2124,16 +2124,24 @@ with tab_mod_siged:
             }
 
     def resolver_direccion_fila(row, prioridad_cols):
+        # 1. Si algún expediente vinculado en SIGED tiene explícitamente SDEM o SRT, respetarlo
         for col_e in prioridad_cols:
             cod = str(row.get(col_e, "")).strip().upper()
-            if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Area"] in ["DRE", "SDEM", "SRT", "UA"]:
+            if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Area"] in ["SDEM", "SRT"]:
                 return mapa_info_siged_all[cod]["Area"]
+        # 2. Regla presupuestal por Programa: APNOP = SDEM, PNSU = SRT
         prog = str(row.get("Programa", "")).strip().upper()
         if "APNOP" in prog:
             return "SDEM"
         if "PNSU" in prog or "082" in prog:
             return "SRT"
+        # 3. Respaldo por área de creación en SIGED
+        for col_e in prioridad_cols:
+            cod = str(row.get(col_e, "")).strip().upper()
+            if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Area"] in ["DRE", "UA"]:
+                return mapa_info_siged_all[cod]["Area"]
         return "DRE"
+
 
     # =========================================================================
     # PESTAÑA: ✈️ Vuelos (USD/PEN) - TD Detallada de Hoja8
