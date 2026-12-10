@@ -2173,9 +2173,12 @@ with tab_mod_siged:
             df_h8.loc[mask_imp_v8, "Importe.Devengue"] = df_h8.loc[mask_imp_v8, "Monto.Dev."] + df_h8.loc[mask_imp_v8, "Monto.Por.Devengar"]
 
             if col_gen_8:
-                df_h8 = df_h8[df_h8[col_gen_8].astype(str).str.lower().str.contains("vuelo", na=False) | (df_h8["Monto.USD"].abs() > 0)].copy()
+                s_gen8 = df_h8[col_gen_8].astype(str).str.lower()
+                mask_vuelos = (s_gen8.str.contains("vuelo", na=False) | (df_h8["Monto.USD"].abs() > 0)) & (~s_gen8.str.contains("viat|viát|practic", na=False))
+                df_h8 = df_h8[mask_vuelos].copy()
             else:
                 df_h8 = df_h8[df_h8["Monto.USD"].abs() > 0].copy()
+
 
             for c_txt in ["Programa", "Fuente", "GASTO", "Mes.Devengue", "Actividad", "Persona", "SIGA", "SIAF", "CCP", "OS", "Exp.Solicitud", "Exp.Devengado"]:
                 if c_txt not in df_h8.columns:
@@ -2338,12 +2341,11 @@ with tab_mod_siged:
                     df_v12[c_txt] = df_v12[c_txt].str.replace(r"\.0$", "", regex=True)
 
             col_gen_12 = "Genérica" if "Genérica" in df_v12.columns else ("Generica" if "Generica" in df_v12.columns else None)
-            mask_v12 = (
-                df_v12["RENDICIÓN"].str.upper().str.contains("RENDICI", na=False) |
-                (df_v12["Monto.Por.Rendir"].abs() > 0) |
-                (df_v12["Monto.Devuelto"].abs() > 0) |
-                (df_v12[col_gen_12].astype(str).str.lower().str.contains("viat|viát", na=False) if col_gen_12 else False)
-            )
+            if col_gen_12:
+                s_gen12 = df_v12[col_gen_12].astype(str).str.lower()
+                mask_v12 = s_gen12.str.contains("viat|viát", na=False) & (~s_gen12.str.contains("practic", na=False))
+            else:
+                mask_v12 = (df_v12["Monto.Por.Rendir"].abs() > 0) | (df_v12["Monto.Devuelto"].abs() > 0)
             df_v12 = df_v12[mask_v12].copy()
 
             dt_ini_v = parsear_fecha_excel_str(df_v12["Fecha.Inicio"]) if "Fecha.Inicio" in df_v12.columns else pd.Series(pd.NaT, index=df_v12.index)
@@ -2533,13 +2535,13 @@ with tab_mod_siged:
                     df_r12[c_txt] = df_r12[c_txt].str.replace(r"\.0$", "", regex=True)
 
             col_gen_r12 = "Genérica" if "Genérica" in df_r12.columns else ("Generica" if "Generica" in df_r12.columns else None)
-            mask_r12 = (
-                df_r12["RENDICIÓN"].str.upper().str.contains("RENDICI", na=False) |
-                (df_r12["Monto.Por.Rendir"].abs() > 0) |
-                (df_r12["Importe.Rendición"].abs() > 0) |
-                (df_r12[col_gen_r12].astype(str).str.lower().str.contains("viat|viát", na=False) if col_gen_r12 else False)
-            )
+            if col_gen_r12:
+                s_genr12 = df_r12[col_gen_r12].astype(str).str.lower()
+                mask_r12 = s_genr12.str.contains("viat|viát", na=False) & (~s_genr12.str.contains("practic", na=False))
+            else:
+                mask_r12 = (df_r12["Monto.Por.Rendir"].abs() > 0) | (df_r12["Importe.Rendición"].abs() > 0)
             df_r12 = df_r12[mask_r12].copy()
+
 
             def detectar_tipo_rend(r):
                 txt_check = " ".join([
