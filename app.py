@@ -2156,7 +2156,7 @@ with tab_mod_siged:
 
 
     # =========================================================================
-    # PESTAÑA: ✈️ Vuelos (USD/PEN) - 3 Estados (Programado / Solicitado / Devengado)
+    # PESTAÑA: ✈️ Vuelos (USD/PEN) - 3 Estados (PROGRAMADO / SOLICITADO / DEVENGADO)
     # =========================================================================
     with t_vuelos:
         if df_gasto is None or df_gasto.empty:
@@ -2164,17 +2164,20 @@ with tab_mod_siged:
         else:
             df_h8 = df_gasto.copy()
             col_gen_8 = "Genérica" if "Genérica" in df_h8.columns else ("Generica" if "Generica" in df_h8.columns else None)
-            for c_n in ["Monto.USD", "Monto.Dev.", "Monto.Por.Devengar"]:
+            for c_n in ["Monto.USD", "Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar"]:
                 if c_n not in df_h8.columns:
                     df_h8[c_n] = 0.0
                 df_h8[c_n] = pd.to_numeric(df_h8[c_n], errors="coerce").fillna(0.0)
+
+            mask_imp_v8 = df_h8["Importe.Devengue"].abs() <= 0.001
+            df_h8.loc[mask_imp_v8, "Importe.Devengue"] = df_h8.loc[mask_imp_v8, "Monto.Dev."] + df_h8.loc[mask_imp_v8, "Monto.Por.Devengar"]
 
             if col_gen_8:
                 df_h8 = df_h8[df_h8[col_gen_8].astype(str).str.lower().str.contains("vuelo", na=False) | (df_h8["Monto.USD"].abs() > 0)].copy()
             else:
                 df_h8 = df_h8[df_h8["Monto.USD"].abs() > 0].copy()
 
-            for c_txt in ["Programa", "Fuente", "GASTO", "Actividad", "Persona", "SIGA", "SIAF", "CCP", "OS", "Exp.Solicitud", "Exp.Devengado"]:
+            for c_txt in ["Programa", "Fuente", "GASTO", "Mes.Devengue", "Actividad", "Persona", "SIGA", "SIAF", "CCP", "OS", "Exp.Solicitud", "Exp.Devengado"]:
                 if c_txt not in df_h8.columns:
                     df_h8[c_txt] = ""
                 df_h8[c_txt] = df_h8[c_txt].fillna("").astype(str).str.strip()
@@ -2183,10 +2186,12 @@ with tab_mod_siged:
 
             dt_ini8 = parsear_fecha_excel_str(df_h8["Fecha.Inicio"]) if "Fecha.Inicio" in df_h8.columns else pd.Series(pd.NaT, index=df_h8.index)
             dt_fin8 = parsear_fecha_excel_str(df_h8["Fecha.Fin"]) if "Fecha.Fin" in df_h8.columns else pd.Series(pd.NaT, index=df_h8.index)
+            dt_dev8 = parsear_fecha_excel_str(df_h8["Fecha.Devengue"]) if "Fecha.Devengue" in df_h8.columns else pd.Series(pd.NaT, index=df_h8.index)
             df_h8["_DT_Inicio"] = dt_ini8
             df_h8["Fecha.Inicio"] = dt_ini8.dt.strftime("%d/%m/%Y").fillna("")
             df_h8["Fecha.Fin"] = dt_fin8.dt.strftime("%d/%m/%Y").fillna("")
-            df_h8["_Mes_H8"] = dt_ini8.dt.strftime("%m/%Y").fillna("Sin fecha")
+            df_h8["Fecha.Devengue"] = dt_dev8.dt.strftime("%d/%m/%Y").fillna("")
+            df_h8["Mes.Devengue"] = df_h8["Mes.Devengue"].replace("", "Sin mes")
             df_h8["Dirección"] = df_h8.apply(lambda r: resolver_direccion_fila(r, ["Exp.Solicitud", "Exp.Devengado"]), axis=1)
 
             estados_v, dev_detectados, alertas_v, ubic_h8 = [], [], [], []
@@ -2204,22 +2209,22 @@ with tab_mod_siged:
                         exp_dev_hallado = cits[0]
 
                 if est_orig == "DEVENGADO" or dev.startswith("202") or m_dev8 > 0.005:
-                    estados_v.append("🟢 Devengado")
+                    estados_v.append("🟢 DEVENGADO")
                     dev_detectados.append(dev)
                     if est_orig != "DEVENGADO" or not dev.startswith("202"):
                         alertas_v.append("⚠️ Falta ajustar estado/expediente en GASTO")
                     else:
                         alertas_v.append("✅ OK en GASTO")
                 elif exp_dev_hallado:
-                    estados_v.append("🟢 Devengado")
+                    estados_v.append("🟢 DEVENGADO")
                     dev_detectados.append(f"{exp_dev_hallado} (Obs)")
                     alertas_v.append(f"⚠️ Falta ajustar en GASTO (Devengado en Obs: {exp_dev_hallado})")
                 elif sol.startswith("202"):
-                    estados_v.append("🟡 Solicitado (Por Devengar)")
+                    estados_v.append("🟡 SOLICITADO")
                     dev_detectados.append("")
                     alertas_v.append("⏳ En trámite (solicitado)")
                 else:
-                    estados_v.append("⚪ Programado")
+                    estados_v.append("⚪ PROGRAMADO")
                     dev_detectados.append("")
                     alertas_v.append("📅 Programado (sin solicitud)")
 
@@ -2231,28 +2236,34 @@ with tab_mod_siged:
             df_h8["Exp.Devengado"] = dev_detectados
             df_h8["Situación / Ajuste"] = alertas_v
             df_h8["SIGED.Ubicación"] = ubic_h8
-            df_h8["IMP (S/)"] = df_h8["Monto.Dev."] + df_h8["Monto.Por.Devengar"]
+            df_h8["Importe S/"] = df_h8["Importe.Devengue"]
 
-            h8_1, h8_2, h8_3, h8_4, h8_5, h8_6 = st.columns([0.85, 0.85, 1.05, 1.15, 1.1, 0.6])
+            df_h8["_Mes_Ini8"] = dt_ini8.dt.strftime("%m/%Y").fillna("Sin fecha")
+
+            h8_1, h8_2, h8_3, h8_4, h8_5, h8_6, h8_7 = st.columns([0.8, 0.85, 0.75, 1.0, 1.1, 1.05, 0.5])
             with h8_1:
-                sel_mes_8 = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_h8["_Mes_H8"].unique() if x != "Sin fecha"], reverse=True), key="h8_mes")
+                sel_mesini_8 = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_h8["_Mes_Ini8"].unique() if x != "Sin fecha"], reverse=True), key="h8_mesini")
             with h8_2:
-                sel_dir_8 = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_h8["Dirección"].unique() if x]), key="h8_dir")
+                sel_mesdev_8 = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_h8["Mes.Devengue"].unique() if x and x != "Sin mes"]), key="h8_mesdev")
             with h8_3:
-                sel_est_8 = st.selectbox("Estado Vuelo", ["Todos", "⚪ Programado", "🟡 Solicitado (Por Devengar)", "🟢 Devengado"], key="h8_est")
+                sel_dir_8 = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_h8["Dirección"].unique() if x]), key="h8_dir")
             with h8_4:
-                sel_sit_8 = st.selectbox("Situación / Ajuste", ["Todos", "⚠️ Pendientes de ajuste en GASTO"], key="h8_sit")
+                sel_est_8 = st.selectbox("Estado Vuelo", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO"], key="h8_est")
             with h8_5:
-                sel_per_8 = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_h8["Persona"].unique() if x]), key="h8_per")
+                sel_sit_8 = st.selectbox("Situación / Ajuste", ["Todos", "⚠️ Pendientes de ajuste en GASTO"], key="h8_sit")
             with h8_6:
+                sel_per_8 = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_h8["Persona"].unique() if x]), key="h8_per")
+            with h8_7:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                 if st.button("🧹 Limpiar", key="btn_limp_h8", use_container_width=True):
-                    for k in ["h8_mes", "h8_dir", "h8_est", "h8_sit", "h8_per"]:
+                    for k in ["h8_mesini", "h8_mesdev", "h8_dir", "h8_est", "h8_sit", "h8_per"]:
                         st.session_state.pop(k, None)
                     st.rerun()
 
-            if sel_mes_8 != "Todos":
-                df_h8 = df_h8[df_h8["_Mes_H8"] == sel_mes_8]
+            if sel_mesini_8 != "Todos":
+                df_h8 = df_h8[df_h8["_Mes_Ini8"] == sel_mesini_8]
+            if sel_mesdev_8 != "Todos":
+                df_h8 = df_h8[df_h8["Mes.Devengue"] == sel_mesdev_8]
             if sel_dir_8 != "Todas":
                 df_h8 = df_h8[df_h8["Dirección"] == sel_dir_8]
             if sel_est_8 != "Todos":
@@ -2270,13 +2281,13 @@ with tab_mod_siged:
                 cols_h8_show = [
                     "Programa", "Fuente", "Estado Vuelo", "Situación / Ajuste", "Actividad",
                     "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona", "SIGA", "SIAF", "CCP", "OS",
-                    "Exp.Solicitud", "Exp.Devengado", "SIGED.Ubicación", "Monto.USD", "IMP (S/)"
+                    "Exp.Solicitud", "Exp.Devengado", "Fecha.Devengue", "SIGED.Ubicación", "Monto.USD", "Importe S/"
                 ]
                 df_h8_tab = df_h8[cols_h8_show].copy()
                 tot_h8 = {c: "" for c in df_h8_tab.columns}
                 tot_h8["Programa"] = "TOTAL GENERAL"
                 tot_h8["Monto.USD"] = df_h8_tab["Monto.USD"].sum()
-                tot_h8["IMP (S/)"] = df_h8_tab["IMP (S/)"].sum()
+                tot_h8["Importe S/"] = df_h8_tab["Importe S/"].sum()
                 df_h8_tab = pd.concat([df_h8_tab, pd.DataFrame([tot_h8])], ignore_index=True)
 
                 def estilo_h8(row):
@@ -2285,37 +2296,41 @@ with tab_mod_siged:
                     if str(row["Situación / Ajuste"]).startswith("⚠️"):
                         return ["background-color: #FEF3C7;"] * len(row)
                     return [""] * len(row)
-                
+
                 df_h8_tab = limpiar_puntos_texto(df_h8_tab, ["Actividad", "SIGA", "SIAF", "CCP", "OS", "Exp.Solicitud", "Exp.Devengado"])
                 styler_h8 = (
                     df_h8_tab.style
-                    .format({"Monto.USD": "{:,.3f}", "IMP (S/)": "{:,.2f}"})
+                    .format({"Monto.USD": "{:,.3f}", "Importe S/": "{:,.2f}"})
                     .apply(estilo_h8, axis=1)
                     .set_table_styles([
                         {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
                         {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
                         {"selector": "th:nth-last-child(-n+2), td:nth-last-child(-n+2)", "props": [("text-align", "right !important"), ("font-weight", "700")]},
                         {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(16)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "230px")]}
+                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(17)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "230px")]}
                     ])
                 )
                 st.caption(f"Mostrando **{len(df_h8):,}** registros detallados de Vuelos (ordenados por Fecha de Inicio descendente)")
                 st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_h8.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
+
     # =========================================================================
-    # PESTAÑA: 🧳 Viáticos - 3 Estados (Programado / Solicitado / Devengado)
+    # PESTAÑA: 🧳 Viáticos - 3 Estados (PROGRAMADO / SOLICITADO / DEVENGADO)
     # =========================================================================
     with t_viaticos:
         if df_gasto is None or df_gasto.empty:
             st.info("Sube o sincroniza el archivo GASTO para visualizar Viáticos.")
         else:
             df_v12 = df_gasto.copy()
-            for c_n in ["Monto.Dev.", "Monto.Por.Devengar", "Monto.Devuelto", "Monto.Por.Rendir"]:
+            for c_n in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar", "Monto.Devuelto", "Monto.Por.Rendir"]:
                 if c_n not in df_v12.columns:
                     df_v12[c_n] = 0.0
                 df_v12[c_n] = pd.to_numeric(df_v12[c_n], errors="coerce").fillna(0.0)
 
-            for c_txt, def_v in [("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"), ("RENDICIÓN", "SIN RENDICIÓN"), ("Actividad", ""), ("Persona", ""), ("SIGA", ""), ("SIAF", ""), ("CCP", ""), ("Exp.Solicitud", ""), ("Exp.Devengado", ""), ("Exp.Rendición", "")]:
+            mask_imp_v12 = df_v12["Importe.Devengue"].abs() <= 0.001
+            df_v12.loc[mask_imp_v12, "Importe.Devengue"] = df_v12.loc[mask_imp_v12, "Monto.Dev."] + df_v12.loc[mask_imp_v12, "Monto.Por.Devengar"]
+
+            for c_txt, def_v in [("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"), ("RENDICIÓN", "SIN RENDICIÓN"), ("Mes.Devengue", ""), ("Actividad", ""), ("Persona", ""), ("SIGA", ""), ("SIAF", ""), ("CCP", ""), ("Exp.Solicitud", ""), ("Exp.Devengado", ""), ("Exp.Rendición", "")]:
                 if c_txt not in df_v12.columns:
                     df_v12[c_txt] = def_v
                 df_v12[c_txt] = df_v12[c_txt].fillna("").astype(str).str.strip()
@@ -2333,29 +2348,31 @@ with tab_mod_siged:
 
             dt_ini_v = parsear_fecha_excel_str(df_v12["Fecha.Inicio"]) if "Fecha.Inicio" in df_v12.columns else pd.Series(pd.NaT, index=df_v12.index)
             dt_fin_v = parsear_fecha_excel_str(df_v12["Fecha.Fin"]) if "Fecha.Fin" in df_v12.columns else pd.Series(pd.NaT, index=df_v12.index)
+            dt_dev_v = parsear_fecha_excel_str(df_v12["Fecha.Devengue"]) if "Fecha.Devengue" in df_v12.columns else pd.Series(pd.NaT, index=df_v12.index)
             df_v12["_DT_Inicio"] = dt_ini_v
             df_v12["Fecha.Inicio"] = dt_ini_v.dt.strftime("%d/%m/%Y").fillna("")
             df_v12["Fecha.Fin"] = dt_fin_v.dt.strftime("%d/%m/%Y").fillna("")
-            df_v12["_Mes_V"] = dt_ini_v.dt.strftime("%m/%Y").fillna("Sin fecha")
+            df_v12["Fecha.Devengue"] = dt_dev_v.dt.strftime("%d/%m/%Y").fillna("")
+            df_v12["_Mes_Ini_V"] = dt_ini_v.dt.strftime("%m/%Y").fillna("Sin fecha")
+            df_v12["Mes.Devengue"] = df_v12["Mes.Devengue"].replace("", "Sin mes")
             df_v12["Dirección"] = df_v12.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp.Solicitud"]), axis=1)
 
             df_pg_v02 = df_pend_gasto[df_pend_gasto["TIPO_GESTION"].astype(str).str.startswith("02.")].copy() if not df_pend_gasto.empty else pd.DataFrame()
 
             est_viat_list, alerta_viat_list, ubic_viat_list = [], [], []
             for _, r in df_v12.iterrows():
+                col_gasto_est = str(r.get("GASTO", "")).strip().upper()
                 dev_r = str(r.get("Exp.Devengado", "")).strip().upper()
                 sol_r = str(r.get("Exp.Solicitud", "")).strip().upper()
                 siaf_r = str(r.get("SIAF", "")).strip().lstrip("0")
                 pers_r = str(r.get("Persona", "")).strip().lower()
                 m_dev = float(r.get("Monto.Dev.", 0.0))
-                m_pdev = float(r.get("Monto.Por.Devengar", 0.0))
                 tiene_exp_dev = dev_r.startswith("202")
 
                 cod_ub = dev_r if tiene_exp_dev else sol_r
                 u_txt = mapa_info_siged_all.get(cod_ub, {}).get("Ubic") or mapa_ua_full.get(cod_ub, {}).get("Ubic") or r["Dirección"]
                 ubic_viat_list.append(u_txt)
 
-                # Buscar si hay expediente 02. VIÁTICOS en SIGED aún sin registrar en GASTO
                 pend_02 = []
                 if not tiene_exp_dev and not df_pg_v02.empty:
                     apellidos = [p for p in pers_r.split() if len(p) > 3]
@@ -2367,54 +2384,62 @@ with tab_mod_siged:
                         if c_siaf or c_pers:
                             pend_02.append(exp_pg)
 
-                if m_dev > 0.005:
-                    est_viat_list.append("🟢 Devengado")
-                    alerta_viat_list.append("✅ OK en GASTO")
+                if col_gasto_est == "DEVENGADO" or m_dev > 0.005:
+                    est_viat_list.append("🟢 DEVENGADO")
+                    if col_gasto_est != "DEVENGADO" or m_dev <= 0.005:
+                        alerta_viat_list.append("🚨 Inconsistencia: revisar GASTO vs Monto.Dev.")
+                    else:
+                        alerta_viat_list.append("✅ OK en GASTO")
                 elif tiene_exp_dev:
-                    est_viat_list.append("🟡 Solicitado (Por Devengar)")
+                    est_viat_list.append("🟡 SOLICITADO")
                     if "UT" in u_txt.upper() or "TESORER" in u_txt.upper():
-                        alerta_viat_list.append("⚠️ Ya en UT: actualizar Monto.Dev. en GASTO")
+                        alerta_viat_list.append("⚠️ Ya en UT: actualizar Monto.Dev. y GASTO")
                     else:
                         alerta_viat_list.append("⏳ En trámite (solicitado)")
                 else:
-                    est_viat_list.append("⚪ Programado")
+                    est_viat_list.append("⚪ PROGRAMADO")
                     if pend_02:
                         alerta_viat_list.append(f"⚠️ Falta registrar Exp.Devengado ({pend_02[0]})")
-                    elif m_pdev > 0.005:
-                        alerta_viat_list.append("📅 Programado (sin expediente)")
                     else:
-                        alerta_viat_list.append("📅 Programado")
+                        alerta_viat_list.append("📅 Programado (sin expediente)")
 
             df_v12["Estado Viático"] = est_viat_list
             df_v12["Situación / Ajuste"] = alerta_viat_list
             df_v12["SIGED.Ubicación"] = ubic_viat_list
+            df_v12["Importe S/"] = df_v12["Importe.Devengue"]
 
-            v1, v2, v3, v4, v5, v6 = st.columns([0.85, 0.85, 1.05, 1.15, 1.1, 0.6])
+            v1, v2, v3, v4, v5, v6, v7 = st.columns([0.8, 0.85, 0.75, 1.0, 1.1, 1.05, 0.5])
             with v1:
-                sel_mes_v = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_v12["_Mes_V"].unique() if x != "Sin fecha"], reverse=True), key="vi_mes")
+                sel_mesini_v = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_v12["_Mes_Ini_V"].unique() if x != "Sin fecha"], reverse=True), key="vi_mesini")
             with v2:
-                sel_dir_v = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_v12["Dirección"].unique() if x]), key="vi_dir")
+                sel_mesdev_v = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_v12["Mes.Devengue"].unique() if x and x != "Sin mes"]), key="vi_mesdev")
             with v3:
-                sel_est_v = st.selectbox("Estado Viático", ["Todos", "⚪ Programado", "🟡 Solicitado (Por Devengar)", "🟢 Devengado"], key="vi_est")
+                sel_dir_v = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_v12["Dirección"].unique() if x]), key="vi_dir")
             with v4:
-                sel_sit_v = st.selectbox("Situación / Ajuste", ["Todos", "⚠️ Alertas UT / Pendientes GASTO"], key="vi_sit")
+                sel_est_v = st.selectbox("Estado Viático", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO"], key="vi_est")
             with v5:
-                sel_per_v = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_v12["Persona"].unique() if x]), key="vi_per")
+                sel_sit_v = st.selectbox("Situación / Ajuste", ["Todos", "⚠️ Alertas UT / Pendientes", "🚨 Inconsistencias"], key="vi_sit")
             with v6:
+                sel_per_v = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_v12["Persona"].unique() if x]), key="vi_per")
+            with v7:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                 if st.button("🧹 Limpiar", key="btn_limp_vi", use_container_width=True):
-                    for k in ["vi_mes", "vi_dir", "vi_est", "vi_sit", "vi_per"]:
+                    for k in ["vi_mesini", "vi_mesdev", "vi_dir", "vi_est", "vi_sit", "vi_per"]:
                         st.session_state.pop(k, None)
                     st.rerun()
 
-            if sel_mes_v != "Todos":
-                df_v12 = df_v12[df_v12["_Mes_V"] == sel_mes_v]
+            if sel_mesini_v != "Todos":
+                df_v12 = df_v12[df_v12["_Mes_Ini_V"] == sel_mesini_v]
+            if sel_mesdev_v != "Todos":
+                df_v12 = df_v12[df_v12["Mes.Devengue"] == sel_mesdev_v]
             if sel_dir_v != "Todas":
                 df_v12 = df_v12[df_v12["Dirección"] == sel_dir_v]
             if sel_est_v != "Todos":
                 df_v12 = df_v12[df_v12["Estado Viático"] == sel_est_v]
-            if sel_sit_v == "⚠️ Alertas UT / Pendientes GASTO":
+            if sel_sit_v == "⚠️ Alertas UT / Pendientes":
                 df_v12 = df_v12[df_v12["Situación / Ajuste"].str.startswith("⚠️")]
+            elif sel_sit_v == "🚨 Inconsistencias":
+                df_v12 = df_v12[df_v12["Situación / Ajuste"].str.startswith("🚨")]
             if sel_per_v != "Todas":
                 df_v12 = df_v12[df_v12["Persona"] == sel_per_v]
 
@@ -2426,19 +2451,20 @@ with tab_mod_siged:
                 cols_vi_show = [
                     "Programa", "Fuente", "Estado Viático", "Situación / Ajuste", "Actividad",
                     "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
-                    "SIGA", "SIAF", "CCP", "Exp.Devengado",
-                    "SIGED.Ubicación", "Monto.Dev.", "Monto.Por.Devengar"
+                    "SIGA", "SIAF", "CCP", "Exp.Devengado", "Fecha.Devengue",
+                    "SIGED.Ubicación", "Importe S/"
                 ]
                 df_vi_tab = df_v12[cols_vi_show].copy()
                 tot_vi = {c: "" for c in cols_vi_show}
                 tot_vi["Programa"] = "TOTAL GENERAL"
-                tot_vi["Monto.Dev."] = df_vi_tab["Monto.Dev."].sum()
-                tot_vi["Monto.Por.Devengar"] = df_vi_tab["Monto.Por.Devengar"].sum()
+                tot_vi["Importe S/"] = df_vi_tab["Importe S/"].sum()
                 df_vi_tab = pd.concat([df_vi_tab, pd.DataFrame([tot_vi])], ignore_index=True)
 
                 def estilo_vi(row):
                     if str(row["Programa"]) == "TOTAL GENERAL":
                         return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                    if str(row["Situación / Ajuste"]).startswith("🚨"):
+                        return ["background-color: #FEE2E2; color: #991B1B;"] * len(row)
                     if str(row["Situación / Ajuste"]).startswith("⚠️"):
                         return ["background-color: #FEF3C7;"] * len(row)
                     return [""] * len(row)
@@ -2446,32 +2472,60 @@ with tab_mod_siged:
                 df_vi_tab = limpiar_puntos_texto(df_vi_tab, ["Actividad", "SIGA", "SIAF", "CCP", "Exp.Devengado"])
                 styler_vi = (
                     df_vi_tab.style
-                    .format({"Monto.Dev.": "{:,.2f}", "Monto.Por.Devengar": "{:,.2f}"})
+                    .format({"Importe S/": "{:,.2f}"})
                     .apply(estilo_vi, axis=1)
                     .set_table_styles([
                         {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
                         {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
-                        {"selector": "th:nth-last-child(-n+2), td:nth-last-child(-n+2)", "props": [("text-align", "right !important"), ("font-weight", "700")]},
+                        {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
                         {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(14)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "230px")]}
+                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "230px")]}
                     ])
                 )
                 st.caption(f"Mostrando **{len(df_v12):,}** registros detallados de Viáticos (ordenados por Fecha de Inicio descendente)")
                 st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_vi.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
     # =========================================================================
-    # PESTAÑA: 🧾 Rendiciones - 4 Escenarios + Detector de Inconsistencias
+    # PESTAÑA: 🧾 Rendiciones - 6 Estados (Proyectadas / T6 / Retorno al PIM)
     # =========================================================================
     with t_rendiciones:
+        # Sensor automático en Presupuesto MEF: alerta si subió PIM o bajó Certificación en Viáticos o Pasajes
+        if not df_cons.empty and "EspecificaCompleta" in df_cons.columns:
+            mask_vp_mef = df_cons["EspecificaCompleta"].astype(str).str.startswith(("2.3.2.1.2", "2.3.2.1.1"))
+            df_mef_vp = df_cons[mask_vp_mef].copy()
+            if not df_mef_vp.empty:
+                df_mov_pim = df_mef_vp[(df_mef_vp["Dif_PIM"] > 0.01) | (df_mef_vp["Dif_Certificacion"] < -0.01)].copy()
+                if not df_mov_pim.empty:
+                    ult_fechas_pim = sorted(df_mov_pim["Fecha"].unique(), reverse=True)[:3]
+                    res_alertas_pim = []
+                    for f_p in ult_fechas_pim:
+                        sub_p = df_mov_pim[df_mov_pim["Fecha"] == f_p]
+                        d_pim_val = sub_p["Dif_PIM"].sum()
+                        d_cert_val = sub_p["Dif_Certificacion"].sum()
+                        if d_pim_val > 0.01 or d_cert_val < -0.01:
+                            res_alertas_pim.append(f"<b>{f_p}</b> (Dif PIM: {d_pim_val:+,.2f} | Dif Cert: {d_cert_val:+,.2f})")
+                    if res_alertas_pim:
+                        st.markdown(f"""
+                        <div style="background-color: #EFF6FF; border-left: 5px solid #2563EB; padding: 10px 14px; border-radius: 10px; margin-bottom: 10px; font-size: 0.86rem; color: #1E3A8A;">
+                            📡 <b>Sensor Retorno al PIM (Viáticos/Pasajes en MEF):</b> Se detectaron movimientos recientes en {' ; '.join(res_alertas_pim)}. Verifica si corresponden a rendiciones en estado <i>«🔵 Pagada (Retorno PIM Pendiente)»</i>.
+                        </div>
+                        """, unsafe_allow_html=True)
+
         if df_gasto is None or df_gasto.empty:
             st.info("Sube o sincroniza el archivo GASTO para visualizar Rendiciones.")
         else:
             df_r12 = df_gasto.copy()
-            for c_n in ["Monto.Dev.", "Monto.Por.Devengar", "Monto.Devuelto", "Monto.Por.Rendir"]:
+            for c_n in ["Importe.Rendición", "Monto.Dev.", "Monto.Por.Devengar", "Monto.Por.Rendir"]:
                 if c_n not in df_r12.columns:
                     df_r12[c_n] = 0.0
                 df_r12[c_n] = pd.to_numeric(df_r12[c_n], errors="coerce").fillna(0.0)
 
-            for c_txt, def_v in [("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"), ("RENDICIÓN", "SIN RENDICIÓN"), ("Actividad", ""), ("Persona", ""), ("SIGA", ""), ("SIAF", ""), ("CCP", ""), ("Exp.Solicitud", ""), ("Exp.Devengado", ""), ("Exp.Rendición", "")]:
+            for c_txt, def_v in [
+                ("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"),
+                ("RENDICIÓN", "SIN RENDICIÓN"), ("Mes.Proceso", ""), ("Estado.De.Retorno.Al.PIM", "Pendiente"),
+                ("Monto.Devuelto", ""), ("Monto.Pag.T6", ""), ("Actividad", ""), ("Persona", ""),
+                ("SIGA", ""), ("SIAF", ""), ("CCP", ""), ("Exp.Solicitud", ""), ("Exp.Devengado", ""), ("Exp.Rendición", "")
+            ]:
                 if c_txt not in df_r12.columns:
                     df_r12[c_txt] = def_v
                 df_r12[c_txt] = df_r12[c_txt].fillna("").astype(str).str.strip()
@@ -2482,33 +2536,42 @@ with tab_mod_siged:
             mask_r12 = (
                 df_r12["RENDICIÓN"].str.upper().str.contains("RENDICI", na=False) |
                 (df_r12["Monto.Por.Rendir"].abs() > 0) |
-                (df_r12["Monto.Devuelto"].abs() > 0) |
+                (df_r12["Importe.Rendición"].abs() > 0) |
                 (df_r12[col_gen_r12].astype(str).str.lower().str.contains("viat|viát", na=False) if col_gen_r12 else False)
             )
             df_r12 = df_r12[mask_r12].copy()
+
             def detectar_tipo_rend(r):
                 txt_check = " ".join([
-                    str(r.get("Genérica", "")),
-                    str(r.get("Generica", "")),
-                    str(r.get("EspecificaCompleta", "")),
-                    str(r.get("Actividad", "")),
-                    str(r.get("Detalle", ""))
+                    str(r.get("Genérica", "")), str(r.get("Generica", "")),
+                    str(r.get("EspecificaCompleta", "")), str(r.get("Actividad", "")), str(r.get("Detalle", ""))
                 ]).lower()
-                if "practic" in txt_check or "2.3.2.7.5.2" in txt_check:
-                    return "🎓 Practicante (No viático)"
-                return "🧳 Viático"
+                return "🎓 Practicante (No viático)" if ("practic" in txt_check or "2.3.2.7.5.2" in txt_check) else "🧳 Viático"
 
             df_r12["Tipo"] = df_r12.apply(detectar_tipo_rend, axis=1)
 
             dt_ini_r = parsear_fecha_excel_str(df_r12["Fecha.Inicio"]) if "Fecha.Inicio" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
             dt_fin_r = parsear_fecha_excel_str(df_r12["Fecha.Fin"]) if "Fecha.Fin" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
+            dt_proc_r = parsear_fecha_excel_str(df_r12["Fecha.Proceso"]) if "Fecha.Proceso" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
+            dt_mef_r = parsear_fecha_excel_str(df_r12["Fech.PagoMEF"]) if "Fech.PagoMEF" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
+
             df_r12["_DT_Inicio"] = dt_ini_r
             df_r12["Fecha.Inicio"] = dt_ini_r.dt.strftime("%d/%m/%Y").fillna("")
             df_r12["Fecha.Fin"] = dt_fin_r.dt.strftime("%d/%m/%Y").fillna("")
-            df_r12["_Mes_R"] = dt_ini_r.dt.strftime("%m/%Y").fillna("Sin fecha")
+            df_r12["Fecha.Proceso"] = dt_proc_r.dt.strftime("%d/%m/%Y").fillna("")
+            df_r12["Fech.PagoMEF"] = dt_mef_r.dt.strftime("%d/%m/%Y").fillna("")
+            df_r12["_Mes_Ini_R"] = dt_ini_r.dt.strftime("%m/%Y").fillna("Sin fecha")
+            df_r12["Mes.Proceso"] = df_r12["Mes.Proceso"].replace("", "Sin mes")
             df_r12["Dirección"] = df_r12.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp.Solicitud"]), axis=1)
-
+    
             df_pg_r03 = df_pend_gasto[df_pend_gasto["TIPO_GESTION"].astype(str).str.startswith("03.")].copy() if not df_pend_gasto.empty else pd.DataFrame()
+
+            def parsear_monto_celda(val):
+                s = str(val).strip().replace(",", "")
+                try:
+                    return float(s)
+                except Exception:
+                    return None
 
             def evaluar_rendicion_fila(row):
                 siaf_r = str(row.get("SIAF", "")).strip().lstrip("0")
@@ -2516,17 +2579,31 @@ with tab_mod_siged:
                 sol_r = str(row.get("Exp.Solicitud", "")).strip().upper()
                 dev_r = str(row.get("Exp.Devengado", "")).strip().upper()
                 ren_r = str(row.get("Exp.Rendición", "")).strip().upper()
-                est_r = str(row.get("RENDICIÓN", "")).strip().upper()
+                col_gasto_est = str(row.get("GASTO", "")).strip().upper()
+                col_rend_est = str(row.get("RENDICIÓN", "")).strip().upper()
+                fech_mef = str(row.get("Fech.PagoMEF", "")).strip()
+                ret_pim = str(row.get("Estado.De.Retorno.Al.PIM", "")).strip().lower()
+
+                raw_devol = str(row.get("Monto.Devuelto", "")).strip()
+                raw_pagt6 = str(row.get("Monto.Pag.T6", "")).strip()
+                num_devol = parsear_monto_celda(raw_devol)
+                num_pagt6 = parsear_monto_celda(raw_pagt6)
 
                 m_dev = float(row.get("Monto.Dev.", 0.0))
-                m_pdev = float(row.get("Monto.Por.Devengar", 0.0))
-                m_devol = float(row.get("Monto.Devuelto", 0.0))
                 m_prend = float(row.get("Monto.Por.Rendir", 0.0))
+                imp_rend = float(row.get("Importe.Rendición", 0.0))
 
                 tiene_exp_dev = dev_r.startswith("202")
                 tiene_exp_ren = ren_r.startswith("202")
+                viatico_devengado = (col_gasto_est == "DEVENGADO" or m_dev > 0.005)
+                pagado_mef = bool(fech_mef) or ("pagado" in raw_devol.lower()) or ("pagad" in col_rend_est.lower())
 
-                # 1. Buscar si hay expediente 03. RENDICIONES en SIGED / Obs aún sin registrar en GASTO
+                # Respaldo numérico para Importe S/ si Importe.Rendición estuviera vacío
+                imp_final = imp_rend if abs(imp_rend) > 0.001 else (
+                    num_pagt6 if num_pagt6 is not None else (num_devol if num_devol is not None else m_prend)
+                )
+
+                # Buscar expedientes 03. RENDICIONES en SIGED / Obs aún sin registrar en GASTO
                 hallados_03 = []
                 for cod_ref in [dev_r, sol_r]:
                     if cod_ref.startswith("202") and cod_ref in mapa_info_siged_all:
@@ -2547,30 +2624,32 @@ with tab_mod_siged:
                             hallados_03.append(f"{tipo_pg}: {exp_pg}")
                 hallados_unicos = list(dict.fromkeys(hallados_03))
 
-                # 2. Clasificación en los 4 escenarios + Inconsistencias
+                # Clasificación en los 6 estados + Inconsistencias
                 inconsistencia = ""
-                if (tiene_exp_ren or m_devol > 0.005) and m_dev <= 0.005:
+                if (tiene_exp_ren or pagado_mef or (num_devol is not None and num_devol > 0.005)) and not viatico_devengado:
                     est_rend = "🚨 INCONSISTENCIA: Rendición sin viático devengado"
                     inconsistencia = "🚨 Rendición/devolución registrada sin viático devengado"
-                elif tiene_exp_ren:
-                    if m_devol > 0.005:
-                        if m_prend <= 0.005 and ("PAGAD" in est_r or "DEVENGAD" in est_r):
-                            est_rend = "✅ Rendición Devengada / Pagada (T6 MEF)"
+                elif tiene_exp_ren or pagado_mef:
+                    if pagado_mef:
+                        if "devuelto" in ret_pim:
+                            est_rend = "✅ 6. Pagada y Devuelta al PIM"
                         else:
-                            est_rend = "🟠 Devuelto - Por Devengar (T6 pendiente)"
+                            est_rend = "🔵 5. Pagada (Retorno PIM Pendiente)"
+                        if fech_mef and ("pagado" not in raw_devol.lower() or "pendiente" in raw_pagt6.lower()):
+                            inconsistencia = "⚠️ Tiene Fech.PagoMEF: falta intercambiar T6.Pagado en GASTO"
                     else:
-                        if m_prend <= 0.005:
-                            est_rend = "✅ Rendida al 100% (Sin devolución)"
+                        if num_devol is not None and num_devol <= 0.005 and m_prend <= 0.005:
+                            est_rend = "✅ 6. Rendida al 100% (Sin devolución)"
                         else:
-                            est_rend = "⚠️ Exp. Rendición con saldo por rendir"
-                            inconsistencia = f"⚠️ Tiene Exp.Rendición pero queda Por Rendir S/ {m_prend:,.2f}"
+                            est_rend = "🟠 4. Devuelto - T6 Pendiente"
                 else:
-                    if tiene_exp_dev or m_dev > 0.005 or m_pdev > 0.005:
-                        est_rend = "⏳ Proyectada (de Viático Solicitado/Devengado)"
+                    if viatico_devengado:
+                        est_rend = "💸 3. Proyectada (Viático Devengado)"
+                    elif tiene_exp_dev:
+                        est_rend = "⏳ 2. Proyectada (Viático Solicitado)"
                     else:
-                        est_rend = "📋 Proyectada (de Viático Programado)"
+                        est_rend = "📋 1. Proyectada (Viático Programado)"
 
-                # 3. Alerta operativa
                 if inconsistencia:
                     alerta = inconsistencia
                 elif hallados_unicos:
@@ -2578,7 +2657,7 @@ with tab_mod_siged:
                 else:
                     alerta = "✅ OK"
 
-                return pd.Series([est_rend, alerta])
+                return pd.Series([est_rend, alerta, imp_final])
 
             def obtener_ubic_r12(r):
                 for col_e in ["Exp.Rendición", "Exp.Devengado", "Exp.Solicitud"]:
@@ -2589,56 +2668,62 @@ with tab_mod_siged:
                         return mapa_ua_full[cod]["Ubic"]
                 return str(r.get("Dirección", "")).strip()
 
-            df_r12[["Estado Rendición", "Situación / Ajuste"]] = df_r12.apply(evaluar_rendicion_fila, axis=1)
+            df_r12[["Estado Rendición", "Situación / Ajuste", "Importe S/"]] = df_r12.apply(evaluar_rendicion_fila, axis=1)
             df_r12["SIGED.Ubicación"] = df_r12.apply(obtener_ubic_r12, axis=1)
 
-            r12_0, r12_1, r12_2, r12_3, r12_4, r12_5, r12_6 = st.columns([0.9, 0.75, 0.75, 1.2, 1.1, 1.0, 0.5])
+            r12_0, r12_1, r12_2, r12_3 = st.columns([1.0, 0.9, 0.95, 0.85])
             with r12_0:
                 sel_tip_r = st.selectbox("Concepto", ["🧳 Viático", "🎓 Practicante (No viático)", "Todos"], key="re_tip")
             with r12_1:
-                sel_mes_r = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_r12["_Mes_R"].unique() if x != "Sin fecha"], reverse=True), key="re_mes")
+                sel_mesini_r = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_r12["_Mes_Ini_R"].unique() if x != "Sin fecha"], reverse=True), key="re_mesini")
             with r12_2:
-                sel_dir_r = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_r12["Dirección"].unique() if x]), key="re_dir")
+                sel_mesproc_r = st.selectbox("Mes Proceso", ["Todos"] + sorted([x for x in df_r12["Mes.Proceso"].unique() if x and x != "Sin mes"]), key="re_mesproc")
             with r12_3:
+                sel_dir_r = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_r12["Dirección"].unique() if x]), key="re_dir")
+
+            r12_4, r12_5, r12_6, r12_7 = st.columns([1.35, 1.15, 1.05, 0.55])
+            with r12_4:
                 sel_est_r = st.selectbox("Estado Rendición", [
                     "Todos",
-                    "📋 Proyectada (de Viático Programado)",
-                    "⏳ Proyectada (de Viático Solicitado/Devengado)",
-                    "🟠 Devuelto - Por Devengar (T6 pendiente)",
-                    "✅ Rendición Devengada / Pagada (T6 MEF)",
-                    "✅ Rendida al 100% (Sin devolución)",
+                    "📋 1. Proyectada (Viático Programado)",
+                    "⏳ 2. Proyectada (Viático Solicitado)",
+                    "💸 3. Proyectada (Viático Devengado)",
+                    "🟠 4. Devuelto - T6 Pendiente",
+                    "🔵 5. Pagada (Retorno PIM Pendiente)",
+                    "✅ 6. Pagada y Devuelta al PIM",
+                    "✅ 6. Rendida al 100% (Sin devolución)",
                     "🚨 INCONSISTENCIA"
                 ], key="re_est")
-            with r12_4:
+            with r12_5:
                 sel_sit_r = st.selectbox("Situación / Ajuste", [
                     "Todos",
                     "🚨 Inconsistencias",
-                    "⚠️ Pendientes de registrar en GASTO"
+                    "⚠️ Pendientes de ajuste en GASTO"
                 ], key="re_sit")
-            with r12_5:
-                sel_per_r = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_r12["Persona"].unique() if x]), key="re_per")
             with r12_6:
+                sel_per_r = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_r12["Persona"].unique() if x]), key="re_per")
+            with r12_7:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                 if st.button("🧹 Limpiar", key="btn_limp_re", use_container_width=True):
-                    for k in ["re_tip", "re_mes", "re_dir", "re_est", "re_sit", "re_per"]:
+                    for k in ["re_tip", "re_mesini", "re_mesproc", "re_dir", "re_est", "re_sit", "re_per"]:
                         st.session_state.pop(k, None)
                     st.rerun()
 
             if sel_tip_r != "Todos":
                 df_r12 = df_r12[df_r12["Tipo"] == sel_tip_r]
-
-
-            if sel_mes_r != "Todos":
-                df_r12 = df_r12[df_r12["_Mes_R"] == sel_mes_r]
+            if sel_mesini_r != "Todos":
+                df_r12 = df_r12[df_r12["_Mes_Ini_R"] == sel_mesini_r]
+            if sel_mesproc_r != "Todos":
+                df_r12 = df_r12[df_r12["Mes.Proceso"] == sel_mesproc_r]
             if sel_dir_r != "Todas":
                 df_r12 = df_r12[df_r12["Dirección"] == sel_dir_r]
             if sel_est_r == "🚨 INCONSISTENCIA":
-                df_r12 = df_r12[df_r12["Estado Rendición"].str.startswith(("🚨", "⚠️"))]
+                df_r12 = df_r12[df_r12["Estado Rendición"].str.startswith("🚨")]
             elif sel_est_r != "Todos":
                 df_r12 = df_r12[df_r12["Estado Rendición"] == sel_est_r]
             if sel_sit_r == "🚨 Inconsistencias":
                 df_r12 = df_r12[df_r12["Situación / Ajuste"].str.startswith("🚨")]
-            elif sel_sit_r == "⚠️ Pendientes de registrar en GASTO":
+            elif sel_sit_r == "⚠️ Pendientes de ajuste en GASTO":
                 df_r12 = df_r12[df_r12["Situación / Ajuste"].str.startswith("⚠️")]
             if sel_per_r != "Todas":
                 df_r12 = df_r12[df_r12["Persona"] == sel_per_r]
@@ -2652,13 +2737,13 @@ with tab_mod_siged:
                     "Programa", "Fuente", "Tipo", "Estado Rendición", "Situación / Ajuste", "Actividad",
                     "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
                     "SIGA", "SIAF", "Exp.Devengado", "Exp.Rendición",
-                    "SIGED.Ubicación", "Monto.Devuelto", "Monto.Por.Rendir"
+                    "Fecha.Proceso", "Fech.PagoMEF", "Estado.De.Retorno.Al.PIM",
+                    "SIGED.Ubicación", "Importe S/"
                 ]
                 df_re_tab = df_r12[cols_re_show].copy()
                 tot_re = {c: "" for c in cols_re_show}
                 tot_re["Programa"] = "TOTAL GENERAL"
-                tot_re["Monto.Devuelto"] = df_re_tab["Monto.Devuelto"].sum()
-                tot_re["Monto.Por.Rendir"] = df_re_tab["Monto.Por.Rendir"].sum()
+                tot_re["Importe S/"] = df_re_tab["Importe S/"].sum()
                 df_re_tab = pd.concat([df_re_tab, pd.DataFrame([tot_re])], ignore_index=True)
 
                 def estilo_re(row):
@@ -2673,19 +2758,20 @@ with tab_mod_siged:
                 df_re_tab = limpiar_puntos_texto(df_re_tab, ["Actividad", "SIGA", "SIAF", "Exp.Devengado", "Exp.Rendición"])
                 styler_re = (
                     df_re_tab.style
-                    .format({"Monto.Devuelto": "{:,.2f}", "Monto.Por.Rendir": "{:,.2f}"})
+                    .format({"Importe S/": "{:,.2f}"})
                     .apply(estilo_re, axis=1)
                     .set_table_styles([
                         {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
                         {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
-                        {"selector": "th:nth-last-child(-n+2), td:nth-last-child(-n+2)", "props": [("text-align", "right !important"), ("font-weight", "700")]},
+                        {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
                         {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(6), td:nth-child(10), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
+                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(6), td:nth-child(10), td:nth-child(18)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
                     ])
                 )
                 st.caption(f"Mostrando **{len(df_r12):,}** registros detallados de Rendiciones (ordenados por Fecha de Inicio descendente)")
                 st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_re.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
+    
     
     
     @st.cache_data(ttl=600)
