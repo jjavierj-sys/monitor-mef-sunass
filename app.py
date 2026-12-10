@@ -2384,7 +2384,7 @@ with tab_mod_siged:
                 else:
                     est_viatico = "⚪ Viático Programado"
 
-                # 3. ESTADO DE LA RENDICIÓN (4 escenarios + inconsistencia)
+                # 3. ESTADO DE LA RENDICIÓN (4 escenarios + inconsistencia real)
                 inconsistencia = ""
                 if (tiene_exp_ren or m_devol > 0.005) and m_dev <= 0.005:
                     est_rendicion = "🚨 INCONSISTENCIA: Rendición sin viático devengado"
@@ -2395,10 +2395,14 @@ with tab_mod_siged:
                     else:
                         est_rendicion = "🟠 Rendición Por Devengar (T6 pendiente)"
                 elif tiene_exp_ren and m_devol <= 0.005:
-                    est_rendicion = "⚠️ Exp. Rendición sin monto devuelto"
-                    inconsistencia = "⚠️ Tiene Exp.Rendición pero Monto.Devuelto = 0"
+                    if m_prend <= 0.005:
+                        est_rendicion = "✅ Rendida al 100% (Sin devolución)"
+                    else:
+                        est_rendicion = "⚠️ Exp. Rendición con saldo por rendir"
+                        inconsistencia = f"⚠️ Tiene Exp.Rendición pero queda Por Rendir S/ {m_prend:,.2f}"
                 else:
                     est_rendicion = "📋 Rendición Proyectada"
+
 
                 # 4. COLUMNA DE ALERTA / AJUSTE OPERATIVO
                 if inconsistencia:
@@ -2441,8 +2445,10 @@ with tab_mod_siged:
                     "📋 Rendición Proyectada",
                     "🟠 Rendición Por Devengar (T6 pendiente)",
                     "✅ Rendición Devengada (T6 MEF)",
+                    "✅ Rendida al 100% (Sin devolución)",
                     "🚨 INCONSISTENCIA"
                 ], key="h12_eren")
+
             with h12_5:
                 sel_sit_12 = st.selectbox("Situación / Ajuste", [
                     "Todos",
