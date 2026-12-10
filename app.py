@@ -16,7 +16,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-
 st.markdown("""
     <style>
     .block-container { padding-top: 3.2rem; padding-bottom: 2rem; max-width: 98% !important; }
@@ -2095,6 +2094,48 @@ with tab_mod_siged:
         
 
     # =========================================================================
+    # FUNCIONES AUXILIARES DE FECHA, DIRECCIÓN Y TRAZABILIDAD (HOJA 8 Y HOJA 12)
+    # =========================================================================
+    def parsear_fecha_excel_str(serie):
+        return serie.apply(
+            lambda x: pd.to_datetime(x, unit="D", origin="1899-12-30")
+            if isinstance(x, (int, float)) and x > 20000
+            else pd.to_datetime(str(x).strip(), dayfirst=True, errors="coerce")
+        )
+
+    mapa_info_siged_all = {}
+    if not df_siged.empty and "Número de registro" in df_siged.columns:
+        for _, rs in df_siged.iterrows():
+            cod_s = str(rs.get("Número de registro", "")).strip().upper()
+            mapa_info_siged_all[cod_s] = {
+                "Area": str(rs.get("Área", "")).strip().upper(),
+                "Obs": str(rs.get("Observación", "")).strip(),
+                "Ubic": f"{rs.get('Ubicación Área', '')} ({rs.get('Ubicación Persona', '')})".strip(" ()")
+            }
+
+    df_ua_full = leer_hoja_segura("UA_Vuelos")
+    mapa_ua_full = {}
+    if not df_ua_full.empty and "Número de registro" in df_ua_full.columns:
+        for _, rua in df_ua_full.iterrows():
+            cod_u = str(rua.get("Número de registro", "")).strip().upper()
+            mapa_ua_full[cod_u] = {
+                "Asunto": str(rua.get("Asunto", "")).strip(),
+                "Ubic": f"{rua.get('Ubicación Área', '')} ({rua.get('Ubicación Persona', '')})".strip(" ()")
+            }
+
+    def resolver_direccion_fila(row, prioridad_cols):
+        for col_e in prioridad_cols:
+            cod = str(row.get(col_e, "")).strip().upper()
+            if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Area"] in ["DRE", "SDEM", "SRT", "UA"]:
+                return mapa_info_siged_all[cod]["Area"]
+        prog = str(row.get("Programa", "")).strip().upper()
+        if "APNOP" in prog:
+            return "SDEM"
+        if "082" in prog:
+            return "SRT"
+        return "DRE"
+
+    # =========================================================================
     # PESTAÑA: ✈️ Vuelos (USD/PEN) - TD Detallada de Hoja8
     # =========================================================================
     with t_vuelos:
@@ -2113,47 +2154,82 @@ with tab_mod_siged:
             else:
                 df_h8 = df_h8[df_h8["Monto.USD"].abs() > 0].copy()
 
-            # Enriquecer con ubicación actual en SIGED si existe Exp.Solicitud o Exp.Devengado
-            mapa_ubic_s = {}
-            if not df_siged.empty and "Número de registro" in df_siged.columns:
-                for _, rs in df_siged.iterrows():
-                    cod_s = str(rs.get("Número de registro", "")).strip().upper()
-                    mapa_ubic_s[cod_s] = f"{rs.get('Ubicación Área', '')} ({rs.get('Ubicación Persona', '')})".strip(" ()")
-
-            def obtener_ubic_h8(r):
-                for col_e in ["Exp.Devengado", "Exp.Solicitud"]:
-                    cod = str(r.get(col_e, "")).strip().upper()
-                    if cod in mapa_ubic_s and mapa_ubic_s[cod]:
-                        return mapa_ubic_s[cod]
-                return str(r.get("Dirección", "")).strip()
-
-            df_h8["SIGED.Ubicación"] = df_h8.apply(obtener_ubic_h8, axis=1)
-            df_h8["IMP (S/)"] = df_h8["Monto.Dev."] + df_h8["Monto.Por.Devengar"]
-
-            for c_txt in ["Programa", "Fuente", "GASTO", "Actividad", "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona", "SIGA", "SIAF", "CCP", "OS", "Exp.Solicitud", "Exp.Devengado"]:
+            for c_txt in ["Programa", "Fuente", "GASTO", "Actividad", "Persona", "SIGA", "SIAF", "CCP", "OS", "Exp.Solicitud", "Exp.Devengado"]:
                 if c_txt not in df_h8.columns:
                     df_h8[c_txt] = ""
                 df_h8[c_txt] = df_h8[c_txt].fillna("").astype(str).str.strip()
                 if c_txt in ["SIAF", "CCP", "SIGA"]:
                     df_h8[c_txt] = df_h8[c_txt].str.replace(r"\.0$", "", regex=True)
 
-            dt_ini8 = pd.to_datetime(df_h8["Fecha.Inicio"], dayfirst=True, errors="coerce")
+            dt_ini8 = parsear_fecha_excel_str(df_h8["Fecha.Inicio"]) if "Fecha.Inicio" in df_h8.columns else pd.Series(pd.NaT, index=df_h8.index)
+            dt_fin8 = parsear_fecha_excel_str(df_h8["Fecha.Fin"]) if "Fecha.Fin" in df_h8.columns else pd.Series(pd.NaT, index=df_h8.index)
+            df_h8["_DT_Inicio"] = dt_ini8
+            df_h8["Fecha.Inicio"] = dt_ini8.dt.strftime("%d/%m/%Y").fillna("")
+            df_h8["Fecha.Fin"] = dt_fin8.dt.strftime("%d/%m/%Y").fillna("")
             df_h8["_Mes_H8"] = dt_ini8.dt.strftime("%m/%Y").fillna("Sin fecha")
+            df_h8["Dirección"] = df_h8.apply(lambda r: resolver_direccion_fila(r, ["Exp.Solicitud", "Exp.Devengado"]), axis=1)
 
-            # Filtros dinámicos idénticos a Hoja8
-            h8_1, h8_2, h8_3, h8_4, h8_5 = st.columns([0.9, 1.0, 1.2, 1.2, 0.7])
+            estados_eval, dev_detectados, alertas_ajuste, ubic_h8 = [], [], [], []
+            for _, r in df_h8.iterrows():
+                est_orig = str(r.get("GASTO", "")).strip().upper()
+                sol = str(r.get("Exp.Solicitud", "")).strip().upper()
+                dev = str(r.get("Exp.Devengado", "")).strip().upper()
+                info_sol = mapa_info_siged_all.get(sol, {})
+                obs_sol = info_sol.get("Obs", "")
+
+                exp_dev_hallado = ""
+                if not dev.startswith("202") and sol.startswith("202") and obs_sol:
+                    cits = [c for c in extraer_expedientes_en_texto(obs_sol) if c != sol]
+                    if cits:
+                        exp_dev_hallado = cits[0]
+
+                if est_orig == "DEVENGADO" or dev.startswith("202"):
+                    estados_eval.append("DEVENGADO")
+                    dev_detectados.append(dev)
+                    alertas_ajuste.append("✅ OK en GASTO")
+                elif exp_dev_hallado:
+                    estados_eval.append("DEVENGADO")
+                    dev_detectados.append(f"{exp_dev_hallado} (Obs)")
+                    alertas_ajuste.append(f"⚠️ Falta ajustar en GASTO (Devengado en Obs: {exp_dev_hallado})")
+                elif sol.startswith("202"):
+                    estados_eval.append("POR DEVENGAR")
+                    dev_detectados.append("")
+                    alertas_ajuste.append("⏳ Solicitado sin devengar")
+                else:
+                    estados_eval.append("POR DEVENGAR")
+                    dev_detectados.append("")
+                    alertas_ajuste.append("📅 Programado (sin solicitud)")
+
+                cod_ubic = exp_dev_hallado if exp_dev_hallado else (dev if dev.startswith("202") else sol)
+                u_txt = mapa_info_siged_all.get(cod_ubic, {}).get("Ubic") or mapa_ua_full.get(cod_ubic, {}).get("Ubic") or r["Dirección"]
+                ubic_h8.append(u_txt)
+
+            df_h8["Estado_Eval"] = estados_eval
+            df_h8["Exp.Devengado"] = dev_detectados
+            df_h8["Situación / Ajuste"] = alertas_ajuste
+            df_h8["SIGED.Ubicación"] = ubic_h8
+            df_h8["IMP (S/)"] = df_h8["Monto.Dev."] + df_h8["Monto.Por.Devengar"]
+
+            h8_1, h8_2, h8_3, h8_4, h8_5, h8_6 = st.columns([0.85, 0.85, 0.95, 1.15, 1.15, 0.65])
             with h8_1:
-                sel_mes_8 = st.selectbox("FECHA (Mes)", ["Todos"] + sorted([x for x in df_h8["_Mes_H8"].unique() if x != "Sin fecha"], reverse=True), key="h8_mes")
+                sel_mes_8 = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_h8["_Mes_H8"].unique() if x != "Sin fecha"], reverse=True), key="h8_mes")
             with h8_2:
-                sel_dir_8 = st.selectbox("Área / Dirección", ["Todas"] + sorted([x for x in df_h8["Dirección"].unique() if x]), key="h8_dir")
+                sel_dir_8 = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_h8["Dirección"].unique() if x]), key="h8_dir")
             with h8_3:
-                sel_per_8 = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_h8["Persona"].unique() if x]), key="h8_per")
+                sel_est_8 = st.selectbox("Estado", ["Todos", "DEVENGADO", "POR DEVENGAR"], key="h8_est")
             with h8_4:
-                sel_act_8 = st.selectbox("Actividad", ["Todas"] + sorted([x for x in df_h8["Actividad"].unique() if x]), key="h8_act")
+                sel_sit_8 = st.selectbox("Situación / Ajuste", [
+                    "Todos",
+                    "⚠️ Pendientes de ajuste en GASTO",
+                    "⏳ Solicitados sin devengar",
+                    "📅 Programados (sin solicitud)"
+                ], key="h8_sit")
             with h8_5:
+                sel_per_8 = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_h8["Persona"].unique() if x]), key="h8_per")
+            with h8_6:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                 if st.button("🧹 Limpiar", key="btn_limp_h8", use_container_width=True):
-                    for k in ["h8_mes", "h8_dir", "h8_per", "h8_act"]:
+                    for k in ["h8_mes", "h8_dir", "h8_est", "h8_sit", "h8_per"]:
                         st.session_state.pop(k, None)
                     st.rerun()
 
@@ -2161,21 +2237,29 @@ with tab_mod_siged:
                 df_h8 = df_h8[df_h8["_Mes_H8"] == sel_mes_8]
             if sel_dir_8 != "Todas":
                 df_h8 = df_h8[df_h8["Dirección"] == sel_dir_8]
+            if sel_est_8 != "Todos":
+                df_h8 = df_h8[df_h8["Estado_Eval"] == sel_est_8]
+            if sel_sit_8 == "⚠️ Pendientes de ajuste en GASTO":
+                df_h8 = df_h8[df_h8["Situación / Ajuste"].str.startswith("⚠️")]
+            elif sel_sit_8 == "⏳ Solicitados sin devengar":
+                df_h8 = df_h8[df_h8["Situación / Ajuste"].str.startswith("⏳")]
+            elif sel_sit_8 == "📅 Programados (sin solicitud)":
+                df_h8 = df_h8[df_h8["Situación / Ajuste"].str.startswith("📅")]
             if sel_per_8 != "Todas":
                 df_h8 = df_h8[df_h8["Persona"] == sel_per_8]
-            if sel_act_8 != "Todas":
-                df_h8 = df_h8[df_h8["Actividad"] == sel_act_8]
+
+            df_h8 = df_h8.sort_values(by=["_DT_Inicio", "SIAF"], ascending=[False, False], na_position="last")
 
             if df_h8.empty:
-                st.info("Sin registros de vuelos en Hoja8 para los filtros elegidos.")
+                st.info("Sin registros de vuelos para los filtros seleccionados.")
             else:
                 cols_h8_show = [
-                    "Programa", "Fuente", "GASTO", "Actividad", "Fecha.Inicio", "Fecha.Fin",
-                    "Dirección", "Persona", "SIGA", "SIAF", "CCP", "OS",
+                    "Programa", "Fuente", "Estado_Eval", "Situación / Ajuste", "Actividad",
+                    "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona", "SIGA", "SIAF", "CCP", "OS",
                     "Exp.Solicitud", "Exp.Devengado", "SIGED.Ubicación", "Monto.USD", "IMP (S/)"
                 ]
-                df_h8_tab = df_h8[cols_h8_show].copy()
-                tot_h8 = {c: "" for c in cols_h8_show}
+                df_h8_tab = df_h8[cols_h8_show].rename(columns={"Estado_Eval": "GASTO"}).copy()
+                tot_h8 = {c: "" for c in df_h8_tab.columns}
                 tot_h8["Programa"] = "TOTAL GENERAL"
                 tot_h8["Monto.USD"] = df_h8_tab["Monto.USD"].sum()
                 tot_h8["IMP (S/)"] = df_h8_tab["IMP (S/)"].sum()
@@ -2184,6 +2268,8 @@ with tab_mod_siged:
                 def estilo_h8(row):
                     if str(row["Programa"]) == "TOTAL GENERAL":
                         return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                    if str(row["Situación / Ajuste"]).startswith("⚠️"):
+                        return ["background-color: #FEF3C7;"] * len(row)
                     return [""] * len(row)
 
                 styler_h8 = (
@@ -2195,12 +2281,11 @@ with tab_mod_siged:
                         {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
                         {"selector": "th:nth-last-child(-n+2), td:nth-last-child(-n+2)", "props": [("text-align", "right !important"), ("font-weight", "700")]},
                         {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(4), td:nth-child(8), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "140px"), ("max-width", "220px")]}
+                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(16)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "230px")]}
                     ])
                 )
-                st.caption(f"Mostrando **{len(df_h8):,}** registros detallados (TD Hoja8)")
+                st.caption(f"Mostrando **{len(df_h8):,}** registros detallados de Vuelos (ordenados por Fecha de Inicio descendente)")
                 st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_h8.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
-
 
     # =========================================================================
     # PESTAÑA: 🧳 Viáticos y Rendiciones - TD Detallada de Hoja12
@@ -2215,7 +2300,7 @@ with tab_mod_siged:
                     df_h12[c_n] = 0.0
                 df_h12[c_n] = pd.to_numeric(df_h12[c_n], errors="coerce").fillna(0.0)
 
-            for c_txt, def_v in [("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"), ("RENDICIÓN", "SIN RENDICIÓN"), ("Actividad", ""), ("Fecha.Inicio", ""), ("Fecha.Fin", ""), ("Dirección", ""), ("Persona", ""), ("SIAF", ""), ("CCP", ""), ("Exp.Solicitud", ""), ("Exp.Devengado", ""), ("Exp.Rendición", "")]:
+            for c_txt, def_v in [("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"), ("RENDICIÓN", "SIN RENDICIÓN"), ("Actividad", ""), ("Persona", ""), ("SIAF", ""), ("CCP", ""), ("Exp.Solicitud", ""), ("Exp.Devengado", ""), ("Exp.Rendición", "")]:
                 if c_txt not in df_h12.columns:
                     df_h12[c_txt] = def_v
                 df_h12[c_txt] = df_h12[c_txt].fillna("").astype(str).str.strip()
@@ -2231,29 +2316,30 @@ with tab_mod_siged:
             )
             df_h12 = df_h12[mask_v12].copy()
 
-            # Enriquecer con ubicación actual en SIGED (priorizando Rendición -> Devengado -> Solicitud)
-            mapa_ubic_12 = {}
-            if not df_siged.empty and "Número de registro" in df_siged.columns:
-                for _, rs in df_siged.iterrows():
-                    cod_s = str(rs.get("Número de registro", "")).strip().upper()
-                    mapa_ubic_12[cod_s] = f"{rs.get('Ubicación Área', '')} ({rs.get('Ubicación Persona', '')})".strip(" ()")
+            dt_ini12 = parsear_fecha_excel_str(df_h12["Fecha.Inicio"]) if "Fecha.Inicio" in df_h12.columns else pd.Series(pd.NaT, index=df_h12.index)
+            dt_fin12 = parsear_fecha_excel_str(df_h12["Fecha.Fin"]) if "Fecha.Fin" in df_h12.columns else pd.Series(pd.NaT, index=df_h12.index)
+            df_h12["_DT_Inicio"] = dt_ini12
+            df_h12["Fecha.Inicio"] = dt_ini12.dt.strftime("%d/%m/%Y").fillna("")
+            df_h12["Fecha.Fin"] = dt_fin12.dt.strftime("%d/%m/%Y").fillna("")
+            df_h12["_Mes_H12"] = dt_ini12.dt.strftime("%m/%Y").fillna("Sin fecha")
+
+            # Dirección: prioriza Exp.Devengado (para viáticos sin solicitud), luego Exp.Solicitud, luego APNOP=SDEM / PP082=SRT
+            df_h12["Dirección"] = df_h12.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp.Solicitud"]), axis=1)
 
             def obtener_ubic_h12(r):
                 for col_e in ["Exp.Rendición", "Exp.Devengado", "Exp.Solicitud"]:
                     cod = str(r.get(col_e, "")).strip().upper()
-                    if cod in mapa_ubic_12 and mapa_ubic_12[cod]:
-                        return mapa_ubic_12[cod]
+                    if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Ubic"]:
+                        return mapa_info_siged_all[cod]["Ubic"]
+                    if cod in mapa_ua_full and mapa_ua_full[cod]["Ubic"]:
+                        return mapa_ua_full[cod]["Ubic"]
                 return str(r.get("Dirección", "")).strip()
 
             df_h12["SIGED.Ubicación"] = df_h12.apply(obtener_ubic_h12, axis=1)
 
-            dt_ini12 = pd.to_datetime(df_h12["Fecha.Inicio"], dayfirst=True, errors="coerce")
-            df_h12["_Mes_H12"] = dt_ini12.dt.strftime("%m/%Y").fillna("Sin fecha")
-
-            # Filtros dinámicos idénticos a Hoja12
             h12_1, h12_2, h12_3, h12_4, h12_5, h12_6 = st.columns([0.85, 0.9, 1.0, 1.05, 1.15, 0.65])
             with h12_1:
-                sel_mes_12 = st.selectbox("FECHA (Mes)", ["Todos"] + sorted([x for x in df_h12["_Mes_H12"].unique() if x != "Sin fecha"], reverse=True), key="h12_mes")
+                sel_mes_12 = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_h12["_Mes_H12"].unique() if x != "Sin fecha"], reverse=True), key="h12_mes")
             with h12_2:
                 sel_dir_12 = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_h12["Dirección"].unique() if x]), key="h12_dir")
             with h12_3:
@@ -2279,6 +2365,8 @@ with tab_mod_siged:
                 df_h12 = df_h12[df_h12["RENDICIÓN"] == sel_ren_12]
             if sel_per_12 != "Todas":
                 df_h12 = df_h12[df_h12["Persona"] == sel_per_12]
+
+            df_h12 = df_h12.sort_values(by=["_DT_Inicio", "SIAF"], ascending=[False, False], na_position="last")
 
             if df_h12.empty:
                 st.info("Sin registros de viáticos o rendiciones en Hoja12 para los filtros elegidos.")
@@ -2313,12 +2401,10 @@ with tab_mod_siged:
                         {"selector": "td:nth-child(5), td:nth-child(9), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "140px"), ("max-width", "220px")]}
                     ])
                 )
-                st.caption(f"Mostrando **{len(df_h12):,}** registros detallados (TD Hoja12)")
+                st.caption(f"Mostrando **{len(df_h12):,}** registros detallados de Viáticos y Rendiciones (ordenados por Fecha de Inicio descendente)")
                 st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_h12.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
     
-
-
     @st.cache_data(ttl=600)
     def generar_excel_siged_bytes(_df_pg, _df_imp, _df_ot, _df_sig, _df_gas):
         buf = io.BytesIO()
