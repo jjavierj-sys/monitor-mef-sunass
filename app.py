@@ -2474,6 +2474,19 @@ with tab_mod_siged:
                 (df_r12[col_gen_r12].astype(str).str.lower().str.contains("viat|viát", na=False) if col_gen_r12 else False)
             )
             df_r12 = df_r12[mask_r12].copy()
+            def detectar_tipo_rend(r):
+                txt_check = " ".join([
+                    str(r.get("Genérica", "")),
+                    str(r.get("Generica", "")),
+                    str(r.get("EspecificaCompleta", "")),
+                    str(r.get("Actividad", "")),
+                    str(r.get("Detalle", ""))
+                ]).lower()
+                if "practic" in txt_check or "2.3.2.7.5.2" in txt_check:
+                    return "🎓 Practicante (No viático)"
+                return "🧳 Viático"
+
+            df_r12["Tipo"] = df_r12.apply(detectar_tipo_rend, axis=1)
 
             dt_ini_r = parsear_fecha_excel_str(df_r12["Fecha.Inicio"]) if "Fecha.Inicio" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
             dt_fin_r = parsear_fecha_excel_str(df_r12["Fecha.Fin"]) if "Fecha.Fin" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
@@ -2567,7 +2580,9 @@ with tab_mod_siged:
             df_r12[["Estado Rendición", "Situación / Ajuste"]] = df_r12.apply(evaluar_rendicion_fila, axis=1)
             df_r12["SIGED.Ubicación"] = df_r12.apply(obtener_ubic_r12, axis=1)
 
-            r12_1, r12_2, r12_3, r12_4, r12_5, r12_6 = st.columns([0.8, 0.8, 1.25, 1.15, 1.05, 0.55])
+            r12_0, r12_1, r12_2, r12_3, r12_4, r12_5, r12_6 = st.columns([0.9, 0.75, 0.75, 1.2, 1.1, 1.0, 0.5])
+            with r12_0:
+                sel_tip_r = st.selectbox("Concepto", ["🧳 Viático", "🎓 Practicante (No viático)", "Todos"], key="re_tip")
             with r12_1:
                 sel_mes_r = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_r12["_Mes_R"].unique() if x != "Sin fecha"], reverse=True), key="re_mes")
             with r12_2:
@@ -2593,9 +2608,13 @@ with tab_mod_siged:
             with r12_6:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                 if st.button("🧹 Limpiar", key="btn_limp_re", use_container_width=True):
-                    for k in ["re_mes", "re_dir", "re_est", "re_sit", "re_per"]:
+                    for k in ["re_tip", "re_mes", "re_dir", "re_est", "re_sit", "re_per"]:
                         st.session_state.pop(k, None)
                     st.rerun()
+
+            if sel_tip_r != "Todos":
+                df_r12 = df_r12[df_r12["Tipo"] == sel_tip_r]
+
 
             if sel_mes_r != "Todos":
                 df_r12 = df_r12[df_r12["_Mes_R"] == sel_mes_r]
@@ -2618,7 +2637,7 @@ with tab_mod_siged:
                 st.info("Sin registros de rendiciones para los filtros elegidos.")
             else:
                 cols_re_show = [
-                    "Programa", "Fuente", "Estado Rendición", "Situación / Ajuste", "Actividad",
+                    "Programa", "Fuente", "Tipo", "Estado Rendición", "Situación / Ajuste", "Actividad",
                     "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
                     "SIGA", "SIAF", "Exp.Devengado", "Exp.Rendición",
                     "SIGED.Ubicación", "Monto.Devuelto", "Monto.Por.Rendir"
@@ -2648,7 +2667,7 @@ with tab_mod_siged:
                         {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
                         {"selector": "th:nth-last-child(-n+2), td:nth-last-child(-n+2)", "props": [("text-align", "right !important"), ("font-weight", "700")]},
                         {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(3), td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(14)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
+                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(6), td:nth-child(10), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
                     ])
                 )
                 st.caption(f"Mostrando **{len(df_r12):,}** registros detallados de Rendiciones (ordenados por Fecha de Inicio descendente)")
