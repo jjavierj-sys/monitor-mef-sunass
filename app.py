@@ -2296,9 +2296,6 @@ with tab_mod_siged:
                 st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_h8.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
     # =========================================================================
-    # PESTAÑA: 🧳 Viáticos y Rendiciones - TD Detallada de Hoja12
-    # =========================================================================
-    # =========================================================================
     # PESTAÑA: 🧳 Viáticos y Rendiciones - TD Detallada de Hoja12 + Alertas
     # =========================================================================
     with t_viaticos:
@@ -2311,11 +2308,11 @@ with tab_mod_siged:
                     df_h12[c_n] = 0.0
                 df_h12[c_n] = pd.to_numeric(df_h12[c_n], errors="coerce").fillna(0.0)
 
-            for c_txt, def_v in [("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"), ("RENDICIÓN", "SIN RENDICIÓN"), ("Actividad", ""), ("Persona", ""), ("SIAF", ""), ("CCP", ""), ("Exp.Solicitud", ""), ("Exp.Devengado", ""), ("Exp.Rendición", "")]:
+            for c_txt, def_v in [("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"), ("RENDICIÓN", "SIN RENDICIÓN"), ("Actividad", ""), ("Persona", ""), ("SIGA", ""), ("SIAF", ""), ("CCP", ""), ("Exp.Solicitud", ""), ("Exp.Devengado", ""), ("Exp.Rendición", "")]:
                 if c_txt not in df_h12.columns:
                     df_h12[c_txt] = def_v
                 df_h12[c_txt] = df_h12[c_txt].fillna("").astype(str).str.strip()
-                if c_txt in ["SIAF", "CCP"]:
+                if c_txt in ["SIGA", "SIAF", "CCP"]:
                     df_h12[c_txt] = df_h12[c_txt].str.replace(r"\.0$", "", regex=True)
 
             col_gen_12 = "Genérica" if "Genérica" in df_h12.columns else ("Generica" if "Generica" in df_h12.columns else None)
@@ -2489,7 +2486,7 @@ with tab_mod_siged:
                 cols_h12_show = [
                     "Programa", "Fuente", "Estado Viático", "Estado Rendición", "Situación / Ajuste", "Actividad",
                     "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
-                    "SIAF", "CCP", "Exp.Devengado", "Exp.Rendición",
+                    "SIGA", "SIAF", "CCP", "Exp.Devengado", "Exp.Rendición",
                     "SIGED.Ubicación", "Monto.Dev.", "Monto.Por.Devengar", "Monto.Devuelto", "Monto.Por.Rendir"
                 ]
                 df_h12_tab = df_h12[cols_h12_show].copy()
@@ -2517,7 +2514,7 @@ with tab_mod_siged:
                         {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
                         {"selector": "th:nth-last-child(-n+4), td:nth-last-child(-n+4)", "props": [("text-align", "right !important"), ("font-weight", "700")]},
                         {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(6), td:nth-child(10), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
+                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(6), td:nth-child(10), td:nth-child(16)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
                     ])
                 )
                 st.caption(f"Mostrando **{len(df_h12):,}** registros detallados de Viáticos y Rendiciones (ordenados por Fecha de Inicio descendente)")
