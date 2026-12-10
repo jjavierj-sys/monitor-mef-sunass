@@ -16,6 +16,7 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
+
 st.markdown("""
     <style>
     .block-container { padding-top: 3.2rem; padding-bottom: 2rem; max-width: 98% !important; }
