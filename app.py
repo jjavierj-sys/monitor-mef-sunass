@@ -2800,7 +2800,7 @@ with tab_mod_siged:
                         if fech_mef and ("pagado" not in raw_devol.lower() or "pendiente" in raw_pagt6.lower()):
                             inconsistencia = "⚠️ Tiene Fech.PagoMEF: falta intercambiar T6.Pagado en GASTO"
                     elif sin_devolucion_real:
-                        est_rend = "✅ 6. Rendida al 100% (Sin devolución)"
+                        est_rend = "✅ 7. Rendida al 100% (Sin devolución)"
                     elif hubo_devolucion:
                         est_rend = "🟠 4. Devuelto - T6 Pendiente"
                     else:
@@ -2847,14 +2847,14 @@ with tab_mod_siged:
             with r12_4:
                 sel_est_r = st.selectbox("Estado Rendición", [
                     "Todos",
+                    "🚨 INCONSISTENCIA",
                     "📋 1. Proyectada (Viático Programado)",
                     "⏳ 2. Proyectada (Viático Solicitado)",
                     "💸 3. Proyectada (Viático Devengado)",
                     "🟠 4. Devuelto - T6 Pendiente",
                     "🔵 5. Pagada (Retorno PIM Pendiente)",
                     "✅ 6. Pagada y Devuelta al PIM",
-                    "✅ 6. Rendida al 100% (Sin devolución)",
-                    "🚨 INCONSISTENCIA"
+                    "✅ 7. Rendida al 100% (Sin devolución)"
                 ], key="re_est")
             with r12_5:
                 sel_sit_r = st.selectbox("Situación / Ajuste", [
@@ -2889,7 +2889,23 @@ with tab_mod_siged:
             if sel_per_r != "Todas":
                 df_r12 = df_r12[df_r12["Persona"] == sel_per_r]
 
-            df_r12 = df_r12.sort_values(by=["_DT_Inicio", "SIAF"], ascending=[False, False], na_position="last")
+            def prioridad_orden_rend(row):
+                sit = str(row.get("Situación / Ajuste", ""))
+                est = str(row.get("Estado Rendición", ""))
+                if sit.startswith("🚨") or est.startswith("🚨"):
+                    return 0
+                if sit.startswith("⚠️"):
+                    return 1
+                m_num = re.search(r"\b([1-7])\.", est)
+                return int(m_num.group(1)) + 1 if m_num else 99
+
+            df_r12["_Prio_R"] = df_r12.apply(prioridad_orden_rend, axis=1)
+            df_r12 = df_r12.sort_values(
+                by=["_Prio_R", "_DT_Inicio", "SIAF"],
+                ascending=[True, False, False],
+                na_position="last"
+            ).drop(columns=["_Prio_R"])
+
 
             if df_r12.empty:
                 st.info("Sin registros de rendiciones para los filtros elegidos.")
