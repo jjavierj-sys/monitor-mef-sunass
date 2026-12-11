@@ -2107,6 +2107,24 @@ with tab_mod_siged:
                 )
         return df
 
+    RENOMBRAR_CABECERAS_WEB = {
+        "Fecha.Inicio": "Fecha Inicio",
+        "Fecha.Fin": "Fecha Fin",
+        "Exp.Solicitud": "Exp. Solicitud",
+        "Exp.Devengado": "Exp. Devengado",
+        "Exp.Rendición": "Exp. Rendición",
+        "Fecha.Devengue": "Fecha Devengue",
+        "Fecha.Proceso": "Fecha Proceso",
+        "Fech.PagoMEF": "Fecha Pago MEF",
+        "Estado.De.Retorno.Al.PIM": "Retorno PIM",
+        "SIGED.Ubicación": "Ubicación SIGED",
+        "Monto.USD": "Monto USD"
+    }
+
+    def formatear_cabeceras_ejecutivas(df):
+        return df.rename(columns={k: v for k, v in RENOMBRAR_CABECERAS_WEB.items() if k in df.columns})
+
+
     
     def parsear_fecha_excel_str(serie):
         return serie.apply(
@@ -2301,9 +2319,11 @@ with tab_mod_siged:
                     return [""] * len(row)
 
                 df_h8_tab = limpiar_puntos_texto(df_h8_tab, ["Actividad", "SIGA", "SIAF", "CCP", "OS", "Exp.Solicitud", "Exp.Devengado"])
+                df_h8_tab = formatear_cabeceras_ejecutivas(df_h8_tab)
                 styler_h8 = (
                     df_h8_tab.style
-                    .format({"Monto.USD": "{:,.3f}", "Importe S/": "{:,.2f}"})
+                    .format({"Monto USD": "{:,.3f}", "Importe S/": "{:,.2f}"})
+
                     .apply(estilo_h8, axis=1)
                     .set_table_styles([
                         {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
@@ -2472,6 +2492,7 @@ with tab_mod_siged:
                     return [""] * len(row)
 
                 df_vi_tab = limpiar_puntos_texto(df_vi_tab, ["Actividad", "SIGA", "SIAF", "CCP", "Exp.Devengado"])
+                df_vi_tab = formatear_cabeceras_ejecutivas(df_vi_tab)
                 styler_vi = (
                     df_vi_tab.style
                     .format({"Importe S/": "{:,.2f}"})
@@ -2758,6 +2779,7 @@ with tab_mod_siged:
                     return [""] * len(row)
 
                 df_re_tab = limpiar_puntos_texto(df_re_tab, ["Actividad", "SIGA", "SIAF", "Exp.Devengado", "Exp.Rendición"])
+                df_re_tab = formatear_cabeceras_ejecutivas(df_re_tab)
                 styler_re = (
                     df_re_tab.style
                     .format({"Importe S/": "{:,.2f}"})
