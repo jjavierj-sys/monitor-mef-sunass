@@ -8,6 +8,9 @@ import gspread
 import pandas as pd
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
+
+
 
 st.set_page_config(
     page_title="Monitor DRE - SUNASS",
@@ -64,11 +67,6 @@ st.markdown("""
         pointer-events: none !important;
     }
 
-    div[data-baseweb="popover"] ul[role="listbox"],
-    ul[data-testid="stSelectboxVirtualDropdown"] {
-        max-height: 65vh !important;
-    }
-
 
     @media (max-width: 900px) {
         div[data-testid="stHorizontalBlock"] {
@@ -83,6 +81,52 @@ st.markdown("""
     }
     </style>
 """, unsafe_allow_html=True)
+
+components.html("""
+<script>
+(function() {
+    const doc = window.parent.document;
+    if (doc.getElementById('smart-dropdown-style')) return;
+
+    const style = doc.createElement('style');
+    style.id = 'smart-dropdown-style';
+    style.innerHTML = `
+        div[data-baseweb="popover"] ul[role="listbox"],
+        ul[data-testid="stSelectboxVirtualDropdown"] {
+            max-height: calc(100vh - 12px) !important;
+            overflow-y: auto !important;
+        }
+    `;
+    doc.head.appendChild(style);
+
+    const observer = new MutationObserver(() => {
+        const listbox = doc.querySelector('div[data-baseweb="popover"] ul[role="listbox"], ul[data-testid="stSelectboxVirtualDropdown"]');
+        if (!listbox) return;
+
+        const rect = listbox.getBoundingClientRect();
+        const vh = window.parent.innerHeight;
+        const needed = listbox.scrollHeight;
+        const spaceBelow = vh - rect.top - 10;
+
+        if (needed > spaceBelow && window.parent.scrollY < 320) {
+            const extra = Math.min(needed - spaceBelow + 24, 300);
+            window.parent.scrollBy({ top: extra, behavior: 'smooth' });
+        }
+
+        setTimeout(() => {
+            const r2 = listbox.getBoundingClientRect();
+            const avail = Math.max(vh - r2.top - 8, 180);
+            listbox.style.maxHeight = avail + 'px';
+            listbox.style.overflowY = listbox.scrollHeight > avail ? 'auto' : 'visible';
+        }, 60);
+    });
+
+    observer.observe(doc.body, { childList: true, subtree: true });
+})();
+</script>
+""", height=0, width=0)
+
+
 
 st.subheader("🇵🇪 Monitor Presupuestal y Documental DRE - SUNASS")
 
