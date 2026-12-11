@@ -64,6 +64,12 @@ st.markdown("""
         pointer-events: none !important;
     }
 
+    div[data-baseweb="popover"] ul[role="listbox"],
+    ul[data-testid="stSelectboxVirtualDropdown"] {
+        max-height: calc(100vh - 16px) !important;
+        overflow-y: auto !important;
+    }
+
     @media (max-width: 900px) {
         div[data-testid="stHorizontalBlock"] {
             display: grid !important;
