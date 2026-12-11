@@ -2365,7 +2365,7 @@ with tab_mod_siged:
             else:
                 cols_h8_show = [
                     "Programa", "Fuente", "Estado Vuelo", "Situación / Ajuste", "Actividad",
-                    "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona", "SIGA", "SIAF", "CCP", "OS",
+                    "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona", "SIGA", "CCP", "SIAF", "OS",
                     "Exp.Solicitud", "Exp.Devengado", "Fecha.Devengue", "SIGED.Ubicación", "Monto.USD", "Importe S/"
                 ]
                 df_h8_tab = df_h8[cols_h8_show].copy()
@@ -2537,11 +2537,11 @@ with tab_mod_siged:
                 cols_vi_show = [
                     "Programa", "Fuente", "Estado Viático", "Situación / Ajuste", "Actividad",
                     "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
-                    "SIGA", "SIAF", "CCP", "Exp.Devengado", "Fecha.Devengue",
+                    "SIGA", "CCP", "SIAF", "Exp.Devengado", "Fecha.Devengue",
                     "SIGED.Ubicación", "Importe S/"
                 ]
-                df_vi_tab = df_v12[cols_vi_show].copy()
-                tot_vi = {c: "" for c in cols_vi_show}
+                df_vi_tab = df_v12[cols_vi_show].rename(columns={"SIGA": "PLLVN"}).copy()
+                tot_vi = {c: "" for c in df_vi_tab.columns}
                 tot_vi["Programa"] = "TOTAL GENERAL"
                 tot_vi["Importe S/"] = df_vi_tab["Importe S/"].sum()
                 df_vi_tab = pd.concat([df_vi_tab, pd.DataFrame([tot_vi])], ignore_index=True)
@@ -2555,7 +2555,7 @@ with tab_mod_siged:
                         return ["background-color: #FEF3C7;"] * len(row)
                     return [""] * len(row)
 
-                df_vi_tab = limpiar_puntos_texto(df_vi_tab, ["Actividad", "SIGA", "SIAF", "CCP", "Exp.Devengado"])
+                df_vi_tab = limpiar_puntos_texto(df_vi_tab, ["Actividad", "PLLVN", "CCP", "SIAF", "Exp.Devengado"])
                 df_vi_tab = formatear_cabeceras_ejecutivas(df_vi_tab)
                 styler_vi = (
                     df_vi_tab.style
@@ -2824,13 +2824,12 @@ with tab_mod_siged:
                 cols_re_show = [
                     "Programa", "Fuente", "Estado Rendición", "Situación / Ajuste", "Actividad",
                     "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
-                    "SIGA", "SIAF", "Exp.Devengado", "Exp.Rendición",
+                    "SIGA", "CCP", "SIAF", "Exp.Devengado", "Exp.Rendición",
                     "Fecha.Proceso", "Estado.De.Retorno.Al.PIM",
                     "SIGED.Ubicación", "Importe S/"
                 ]
-
-                df_re_tab = df_r12[cols_re_show].copy()
-                tot_re = {c: "" for c in cols_re_show}
+                df_re_tab = df_r12[cols_re_show].rename(columns={"SIGA": "PLLVN"}).copy()
+                tot_re = {c: "" for c in df_re_tab.columns}
                 tot_re["Programa"] = "TOTAL GENERAL"
                 tot_re["Importe S/"] = df_re_tab["Importe S/"].sum()
                 df_re_tab = pd.concat([df_re_tab, pd.DataFrame([tot_re])], ignore_index=True)
@@ -2844,7 +2843,7 @@ with tab_mod_siged:
                         return ["background-color: #FEF3C7;"] * len(row)
                     return [""] * len(row)
 
-                df_re_tab = limpiar_puntos_texto(df_re_tab, ["Actividad", "SIGA", "SIAF", "Exp.Devengado", "Exp.Rendición"])
+                df_re_tab = limpiar_puntos_texto(df_re_tab, ["Actividad", "PLLVN", "CCP", "SIAF", "Exp.Devengado", "Exp.Rendición"])
                 df_re_tab = formatear_cabeceras_ejecutivas(df_re_tab)
                 styler_re = (
                     df_re_tab.style
@@ -2855,7 +2854,7 @@ with tab_mod_siged:
                         {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
                         {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
                         {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(3), td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(16)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
+                        {"selector": "td:nth-child(3), td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(17)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
                     ])
                 )
                 st.caption(f"Mostrando **{len(df_r12):,}** registros detallados de Rendiciones (ordenados por Fecha de Inicio descendente)")
@@ -2975,7 +2974,7 @@ with tab_mod_siged:
             else:
                 cols_og_show = [
                     "Programa", "Fuente", "Estado", "Situación / Ajuste", "Actividad",
-                    "Dirección", "Persona", "SIGA", "SIAF", "CCP", "OS",
+                    "Dirección", "Persona", "SIGA", "CCP", "SIAF", "OS",
                     "Exp_Tramite_Ini", "Exp.Devengado", "Fecha.Devengue",
                     "SIGED.Ubicación", "Importe S/"
                 ]
