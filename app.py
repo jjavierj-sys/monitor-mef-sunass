@@ -2638,9 +2638,18 @@ with tab_mod_siged:
                             hallados_03.append(f"{tipo_pg}: {exp_pg}")
                 hallados_unicos = list(dict.fromkeys(hallados_03))
 
-                # Clasificación en los 6 estados + Inconsistencias
+                # Clasificación en los 6 estados + Inconsistencias (cero literal: == 0.0 / != 0.0)
+                hubo_devolucion = (
+                    (num_devol is not None and num_devol != 0.0) or
+                    (num_pagt6 is not None and num_pagt6 != 0.0) or
+                    (imp_rend != 0.0 and tiene_exp_ren)
+                )
+                sin_devolucion_real = (
+                    tiene_exp_ren and not hubo_devolucion and m_prend == 0.0
+                )
+
                 inconsistencia = ""
-                if (tiene_exp_ren or pagado_mef or (num_devol is not None and num_devol > 0.005)) and not viatico_devengado:
+                if (tiene_exp_ren or pagado_mef or hubo_devolucion) and not viatico_devengado:
                     est_rend = "🚨 INCONSISTENCIA: Rendición sin viático devengado"
                     inconsistencia = "🚨 Rendición/devolución registrada sin viático devengado"
                 elif tiene_exp_ren or pagado_mef:
@@ -2651,11 +2660,13 @@ with tab_mod_siged:
                             est_rend = "🔵 5. Pagada (Retorno PIM Pendiente)"
                         if fech_mef and ("pagado" not in raw_devol.lower() or "pendiente" in raw_pagt6.lower()):
                             inconsistencia = "⚠️ Tiene Fech.PagoMEF: falta intercambiar T6.Pagado en GASTO"
+                    elif sin_devolucion_real:
+                        est_rend = "✅ 6. Rendida al 100% (Sin devolución)"
+                    elif hubo_devolucion:
+                        est_rend = "🟠 4. Devuelto - T6 Pendiente"
                     else:
-                        if num_devol is not None and num_devol <= 0.005 and m_prend <= 0.005:
-                            est_rend = "✅ 6. Rendida al 100% (Sin devolución)"
-                        else:
-                            est_rend = "🟠 4. Devuelto - T6 Pendiente"
+                        est_rend = "⚠️ Exp. Rendición con saldo por rendir"
+                        inconsistencia = f"⚠️ Tiene Exp.Rendición pero queda Por Rendir S/ {m_prend:,.2f}"
                 else:
                     if viatico_devengado:
                         est_rend = "💸 3. Proyectada (Viático Devengado)"
@@ -2672,6 +2683,7 @@ with tab_mod_siged:
                     alerta = "✅ OK"
 
                 return pd.Series([est_rend, alerta, imp_final])
+
 
             def obtener_ubic_r12(r):
                 for col_e in ["Exp.Rendición", "Exp.Devengado", "Exp.Solicitud"]:
@@ -2743,13 +2755,16 @@ with tab_mod_siged:
             if df_r12.empty:
                 st.info("Sin registros de rendiciones para los filtros elegidos.")
             else:
+                df_r12["Fecha.Proceso"] = df_r12["Fech.PagoMEF"].where(df_r12["Fech.PagoMEF"] != "", df_r12["Fecha.Proceso"])
+
                 cols_re_show = [
                     "Programa", "Fuente", "Estado Rendición", "Situación / Ajuste", "Actividad",
                     "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
                     "SIGA", "SIAF", "Exp.Devengado", "Exp.Rendición",
-                    "Fecha.Proceso", "Fech.PagoMEF", "Estado.De.Retorno.Al.PIM",
+                    "Fecha.Proceso", "Estado.De.Retorno.Al.PIM",
                     "SIGED.Ubicación", "Importe S/"
                 ]
+
                 df_re_tab = df_r12[cols_re_show].copy()
                 tot_re = {c: "" for c in cols_re_show}
                 tot_re["Programa"] = "TOTAL GENERAL"
@@ -2776,13 +2791,13 @@ with tab_mod_siged:
                         {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
                         {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
                         {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(3), td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(17)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
+                        {"selector": "td:nth-child(3), td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(16)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
                     ])
                 )
                 st.caption(f"Mostrando **{len(df_r12):,}** registros detallados de Rendiciones (ordenados por Fecha de Inicio descendente)")
                 st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_re.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
-    
+  
     
     
     @st.cache_data(ttl=600)
