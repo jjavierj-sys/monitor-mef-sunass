@@ -1725,7 +1725,16 @@ with tab_mod_siged:
         "UA | Recibido", "UA | Enviado"
     ]
 
-    t_buscador, t_imputados, t_bandeja, t_diario, t_gestion, t_vuelos, t_viaticos, t_rendiciones = st.tabs([
+    col_gen_dyn = "Genérica" if (not df_gasto.empty and "Genérica" in df_gasto.columns) else ("Generica" if (not df_gasto.empty and "Generica" in df_gasto.columns) else None)
+    otras_genericas = []
+    if col_gen_dyn:
+        vals_gen = df_gasto[col_gen_dyn].dropna().astype(str).str.strip()
+        for g_nom in sorted(vals_gen.unique()):
+            g_low = g_nom.lower()
+            if g_nom and g_low not in ["nan", "none", "0", ""] and not any(k in g_low for k in ["vuelo", "viat", "viát"]):
+                otras_genericas.append(g_nom)
+
+    titulos_tabs_siged = [
         "🔎 Buscador Global",
         "✅ Imputados (Trazabilidad)",
         "🆕 Por Imputar (GASTO)",
@@ -1734,7 +1743,12 @@ with tab_mod_siged:
         "✈️ Vuelos (USD/PEN)",
         "🧳 Viáticos",
         "🧾 Rendiciones"
-    ])
+    ] + [f"📁 {g}" for g in otras_genericas]
+
+    tabs_siged_all = st.tabs(titulos_tabs_siged)
+    t_buscador, t_imputados, t_bandeja, t_diario, t_gestion, t_vuelos, t_viaticos, t_rendiciones = tabs_siged_all[:8]
+    tabs_otras_genericas = list(zip(otras_genericas, tabs_siged_all[8:]))
+
 
 
     with t_buscador:
@@ -2846,6 +2860,156 @@ with tab_mod_siged:
                 )
                 st.caption(f"Mostrando **{len(df_r12):,}** registros detallados de Rendiciones (ordenados por Fecha de Inicio descendente)")
                 st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_re.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
+    # =========================================================================
+    # PESTAÑAS DINÁMICAS POR GENÉRICA (RESTO DE RUBROS EN GASTO)
+    # =========================================================================
+    for idx_g, (nom_gen, tab_gen_obj) in enumerate(tabs_otras_genericas):
+        with tab_gen_obj:
+            df_og = df_gasto[df_gasto[col_gen_dyn].fillna("").astype(str).str.strip() == nom_gen].copy()
+            for c_n in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar"]:
+                if c_n not in df_og.columns:
+                    df_og[c_n] = 0.0
+                df_og[c_n] = pd.to_numeric(df_og[c_n], errors="coerce").fillna(0.0)
+
+            mask_imp_og = df_og["Importe.Devengue"].abs() <= 0.001
+            df_og.loc[mask_imp_og, "Importe.Devengue"] = df_og.loc[mask_imp_og, "Monto.Dev."] + df_og.loc[mask_imp_og, "Monto.Por.Devengar"]
+
+            for c_txt, def_v in [
+                ("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"),
+                ("Mes.Devengue", ""), ("Actividad", ""), ("Detalle", ""), ("Concepto", ""),
+                ("Persona", ""), ("SIGA", ""), ("SIAF", ""), ("CCP", ""), ("OS", ""),
+                ("Exp.Solicitud", ""), ("Exp.Revisión.TDR", ""), ("Exp.Trámite.Presupuestal", ""), ("Exp.Devengado", "")
+            ]:
+                if c_txt not in df_og.columns:
+                    df_og[c_txt] = def_v
+                df_og[c_txt] = df_og[c_txt].fillna("").astype(str).str.strip()
+                if c_txt in ["SIGA", "SIAF", "CCP"]:
+                    df_og[c_txt] = df_og[c_txt].str.replace(r"\.0$", "", regex=True)
+
+            # Usar Detalle o Concepto como respaldo si Actividad está vacía
+            df_og["Actividad"] = df_og["Actividad"].where(df_og["Actividad"] != "", df_og["Detalle"].where(df_og["Detalle"] != "", df_og["Concepto"]))
+
+            # Unificar expediente de solicitud/inicio (Solicitud -> TDR -> Trámite Presupuestal)
+            df_og["Exp_Tramite_Ini"] = df_og["Exp.Solicitud"].where(
+                df_og["Exp.Solicitud"].str.startswith("202"),
+                df_og["Exp.Revisión.TDR"].where(df_og["Exp.Revisión.TDR"].str.startswith("202"), df_og["Exp.Trámite.Presupuestal"])
+            )
+
+            dt_dev_og = parsear_fecha_excel_str(df_og["Fecha.Devengue"]) if "Fecha.Devengue" in df_og.columns else pd.Series(pd.NaT, index=df_og.index)
+            df_og["_DT_Dev"] = dt_dev_og
+            df_og["Fecha.Devengue"] = dt_dev_og.dt.strftime("%d/%m/%Y").fillna("")
+            df_og["Mes.Devengue"] = df_og["Mes.Devengue"].replace("", "Sin mes")
+            df_og["Dirección"] = df_og.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp_Tramite_Ini"]), axis=1)
+
+            est_og_list, alerta_og_list, ubic_og_list = [], [], []
+            for _, r in df_og.iterrows():
+                col_gasto_est = str(r.get("GASTO", "")).strip().upper()
+                dev_r = str(r.get("Exp.Devengado", "")).strip().upper()
+                ini_r = str(r.get("Exp_Tramite_Ini", "")).strip().upper()
+                m_dev = float(r.get("Monto.Dev.", 0.0))
+
+                tiene_exp_dev = dev_r.startswith("202")
+                tiene_exp_ini = ini_r.startswith("202")
+
+                cod_ub = dev_r if tiene_exp_dev else ini_r
+                u_txt = mapa_info_siged_all.get(cod_ub, {}).get("Ubic") or mapa_ua_full.get(cod_ub, {}).get("Ubic") or r["Dirección"]
+                ubic_og_list.append(u_txt)
+
+                if col_gasto_est == "DEVENGADO" or m_dev > 0.005:
+                    est_og_list.append("🟢 DEVENGADO")
+                    if col_gasto_est != "DEVENGADO" or m_dev <= 0.005:
+                        alerta_og_list.append("🚨 Inconsistencia: revisar GASTO vs Monto.Dev.")
+                    else:
+                        alerta_og_list.append("✅ OK en GASTO")
+                elif tiene_exp_dev or tiene_exp_ini:
+                    est_og_list.append("🟡 SOLICITADO")
+                    if "UT" in u_txt.upper() or "TESORER" in u_txt.upper():
+                        alerta_og_list.append("⚠️ Ya en UT: actualizar Monto.Dev. y GASTO")
+                    else:
+                        alerta_og_list.append("⏳ En trámite (solicitado)")
+                else:
+                    est_og_list.append("⚪ PROGRAMADO")
+                    alerta_og_list.append("📅 Programado (sin expediente)")
+
+            df_og["Estado"] = est_og_list
+            df_og["Situación / Ajuste"] = alerta_og_list
+            df_og["SIGED.Ubicación"] = ubic_og_list
+            df_og["Importe S/"] = df_og["Importe.Devengue"]
+
+            og1, og2, og3, og4, og5, og6 = st.columns([0.9, 0.8, 1.0, 1.15, 1.15, 0.55])
+            with og1:
+                sel_mesdev_og = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_og["Mes.Devengue"].unique() if x and x != "Sin mes"]), key=f"og_mesdev_{idx_g}")
+            with og2:
+                sel_dir_og = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_og["Dirección"].unique() if x]), key=f"og_dir_{idx_g}")
+            with og3:
+                sel_est_og = st.selectbox("Estado", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO"], key=f"og_est_{idx_g}")
+            with og4:
+                sel_sit_og = st.selectbox("Situación / Ajuste", ["Todos", "⚠️ Alertas UT / Pendientes", "🚨 Inconsistencias"], key=f"og_sit_{idx_g}")
+            with og5:
+                sel_per_og = st.selectbox("Persona / Proveedor", ["Todas"] + sorted([x for x in df_og["Persona"].unique() if x]), key=f"og_per_{idx_g}")
+            with og6:
+                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                if st.button("🧹 Limpiar", key=f"btn_limp_og_{idx_g}", use_container_width=True):
+                    for k in [f"og_mesdev_{idx_g}", f"og_dir_{idx_g}", f"og_est_{idx_g}", f"og_sit_{idx_g}", f"og_per_{idx_g}"]:
+                        st.session_state.pop(k, None)
+                    st.rerun()
+
+            if sel_mesdev_og != "Todos":
+                df_og = df_og[df_og["Mes.Devengue"] == sel_mesdev_og]
+            if sel_dir_og != "Todas":
+                df_og = df_og[df_og["Dirección"] == sel_dir_og]
+            if sel_est_og != "Todos":
+                df_og = df_og[df_og["Estado"] == sel_est_og]
+            if sel_sit_og == "⚠️ Alertas UT / Pendientes":
+                df_og = df_og[df_og["Situación / Ajuste"].str.startswith("⚠️")]
+            elif sel_sit_og == "🚨 Inconsistencias":
+                df_og = df_og[df_og["Situación / Ajuste"].str.startswith("🚨")]
+            if sel_per_og != "Todas":
+                df_og = df_og[df_og["Persona"] == sel_per_og]
+
+            df_og = df_og.sort_values(by=["_DT_Dev", "SIAF"], ascending=[False, False], na_position="last")
+
+            if df_og.empty:
+                st.info(f"Sin registros en {nom_gen} para los filtros elegidos.")
+            else:
+                cols_og_show = [
+                    "Programa", "Fuente", "Estado", "Situación / Ajuste", "Actividad",
+                    "Dirección", "Persona", "SIGA", "SIAF", "CCP", "OS",
+                    "Exp_Tramite_Ini", "Exp.Devengado", "Fecha.Devengue",
+                    "SIGED.Ubicación", "Importe S/"
+                ]
+                df_og_tab = df_og[cols_og_show].rename(columns={"Exp_Tramite_Ini": "Exp. Solicitud"}).copy()
+                tot_og = {c: "" for c in df_og_tab.columns}
+                tot_og["Programa"] = "TOTAL GENERAL"
+                tot_og["Importe S/"] = df_og_tab["Importe S/"].sum()
+                df_og_tab = pd.concat([df_og_tab, pd.DataFrame([tot_og])], ignore_index=True)
+
+                def estilo_og(row):
+                    if str(row["Programa"]) == "TOTAL GENERAL":
+                        return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                    if str(row["Situación / Ajuste"]).startswith("🚨"):
+                        return ["background-color: #FEE2E2; color: #991B1B;"] * len(row)
+                    if str(row["Situación / Ajuste"]).startswith("⚠️"):
+                        return ["background-color: #FEF3C7;"] * len(row)
+                    return [""] * len(row)
+
+                df_og_tab = limpiar_puntos_texto(df_og_tab, ["Actividad", "SIGA", "SIAF", "CCP", "OS", "Exp. Solicitud", "Exp.Devengado"])
+                df_og_tab = formatear_cabeceras_ejecutivas(df_og_tab)
+                styler_og = (
+                    df_og_tab.style
+                    .format({"Importe S/": "{:,.2f}"})
+                    .apply(estilo_og, axis=1)
+                    .set_table_styles([
+                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
+                        {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
+                        {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(7), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
+                    ])
+                )
+                st.caption(f"Mostrando **{len(df_og):,}** registros detallados en **{nom_gen}**")
+                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_og.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
   
     
