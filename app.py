@@ -1737,8 +1737,8 @@ with tab_mod_siged:
     titulos_tabs_siged = [
         "🔎 Buscador Global",
         "✅ Imputados (Trazabilidad)",
-        "🚫 Anulados",
         "🆕 Por Imputar (GASTO)",
+        "🚫 Anulados",
         "📅 Otros / Diario",
         "📊 Por Tipo de Gestión",
         "✈️ Vuelos (USD/PEN)",
@@ -1747,8 +1747,9 @@ with tab_mod_siged:
     ] + [f"📁 {g}" for g in otras_genericas]
 
     tabs_siged_all = st.tabs(titulos_tabs_siged)
-    t_buscador, t_imputados, t_anulados, t_bandeja, t_diario, t_gestion, t_vuelos, t_viaticos, t_rendiciones = tabs_siged_all[:9]
+    t_buscador, t_imputados, t_bandeja, t_anulados, t_diario, t_gestion, t_vuelos, t_viaticos, t_rendiciones = tabs_siged_all[:9]
     tabs_otras_genericas = list(zip(otras_genericas, tabs_siged_all[9:]))
+
 
 
 
