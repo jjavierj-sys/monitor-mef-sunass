@@ -2263,6 +2263,28 @@ with tab_mod_siged:
     def formatear_cabeceras_ejecutivas(df):
         return df.rename(columns={k: v for k, v in RENOMBRAR_CABECERAS_WEB.items() if k in df.columns})
 
+    def ordenar_tabla_operativa(df, col_estado, col_fecha):
+        def _prio(row):
+            sit = str(row.get("Situación / Ajuste", ""))
+            est = str(row.get(col_estado, ""))
+            if sit.startswith("🚨") or est.startswith("🚨"):
+                return 0
+            if sit.startswith("⚠️"):
+                return 1
+            if "SOLICITADO" in est:
+                return 2
+            if "PROGRAMADO" in est:
+                return 3
+            return 4
+
+        df = df.copy()
+        df["_Prio_Op"] = df.apply(_prio, axis=1)
+        df = df.sort_values(
+            by=["_Prio_Op", col_fecha, "SIAF"],
+            ascending=[True, False, False],
+            na_position="last"
+        ).drop(columns=["_Prio_Op"])
+        return df
 
     
     def parsear_fecha_excel_str(serie):
@@ -2433,7 +2455,8 @@ with tab_mod_siged:
             if sel_per_8 != "Todas":
                 df_h8 = df_h8[df_h8["Persona"] == sel_per_8]
 
-            df_h8 = df_h8.sort_values(by=["_DT_Inicio", "SIAF"], ascending=[False, False], na_position="last")
+            df_h8 = ordenar_tabla_operativa(df_h8, "Estado Vuelo", "_DT_Inicio")
+
 
             if df_h8.empty:
                 st.info("Sin registros de vuelos para los filtros seleccionados.")
@@ -2604,7 +2627,7 @@ with tab_mod_siged:
             if sel_per_v != "Todas":
                 df_v12 = df_v12[df_v12["Persona"] == sel_per_v]
 
-            df_v12 = df_v12.sort_values(by=["_DT_Inicio", "SIAF"], ascending=[False, False], na_position="last")
+            df_v12 = ordenar_tabla_operativa(df_v12, "Estado Viático", "_DT_Inicio")
 
             if df_v12.empty:
                 st.info("Sin registros de viáticos para los filtros elegidos.")
@@ -3058,7 +3081,7 @@ with tab_mod_siged:
             if sel_per_og != "Todas":
                 df_og = df_og[df_og["Persona"] == sel_per_og]
 
-            df_og = df_og.sort_values(by=["_DT_Dev", "SIAF"], ascending=[False, False], na_position="last")
+            df_og = ordenar_tabla_operativa(df_og, "Estado", "_DT_Dev")
 
             if df_og.empty:
                 st.info(f"Sin registros en {nom_gen} para los filtros elegidos.")
