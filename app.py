@@ -2564,15 +2564,6 @@ with tab_mod_siged:
             df_r12 = df_r12[mask_r12].copy()
 
 
-            def detectar_tipo_rend(r):
-                txt_check = " ".join([
-                    str(r.get("Genérica", "")), str(r.get("Generica", "")),
-                    str(r.get("EspecificaCompleta", "")), str(r.get("Actividad", "")), str(r.get("Detalle", ""))
-                ]).lower()
-                return "🎓 Practicante (No viático)" if ("practic" in txt_check or "2.3.2.7.5.2" in txt_check) else "🧳 Viático"
-
-            df_r12["Tipo"] = df_r12.apply(detectar_tipo_rend, axis=1)
-
             dt_ini_r = parsear_fecha_excel_str(df_r12["Fecha.Inicio"]) if "Fecha.Inicio" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
             dt_fin_r = parsear_fecha_excel_str(df_r12["Fecha.Fin"]) if "Fecha.Fin" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
             dt_proc_r = parsear_fecha_excel_str(df_r12["Fecha.Proceso"]) if "Fecha.Proceso" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
@@ -2694,17 +2685,14 @@ with tab_mod_siged:
             df_r12[["Estado Rendición", "Situación / Ajuste", "Importe S/"]] = df_r12.apply(evaluar_rendicion_fila, axis=1)
             df_r12["SIGED.Ubicación"] = df_r12.apply(obtener_ubic_r12, axis=1)
 
-            r12_0, r12_1, r12_2, r12_3 = st.columns([1.0, 0.9, 0.95, 0.85])
-            with r12_0:
-                sel_tip_r = st.selectbox("Concepto", ["🧳 Viático", "🎓 Practicante (No viático)", "Todos"], key="re_tip")
+
+            r12_1, r12_2, r12_3, r12_4, r12_5, r12_6, r12_7 = st.columns([0.8, 0.85, 0.75, 1.15, 1.05, 1.0, 0.5])
             with r12_1:
                 sel_mesini_r = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_r12["_Mes_Ini_R"].unique() if x != "Sin fecha"], reverse=True), key="re_mesini")
             with r12_2:
                 sel_mesproc_r = st.selectbox("Mes Proceso", ["Todos"] + sorted([x for x in df_r12["Mes.Proceso"].unique() if x and x != "Sin mes"]), key="re_mesproc")
             with r12_3:
                 sel_dir_r = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_r12["Dirección"].unique() if x]), key="re_dir")
-
-            r12_4, r12_5, r12_6, r12_7 = st.columns([1.35, 1.15, 1.05, 0.55])
             with r12_4:
                 sel_est_r = st.selectbox("Estado Rendición", [
                     "Todos",
@@ -2728,12 +2716,11 @@ with tab_mod_siged:
             with r12_7:
                 st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                 if st.button("🧹 Limpiar", key="btn_limp_re", use_container_width=True):
-                    for k in ["re_tip", "re_mesini", "re_mesproc", "re_dir", "re_est", "re_sit", "re_per"]:
+                    for k in ["re_mesini", "re_mesproc", "re_dir", "re_est", "re_sit", "re_per"]:
                         st.session_state.pop(k, None)
                     st.rerun()
 
-            if sel_tip_r != "Todos":
-                df_r12 = df_r12[df_r12["Tipo"] == sel_tip_r]
+            
             if sel_mesini_r != "Todos":
                 df_r12 = df_r12[df_r12["_Mes_Ini_R"] == sel_mesini_r]
             if sel_mesproc_r != "Todos":
@@ -2757,7 +2744,7 @@ with tab_mod_siged:
                 st.info("Sin registros de rendiciones para los filtros elegidos.")
             else:
                 cols_re_show = [
-                    "Programa", "Fuente", "Tipo", "Estado Rendición", "Situación / Ajuste", "Actividad",
+                    "Programa", "Fuente", "Estado Rendición", "Situación / Ajuste", "Actividad",
                     "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
                     "SIGA", "SIAF", "Exp.Devengado", "Exp.Rendición",
                     "Fecha.Proceso", "Fech.PagoMEF", "Estado.De.Retorno.Al.PIM",
@@ -2789,7 +2776,7 @@ with tab_mod_siged:
                         {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
                         {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
                         {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(6), td:nth-child(10), td:nth-child(18)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
+                        {"selector": "td:nth-child(3), td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(17)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
                     ])
                 )
                 st.caption(f"Mostrando **{len(df_r12):,}** registros detallados de Rendiciones (ordenados por Fecha de Inicio descendente)")
