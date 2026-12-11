@@ -1737,6 +1737,7 @@ with tab_mod_siged:
     titulos_tabs_siged = [
         "🔎 Buscador Global",
         "✅ Imputados (Trazabilidad)",
+        "🚫 Anulados",
         "🆕 Por Imputar (GASTO)",
         "📅 Otros / Diario",
         "📊 Por Tipo de Gestión",
@@ -1746,8 +1747,8 @@ with tab_mod_siged:
     ] + [f"📁 {g}" for g in otras_genericas]
 
     tabs_siged_all = st.tabs(titulos_tabs_siged)
-    t_buscador, t_imputados, t_bandeja, t_diario, t_gestion, t_vuelos, t_viaticos, t_rendiciones = tabs_siged_all[:8]
-    tabs_otras_genericas = list(zip(otras_genericas, tabs_siged_all[8:]))
+    t_buscador, t_imputados, t_anulados, t_bandeja, t_diario, t_gestion, t_vuelos, t_viaticos, t_rendiciones = tabs_siged_all[:9]
+    tabs_otras_genericas = list(zip(otras_genericas, tabs_siged_all[9:]))
 
 
 
@@ -1957,6 +1958,68 @@ with tab_mod_siged:
             html_imp = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_imp.hide(axis='index').to_html()}</div>"
             st.markdown(html_imp, unsafe_allow_html=True)  
 
+    with t_anulados:
+        if df_anul_siged.empty:
+            st.info("No se encontraron expedientes de la hoja ANULADOS dentro de SIGED_Consolidado.")
+        else:
+            df_an_v = df_anul_siged.copy()
+            # Cruzar columnas adicionales de la hoja ANULADOS (ej. Motivo / Observación) si existen
+            if not df_anul_hoja.empty and len(df_anul_hoja.columns) > 1:
+                col_a0 = df_anul_hoja.columns[0]
+                df_a_extra = df_anul_hoja.copy()
+                df_a_extra["_cod_a"] = df_a_extra[col_a0].astype(str).str.strip().str.upper()
+                cols_extra = [c for c in df_anul_hoja.columns[1:] if str(c).strip()]
+                if cols_extra:
+                    df_a_extra["Motivo_ANULADOS"] = df_a_extra[cols_extra].fillna("").astype(str).agg(" | ".join, axis=1).str.strip(" |")
+                    mapa_mot_a = df_a_extra.drop_duplicates("_cod_a").set_index("_cod_a")["Motivo_ANULADOS"].to_dict()
+                    df_an_v["Motivo / Nota (ANULADOS)"] = df_an_v["Número de registro"].map(mapa_mot_a).fillna("")
+
+            a1, a2, a3, a4 = st.columns([0.9, 1.15, 1.4, 0.6])
+            with a1:
+                sel_area_a = st.selectbox("Área", ["Todas"] + sorted([x for x in df_an_v["Área"].dropna().unique() if str(x).strip()]), key="f_area_anul")
+            with a2:
+                sel_tg_a = st.selectbox("Concepto / Gestión", ["Todos"] + sorted([x for x in df_an_v["TIPO_GESTION"].dropna().unique() if str(x).strip()]), key="f_tg_anul")
+            with a3:
+                txt_busq_a = st.text_input("Buscar en Anulados", placeholder="🔎 Expediente, asunto, ubicación o motivo...", key="f_txt_anul")
+            with a4:
+                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                if st.button("🧹 Limpiar", key="btn_limp_anul", use_container_width=True):
+                    for k in ["f_area_anul", "f_tg_anul", "f_txt_anul"]:
+                        st.session_state.pop(k, None)
+                    st.rerun()
+
+            if sel_area_a != "Todas":
+                df_an_v = df_an_v[df_an_v["Área"] == sel_area_a]
+            if sel_tg_a != "Todos":
+                df_an_v = df_an_v[df_an_v["TIPO_GESTION"] == sel_tg_a]
+            if txt_busq_a and txt_busq_a.strip():
+                t_a = txt_busq_a.strip().lower()
+                blob_a = df_an_v.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
+                df_an_v = df_an_v[blob_a.str.contains(re.escape(t_a), na=False)]
+
+            df_an_v = df_an_v.sort_values(by=["Fecha_Creacion_DT", "Número de registro"], ascending=[False, False], na_position="last")
+            df_an_v["Fecha de creación"] = df_an_v["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna(df_an_v.get("Fecha de creación", "").fillna("").astype(str))
+
+            cols_a_show = [
+                "Número de registro", "Fecha de creación", "Área", "TIPO_GESTION",
+                "Motivo / Nota (ANULADOS)", "Asunto", "Observación", "Ubicación Área", "Ubicación Persona"
+            ]
+            cols_a_show = [c for c in cols_a_show if c in df_an_v.columns]
+
+            st.caption(f"Mostrando **{len(df_an_v):,}** expedientes anulados (cruzados entre hoja ANULADOS y SIGED).")
+            styler_a = (
+                df_an_v[cols_a_show].style
+                .set_table_styles([
+                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                    {"selector": "th", "props": [("background-color", "#FEF2F2"), ("color", "#991B1B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid #FCA5A5"), ("text-align", "left !important"), ("white-space", "nowrap")]},
+                    {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important")]},
+                    {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
+                    {"selector": "td:nth-child(5), td:nth-child(6)", "props": [("min-width", "200px"), ("max-width", "350px")]}
+                ])
+            )
+            st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_a.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+    
+    
     with t_bandeja:
         opciones_mes_g = construir_opciones_mes(df_pend_gasto)
         if "f_rubro_g" not in st.session_state:
