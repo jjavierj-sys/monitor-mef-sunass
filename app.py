@@ -272,10 +272,21 @@ def clasificar_tipo_gestion(row):
         and not esPAC
     )
 
+    esModifPresup = (
+        ("modificacion" in txt_norm or "modificación" in txt)
+        and any(p in txt_norm for p in ["meta", "presupuest", "generica", "especifica", "partida", "habilitacion", "recurso"])
+        and not any(x in txt_norm for x in ["cmn", "cuadro multianual", "pac", "plan anual", "poi", "pei", "plan", "tarif", "estudio"])
+    )
+
     esPresupuesto = (
-        any(k in txt for k in ["presupuest", "certificacion", "certificación", "ejecucion", "rebaja", "certificado", "ccp"])
+        any(k in txt for k in [
+            "presupuest", "certificacion", "certificación", "ejecucion", "rebaja", "certificado", "ccp",
+            "nota modificatoria", "habilitacion", "habilitación"
+        ])
+        or esModifPresup
         or ("ampliacion" in txt_norm and "pasaje" in txt_norm)
     ) and not any(k in txt for k in ["seguimiento", "mef", "macrofiscal", "inventario", "tarifa", "cuota", "inversiones"])
+
 
     if esPasaje and not esPresupuesto:
         return "01. PASAJES", subtipo
