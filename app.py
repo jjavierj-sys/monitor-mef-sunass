@@ -1122,51 +1122,106 @@ with tab_mod_mef:
             if fuente_opt != "Todas":
                 df_td_base = df_td_base[df_td_base['Fuente'] == fuente_opt]
 
-            if col_flag in df_td_base.columns:
-                df_td_base = df_td_base[df_td_base[col_flag].astype(str).str.strip() == col_flag]
-
-            if df_td_base.empty or col_dif not in df_td_base.columns:
-                st.info(f"No hay movimientos registrados para **{sel_td}** con los filtros seleccionados.")
-            else:
-                df_td_base[col_dif] = pd.to_numeric(df_td_base[col_dif], errors="coerce").fillna(0)
-                piv = df_td_base.pivot_table(
-                    index=["Programa", "EspecificaCompleta"],
-                    columns="Fecha",
-                    values=col_dif,
-                    aggfunc="sum",
-                    fill_value=0.0
-                )
-                cols_fec_ord = sorted(piv.columns, key=lambda f: pd.to_datetime(str(f).strip(), format="mixed", errors="coerce"))
-                piv = piv[cols_fec_ord]
-                piv = piv.loc[(piv.abs().sum(axis=1) > 0.001), (piv.abs().sum(axis=0) > 0.001)]
-
-                if piv.empty:
-                    st.info(f"Sin variaciones netas para **{sel_td}**.")
+            if es_pct:
+                if df_td_base.empty:
+                    st.info(f"No hay datos registrados para **{sel_td}** con los filtros seleccionados.")
                 else:
-                    piv.columns = [pd.to_datetime(str(c), format="mixed").strftime("%d/%m/%Y") for c in piv.columns]
-                    piv["Total General"] = piv.sum(axis=1)
+                    grp_p = df_td_base.groupby(["Programa", "EspecificaCompleta", "Fecha"], as_index=False)[["PIM", "Devengado"]].sum()
+                    grp_p["Pct_Real"] = grp_p.apply(lambda r: (r["Devengado"] / r["PIM"] * 100) if r["PIM"] > 0 else 0.0, axis=1)
+                    piv_acum = grp_p.pivot(index=["Programa", "EspecificaCompleta"], columns="Fecha", values="Pct_Real").fillna(0.0)
+                    cols_fec_ord = sorted(piv_acum.columns, key=lambda f: pd.to_datetime(str(f).strip(), format="mixed", errors="coerce"))
+                    piv_acum = piv_acum[cols_fec_ord]
 
-                    filas_out = []
-                    for prog, sub_df in piv.groupby(level=0):
-                        for (_, esp), vals in sub_df.iterrows():
-                            fila_d = {"Programa": prog, "Específica": esp}
+                    piv = piv_acum.diff(axis=1)
+                    piv.iloc[:, 0] = piv_acum.iloc[:, 0]
+                    piv = piv.loc[(piv.abs().sum(axis=1) > 0.001), (piv.abs().sum(axis=0) > 0.001)]
+
+                    if piv.empty:
+                        st.info(f"Sin variaciones netas para **{sel_td}**.")
+                    else:
+                        cols_orig_validas = list(piv.columns)
+                        piv.columns = [pd.to_datetime(str(c), format="mixed").strftime("%d/%m/%Y") for c in cols_orig_validas]
+                        piv["Total General"] = piv_acum[cols_orig_validas[-1]]
+
+                        filas_out = []
+                        for prog, sub_df in piv.groupby(level=0):
+                            for (_, esp), vals in sub_df.iterrows():
+                                fila_d = {"Programa": prog, "Específica": esp}
+                                for c in piv.columns:
+                                    fila_d[c] = vals[c]
+                                filas_out.append(fila_d)
+
+                            sub_tot = {"Programa": f"Total {prog}", "Específica": ""}
+                            df_p_prog = df_td_base[df_td_base["Programa"] == prog].groupby("Fecha")[["PIM", "Devengado"]].sum()
+                            s_pct_prog = (df_p_prog["Devengado"] / df_p_prog["PIM"].replace(0, np.nan) * 100).fillna(0.0).reindex(cols_fec_ord, fill_value=0.0)
+                            s_dif_prog = s_pct_prog.diff()
+                            s_dif_prog.iloc[0] = s_pct_prog.iloc[0]
+                            for c_orig, c_fmt in zip(cols_orig_validas, piv.columns[:-1]):
+                                sub_tot[c_fmt] = s_dif_prog.loc[c_orig]
+                            sub_tot["Total General"] = s_pct_prog.loc[cols_orig_validas[-1]]
+                            filas_out.append(sub_tot)
+
+                        tot_gen = {"Programa": "TOTAL GENERAL", "Específica": ""}
+                        df_p_tot = df_td_base.groupby("Fecha")[["PIM", "Devengado"]].sum()
+                        s_pct_tot = (df_p_tot["Devengado"] / df_p_tot["PIM"].replace(0, np.nan) * 100).fillna(0.0).reindex(cols_fec_ord, fill_value=0.0)
+                        s_dif_tot = s_pct_tot.diff()
+                        s_dif_tot.iloc[0] = s_pct_tot.iloc[0]
+                        for c_orig, c_fmt in zip(cols_orig_validas, piv.columns[:-1]):
+                            tot_gen[c_fmt] = s_dif_tot.loc[c_orig]
+                        tot_gen["Total General"] = s_pct_tot.loc[cols_orig_validas[-1]]
+                        filas_out.append(tot_gen)
+
+                        df_td_show = pd.DataFrame(filas_out)
+                        cols_num_td = [c for c in df_td_show.columns if c not in ["Programa", "Específica"]]
+                        col_dia_cero = cols_num_td[0] if len(cols_num_td) > 0 else ""
+                        render_tabla_td_estilizada(df_td_show, cols_num_td, es_var_dif=True, col_base=col_dia_cero)
+            else:
+                if col_flag in df_td_base.columns:
+                    df_td_base = df_td_base[df_td_base[col_flag].astype(str).str.strip() == col_flag]
+
+                if df_td_base.empty or col_dif not in df_td_base.columns:
+                    st.info(f"No hay movimientos registrados para **{sel_td}** con los filtros seleccionados.")
+                else:
+                    df_td_base[col_dif] = pd.to_numeric(df_td_base[col_dif], errors="coerce").fillna(0)
+                    piv = df_td_base.pivot_table(
+                        index=["Programa", "EspecificaCompleta"],
+                        columns="Fecha",
+                        values=col_dif,
+                        aggfunc="sum",
+                        fill_value=0.0
+                    )
+                    cols_fec_ord = sorted(piv.columns, key=lambda f: pd.to_datetime(str(f).strip(), format="mixed", errors="coerce"))
+                    piv = piv[cols_fec_ord]
+                    piv = piv.loc[(piv.abs().sum(axis=1) > 0.001), (piv.abs().sum(axis=0) > 0.001)]
+
+                    if piv.empty:
+                        st.info(f"Sin variaciones netas para **{sel_td}**.")
+                    else:
+                        piv.columns = [pd.to_datetime(str(c), format="mixed").strftime("%d/%m/%Y") for c in piv.columns]
+                        piv["Total General"] = piv.sum(axis=1)
+
+                        filas_out = []
+                        for prog, sub_df in piv.groupby(level=0):
+                            for (_, esp), vals in sub_df.iterrows():
+                                fila_d = {"Programa": prog, "Específica": esp}
+                                for c in piv.columns:
+                                    fila_d[c] = vals[c]
+                                filas_out.append(fila_d)
+                            sub_tot = {"Programa": f"Total {prog}", "Específica": ""}
                             for c in piv.columns:
-                                fila_d[c] = vals[c]
-                            filas_out.append(fila_d)
-                        sub_tot = {"Programa": f"Total {prog}", "Específica": ""}
+                                sub_tot[c] = sub_df[c].sum()
+                            filas_out.append(sub_tot)
+
+                        tot_gen = {"Programa": "TOTAL GENERAL", "Específica": ""}
                         for c in piv.columns:
-                            sub_tot[c] = sub_df[c].sum()
-                        filas_out.append(sub_tot)
+                            tot_gen[c] = piv[c].sum()
+                        filas_out.append(tot_gen)
 
-                    tot_gen = {"Programa": "TOTAL GENERAL", "Específica": ""}
-                    for c in piv.columns:
-                        tot_gen[c] = piv[c].sum()
-                    filas_out.append(tot_gen)
+                        df_td_show = pd.DataFrame(filas_out)
+                        cols_num_td = [c for c in df_td_show.columns if c not in ["Programa", "Específica"]]
+                        col_dia_cero = cols_num_td[0] if len(cols_num_td) > 0 else ""
+                        render_tabla_td_estilizada(df_td_show, cols_num_td, es_var_dif=True, col_base=col_dia_cero)
 
-                    df_td_show = pd.DataFrame(filas_out)
-                    cols_num_td = [c for c in df_td_show.columns if c not in ["Programa", "Específica"]]
-                    col_dia_cero = cols_num_td[0] if len(cols_num_td) > 0 else ""
-                    render_tabla_td_estilizada(df_td_show, cols_num_td, es_var_dif=True, col_base=col_dia_cero)
 
     @st.cache_data(ttl=600)
     def generar_excel_mef_bytes(_df_c, _df_m):
