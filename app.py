@@ -2469,7 +2469,7 @@ with tab_mod_siged:
                     "Todos",
                     "🚨 Descuadres de devengue",
                     "⚠️ Pendientes de ajuste en GASTO",
-                    "🔍 Bajo la lupa (Por devengar)"
+                    "🔍 Hacer seguimiento (Por devengar)"
                 ], key="h8_sit")
             with h8_6:
                 sel_per_8 = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_h8["Persona"].unique() if x]), key="h8_per")
@@ -2492,7 +2492,7 @@ with tab_mod_siged:
                 df_h8 = df_h8[df_h8["Situación / Ajuste"].str.startswith("🚨")]
             elif sel_sit_8 == "⚠️ Pendientes de ajuste en GASTO":
                 df_h8 = df_h8[df_h8["Situación / Ajuste"].str.startswith("⚠️")]
-            elif sel_sit_8 == "🔍 Bajo la lupa (Por devengar)":
+            elif sel_sit_8 == "🔍 Hacer seguimiento (Por devengar)":
                 df_h8 = df_h8[df_h8["Situación / Ajuste"].str.startswith("🔍")]
             if sel_per_8 != "Todas":
                 df_h8 = df_h8[df_h8["Persona"] == sel_per_8]
@@ -2524,7 +2524,7 @@ with tab_mod_siged:
                     if str(row["Situación / Ajuste"]).startswith("⚠️"):
                         return ["background-color: #FEF3C7;"] * len(row)
                     if str(row["Situación / Ajuste"]).startswith("🔍"):
-                        return ["background-color: #F0F9FF;"] * len(row)
+                        return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
                     return [""] * len(row)
 
 
@@ -2625,10 +2625,10 @@ with tab_mod_siged:
                         alerta_viat_list.append("✅ OK en GASTO")
                 elif tiene_exp_dev:
                     est_viat_list.append("🟡 SOLICITADO")
-                    if "UT" in u_txt.upper() or "TESORER" in u_txt.upper():
+                    if re.search(r"\bUT\b|TESORER", u_txt.upper()):
                         alerta_viat_list.append(f"⚠️ Alerta UT: Ya en UT, actualizar Monto.Dev. en GASTO (S/ {m_pdev:,.2f})")
                     else:
-                        alerta_viat_list.append(f"🔍 Bajo la lupa: Tiene Exp. Devengado por devengar (S/ {m_pdev:,.2f})")
+                        alerta_viat_list.append(f"🔍 Hacer seguimiento: Tiene Exp. Devengado por devengar (S/ {m_pdev:,.2f})")
                 else:
                     est_viat_list.append("⚪ PROGRAMADO")
                     if pend_02:
@@ -2655,7 +2655,7 @@ with tab_mod_siged:
                     "Todos",
                     "🚨 Descuadres de devengue",
                     "⚠️ Alertas UT / Pendientes",
-                    "🔍 Bajo la lupa (Por devengar)"
+                    "🔍 Hacer seguimiento (Por devengar)"
                 ], key="vi_sit")
             with v6:
                 sel_per_v = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_v12["Persona"].unique() if x]), key="vi_per")
@@ -2678,7 +2678,7 @@ with tab_mod_siged:
                 df_v12 = df_v12[df_v12["Situación / Ajuste"].str.startswith("🚨")]
             elif sel_sit_v == "⚠️ Alertas UT / Pendientes":
                 df_v12 = df_v12[df_v12["Situación / Ajuste"].str.startswith("⚠️")]
-            elif sel_sit_v == "🔍 Bajo la lupa (Por devengar)":
+            elif sel_sit_v == "🔍 Hacer seguimiento (Por devengar)":
                 df_v12 = df_v12[df_v12["Situación / Ajuste"].str.startswith("🔍")]
             if sel_per_v != "Todas":
                 df_v12 = df_v12[df_v12["Persona"] == sel_per_v]
@@ -2710,7 +2710,7 @@ with tab_mod_siged:
                     if str(row["Situación / Ajuste"]).startswith("⚠️"):
                         return ["background-color: #FEF3C7;"] * len(row)
                     if str(row["Situación / Ajuste"]).startswith("🔍"):
-                        return ["background-color: #F0F9FF;"] * len(row)
+                        return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
                     return [""] * len(row)
 
 
@@ -2910,7 +2910,7 @@ with tab_mod_siged:
                 elif not tiene_exp_ren and (viatico_devengado or viaje_culminado):
                     nota_no_dev = " [⚠️ Viático aún fig. Por Devengar en GASTO]" if not viatico_devengado else ""
                     if dias_hab is None:
-                        alerta = f"🔍 Bajo la lupa: Pendiente de rendición (sin Fecha Fin){nota_no_dev}"
+                        alerta = f"🔍 Hacer seguimiento: Pendiente de rendición (sin Fecha Fin){nota_no_dev}"
                     elif dias_hab == 0:
                         alerta = "🗓️ En comisión / por viajar (plazo de 5 días inicia al retorno)"
                     elif dias_hab in (4, 5):
@@ -2920,7 +2920,7 @@ with tab_mod_siged:
                         alerta = f"🚨 Plazo vencido: {dias_hab} días hábiles sin rendir (máx. 5){nota_no_dev}"
                     else:
                         restan = 5 - dias_hab
-                        alerta = f"🔍 Bajo la lupa: Día {dias_hab} de 5 hábiles (quedan {restan} d. hábiles){nota_no_dev}"
+                        alerta = f"🔍 Hacer seguimiento: Día {dias_hab} de 5 hábiles (quedan {restan} d. hábiles){nota_no_dev}"
                 else:
                     alerta = "✅ OK"
 
@@ -2966,7 +2966,7 @@ with tab_mod_siged:
                     "Todos",
                     "🚨 Inconsistencias / Plazo vencido",
                     "⚠️ Por vencer / Ajustes GASTO",
-                    "🔍 Bajo la lupa (En plazo 5 d. hábiles)"
+                    "🔍 Hacer seguimiento (En plazo 5 d. hábiles)"
                 ], key="re_sit")
             with r12_6:
                 sel_per_r = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_r12["Persona"].unique() if x]), key="re_per")
@@ -2992,7 +2992,7 @@ with tab_mod_siged:
                 df_r12 = df_r12[df_r12["Situación / Ajuste"].str.startswith("🚨")]
             elif sel_sit_r == "⚠️ Por vencer / Ajustes GASTO":
                 df_r12 = df_r12[df_r12["Situación / Ajuste"].str.startswith("⚠️")]
-            elif sel_sit_r == "🔍 Bajo la lupa (En plazo 5 d. hábiles)":
+            elif sel_sit_r == "🔍 Hacer seguimiento (En plazo 5 d. hábiles)":
                 df_r12 = df_r12[df_r12["Situación / Ajuste"].str.startswith("🔍")]
             if sel_per_r != "Todas":
                 df_r12 = df_r12[df_r12["Persona"] == sel_per_r]
@@ -3044,7 +3044,7 @@ with tab_mod_siged:
                     if str(row["Situación / Ajuste"]).startswith("⚠️"):
                         return ["background-color: #FEF3C7;"] * len(row)
                     if str(row["Situación / Ajuste"]).startswith("🔍"):
-                        return ["background-color: #F0F9FF;"] * len(row)
+                        return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
                     return [""] * len(row)
 
 
@@ -3129,10 +3129,10 @@ with tab_mod_siged:
                         alerta_og_list.append("✅ OK en GASTO")
                 elif tiene_exp_dev:
                     est_og_list.append("🟡 SOLICITADO")
-                    if "UT" in u_txt.upper() or "TESORER" in u_txt.upper():
+                    if re.search(r"\bUT\b|TESORER", u_txt.upper()):
                         alerta_og_list.append(f"⚠️ Alerta UT: Ya en UT, actualizar Monto.Dev. en GASTO (S/ {m_pdev:,.2f})")
                     else:
-                        alerta_og_list.append(f"🔍 Bajo la lupa: Tiene Exp. Devengado por devengar (S/ {m_pdev:,.2f})")
+                        alerta_og_list.append(f"🔍 Hacer seguimiento: Tiene Exp. Devengado por devengar (S/ {m_pdev:,.2f})")
                 elif tiene_exp_ini:
                     est_og_list.append("🟡 SOLICITADO")
                     alerta_og_list.append("⏳ En curso (sin Exp. Devengado)")
@@ -3157,7 +3157,7 @@ with tab_mod_siged:
                     "Todos",
                     "🚨 Descuadres de devengue",
                     "⚠️ Alertas UT / Pendientes",
-                    "🔍 Bajo la lupa (Por devengar)"
+                    "🔍 Hacer seguimiento (Por devengar)"
                 ], key=f"og_sit_{idx_g}")
             with og5:
                 sel_per_og = st.selectbox("Persona / Proveedor", ["Todas"] + sorted([x for x in df_og["Persona"].unique() if x]), key=f"og_per_{idx_g}")
@@ -3178,7 +3178,7 @@ with tab_mod_siged:
                 df_og = df_og[df_og["Situación / Ajuste"].str.startswith("🚨")]
             elif sel_sit_og == "⚠️ Alertas UT / Pendientes":
                 df_og = df_og[df_og["Situación / Ajuste"].str.startswith("⚠️")]
-            elif sel_sit_og == "🔍 Bajo la lupa (Por devengar)":
+            elif sel_sit_og == "🔍 Hacer seguimiento (Por devengar)":
                 df_og = df_og[df_og["Situación / Ajuste"].str.startswith("🔍")]
             if sel_per_og != "Todas":
                 df_og = df_og[df_og["Persona"] == sel_per_og]
@@ -3209,7 +3209,7 @@ with tab_mod_siged:
                     if str(row["Situación / Ajuste"]).startswith("⚠️"):
                         return ["background-color: #FEF3C7;"] * len(row)
                     if str(row["Situación / Ajuste"]).startswith("🔍"):
-                        return ["background-color: #F0F9FF;"] * len(row)
+                        return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
                     return [""] * len(row)
 
 
