@@ -2628,7 +2628,7 @@ with tab_mod_siged:
                     if re.search(r"\bUT\b|TESORER", u_txt.upper()):
                         alerta_viat_list.append(f"⚠️ Alerta UT: Ya en UT, actualizar Monto.Dev. en GASTO (S/ {m_pdev:,.2f})")
                     else:
-                        alerta_viat_list.append(f"🔍 Hacer seguimiento: Tiene Exp. Devengado por devengar (S/ {m_pdev:,.2f})")
+                        alerta_viat_list.append(f"🔍 Hacer seguimiento: Tiene exp. {dev_r} por devengar (S/ {m_pdev:,.2f})")
                 else:
                     est_viat_list.append("⚪ PROGRAMADO")
                     if pend_02:
@@ -3132,7 +3132,7 @@ with tab_mod_siged:
                     if re.search(r"\bUT\b|TESORER", u_txt.upper()):
                         alerta_og_list.append(f"⚠️ Alerta UT: Ya en UT, actualizar Monto.Dev. en GASTO (S/ {m_pdev:,.2f})")
                     else:
-                        alerta_og_list.append(f"🔍 Hacer seguimiento: Tiene Exp. Devengado por devengar (S/ {m_pdev:,.2f})")
+                        alerta_og_list.append(f"🔍 Hacer seguimiento: Tiene exp. {dev_r} por devengar (S/ {m_pdev:,.2f})")
                 elif tiene_exp_ini:
                     est_og_list.append("🟡 SOLICITADO")
                     alerta_og_list.append("⏳ En curso (sin Exp. Devengado)")
