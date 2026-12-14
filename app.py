@@ -2307,6 +2307,23 @@ with tab_mod_siged:
             else pd.to_datetime(str(x).strip(), dayfirst=True, errors="coerce")
         )
 
+    def formatear_mes_anio_gasto(serie_mes, serie_fecha_respaldo=None):
+        def _conv(val, fec_dt):
+            anio_str = str(fec_dt.year) if pd.notna(fec_dt) else str(datetime.now().year)
+            s = str(val).strip()
+            if s.endswith(".0"):
+                s = s[:-2]
+            if s.isdigit() and 1 <= int(s) <= 12:
+                return f"{int(s):02d}/{anio_str}"
+            if pd.notna(fec_dt):
+                return fec_dt.strftime("%m/%Y")
+            return s if s and s.lower() not in ["nan", "none", "sin mes"] else "Sin mes"
+
+        if serie_fecha_respaldo is not None:
+            return pd.Series([_conv(v, f) for v, f in zip(serie_mes, serie_fecha_respaldo)], index=serie_mes.index)
+        return serie_mes.apply(lambda v: _conv(v, pd.NaT))
+
+    
     mapa_info_siged_all = {}
     if not df_siged.empty and "Número de registro" in df_siged.columns:
         for _, rs in df_siged.iterrows():
@@ -2386,7 +2403,7 @@ with tab_mod_siged:
             df_h8["Fecha.Inicio"] = dt_ini8.dt.strftime("%d/%m/%Y").fillna("")
             df_h8["Fecha.Fin"] = dt_fin8.dt.strftime("%d/%m/%Y").fillna("")
             df_h8["Fecha.Devengue"] = dt_dev8.dt.strftime("%d/%m/%Y").fillna("")
-            df_h8["Mes.Devengue"] = df_h8["Mes.Devengue"].replace("", "Sin mes")
+            df_h8["Mes.Devengue"] = formatear_mes_anio_gasto(df_h8["Mes.Devengue"], dt_dev8)
             df_h8["Dirección"] = df_h8.apply(lambda r: resolver_direccion_fila(r, ["Exp.Solicitud", "Exp.Devengado"]), axis=1)
 
             estados_v, dev_detectados, alertas_v, ubic_h8 = [], [], [], []
@@ -2442,7 +2459,7 @@ with tab_mod_siged:
             with h8_1:
                 sel_mesini_8 = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_h8["_Mes_Ini8"].unique() if x != "Sin fecha"], reverse=True), key="h8_mesini")
             with h8_2:
-                sel_mesdev_8 = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_h8["Mes.Devengue"].unique() if x and x != "Sin mes"]), key="h8_mesdev")
+                sel_mesdev_8 = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_h8["Mes.Devengue"].unique() if x and x != "Sin mes"], reverse=True), key="h8_mesdev")
             with h8_3:
                 sel_dir_8 = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_h8["Dirección"].unique() if x]), key="h8_dir")
             with h8_4:
@@ -2569,7 +2586,7 @@ with tab_mod_siged:
             df_v12["Fecha.Fin"] = dt_fin_v.dt.strftime("%d/%m/%Y").fillna("")
             df_v12["Fecha.Devengue"] = dt_dev_v.dt.strftime("%d/%m/%Y").fillna("")
             df_v12["_Mes_Ini_V"] = dt_ini_v.dt.strftime("%m/%Y").fillna("Sin fecha")
-            df_v12["Mes.Devengue"] = df_v12["Mes.Devengue"].replace("", "Sin mes")
+            df_v12["Mes.Devengue"] = formatear_mes_anio_gasto(df_v12["Mes.Devengue"], dt_dev_v)
             df_v12["Dirección"] = df_v12.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp.Solicitud"]), axis=1)
 
             df_pg_v02 = df_pend_gasto[df_pend_gasto["TIPO_GESTION"].astype(str).str.startswith("02.")].copy() if not df_pend_gasto.empty else pd.DataFrame()
@@ -2628,7 +2645,7 @@ with tab_mod_siged:
             with v1:
                 sel_mesini_v = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_v12["_Mes_Ini_V"].unique() if x != "Sin fecha"], reverse=True), key="vi_mesini")
             with v2:
-                sel_mesdev_v = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_v12["Mes.Devengue"].unique() if x and x != "Sin mes"]), key="vi_mesdev")
+                sel_mesdev_v = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_v12["Mes.Devengue"].unique() if x and x != "Sin mes"], reverse=True), key="vi_mesdev")
             with v3:
                 sel_dir_v = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_v12["Dirección"].unique() if x]), key="vi_dir")
             with v4:
@@ -2783,7 +2800,7 @@ with tab_mod_siged:
             df_r12["Fecha.Proceso"] = dt_proc_r.dt.strftime("%d/%m/%Y").fillna("")
             df_r12["Fech.PagoMEF"] = dt_mef_r.dt.strftime("%d/%m/%Y").fillna("")
             df_r12["_Mes_Ini_R"] = dt_ini_r.dt.strftime("%m/%Y").fillna("Sin fecha")
-            df_r12["Mes.Proceso"] = df_r12["Mes.Proceso"].replace("", "Sin mes")
+            df_r12["Mes.Proceso"] = formatear_mes_anio_gasto(df_r12["Mes.Proceso"], dt_proc_r)
             df_r12["Dirección"] = df_r12.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp.Solicitud"]), axis=1)
     
             df_pg_r03 = df_pend_gasto[df_pend_gasto["TIPO_GESTION"].astype(str).str.startswith("03.")].copy() if not df_pend_gasto.empty else pd.DataFrame()
@@ -2929,7 +2946,7 @@ with tab_mod_siged:
             with r12_1:
                 sel_mesini_r = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_r12["_Mes_Ini_R"].unique() if x != "Sin fecha"], reverse=True), key="re_mesini")
             with r12_2:
-                sel_mesproc_r = st.selectbox("Mes Proceso", ["Todos"] + sorted([x for x in df_r12["Mes.Proceso"].unique() if x and x != "Sin mes"]), key="re_mesproc")
+                sel_mesproc_r = st.selectbox("Mes Proceso", ["Todos"] + sorted([x for x in df_r12["Mes.Proceso"].unique() if x and x != "Sin mes"], reverse=True), key="re_mesproc")
             with r12_3:
                 sel_dir_r = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_r12["Dirección"].unique() if x]), key="re_dir")
             with r12_4:
@@ -3086,7 +3103,7 @@ with tab_mod_siged:
             dt_dev_og = parsear_fecha_excel_str(df_og["Fecha.Devengue"]) if "Fecha.Devengue" in df_og.columns else pd.Series(pd.NaT, index=df_og.index)
             df_og["_DT_Dev"] = dt_dev_og
             df_og["Fecha.Devengue"] = dt_dev_og.dt.strftime("%d/%m/%Y").fillna("")
-            df_og["Mes.Devengue"] = df_og["Mes.Devengue"].replace("", "Sin mes")
+            df_og["Mes.Devengue"] = formatear_mes_anio_gasto(df_og["Mes.Devengue"], dt_dev_og)
             df_og["Dirección"] = df_og.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp_Tramite_Ini"]), axis=1)
 
             est_og_list, alerta_og_list, ubic_og_list = [], [], []
@@ -3127,7 +3144,7 @@ with tab_mod_siged:
 
             og1, og2, og3, og4, og5, og6 = st.columns([0.9, 0.8, 1.0, 1.15, 1.15, 0.55])
             with og1:
-                sel_mesdev_og = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_og["Mes.Devengue"].unique() if x and x != "Sin mes"]), key=f"og_mesdev_{idx_g}")
+                sel_mesdev_og = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_og["Mes.Devengue"].unique() if x and x != "Sin mes"], reverse=True), key=f"og_mesdev_{idx_g}")
             with og2:
                 sel_dir_og = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_og["Dirección"].unique() if x]), key=f"og_dir_{idx_g}")
             with og3:
