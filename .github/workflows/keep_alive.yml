@@ -1,0 +1,17 @@
+name: Keep Streamlit App Awake 24/7
+
+on:
+  schedule:
+    # Se ejecuta automáticamente cada 6 horas todos los días (00:00, 06:00, 12:00 y 18:00 UTC)
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-streamlit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Despertar y mantener activa la app DRE-SUNASS
+        run: |
+          APP_URL="https://""jqpxgifucan8jxcj2ywylz.streamlit.app/"
+          curl -s -L -A "Mozilla/5.0" "$APP_URL" > /dev/null
+          echo "Ping exitoso a $APP_URL"
