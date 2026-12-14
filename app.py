@@ -513,6 +513,221 @@ def guardar_dataframe_en_sheet(wb, nombre_hoja, df):
     ws.update([df_clean.columns.tolist()] + df_clean.values.tolist(), value_input_option="RAW")
 
 
+import time
+
+# =====================================================================
+# MOTOR DE ACTUALIZACIÓN MEF + TELEMETRÍA (RÉPLICA DE APPS SCRIPT)
+# =====================================================================
+def parsear_html_mef_py(html, info, fecha_peru_str):
+    salida = []
+    if not html:
+        return salida
+    partes = html.split('value="')
+    es_acum = (info["mes"] == "Acumulado")
+    for p in partes[1:]:
+        valor = p.split('"')[0]
+        if valor.startswith("2-"):
+            cols = valor.split("/")
+            if len(cols) >= 8:
+                desc = ""
+                if 'aria-label="' in p:
+                    aria = p.split('aria-label="')[1].split(',<br>')[0]
+                    desc = aria.split(",")[0].strip()
+                esp_puntos = cols[0].replace("-", ".")
+                esp_completa = f"{esp_puntos} {desc}".strip()
+                consulta_realizada = f"{info['meta']} | {info['fuente']} | {info['generica']} | {info['mes']}"
+                salida.append([
+                    fecha_peru_str, consulta_realizada, info["prog"], info["meta"], info["fuente"], info["generica"],
+                    info["mes"], info["anio"], esp_completa,
+                    (float(cols[1]) if cols[1] else 0.0) if es_acum else "",
+                    (float(cols[2]) if cols[2] else 0.0) if es_acum else "",
+                    float(cols[7]) if cols[7] else 0.0,
+                    float(cols[3]) if cols[3] else 0.0,
+                    float(cols[4]) if cols[4] else 0.0,
+                    float(cols[5]) if cols[5] else 0.0,
+                    float(cols[6]) if cols[6] else 0.0
+                ])
+    return salida
+
+def registrar_ejecucion_telemetria(wb, proceso, duracion_seg, filas_proc):
+    ahora_lima = pd.Timestamp.now(tz="America/Lima").strftime("%d/%m/%Y %I:%M:%S %p")
+    try:
+        ws = wb.worksheet("Config_Ejecuciones")
+        vals = ws.get_all_values()
+    except gspread.WorksheetNotFound:
+        ws = wb.add_worksheet(title="Config_Ejecuciones", rows=500, cols=6)
+        vals = []
+    if not vals:
+        headers_cfg = ["Ejecución", "Tiempo (s)", "Fecha y Hora Inicio", "Proceso", "Registros", "Origen"]
+        ws.update([headers_cfg], value_input_option="RAW")
+        num_ejec = 1
+    else:
+        num_ejec = len(vals)
+    nueva_fila = [num_ejec, round(float(duracion_seg), 6), ahora_lima, proceso, int(filas_proc), "Streamlit Cloud (SUNASS-DRE)"]
+    ws.append_row(nueva_fila, value_input_option="USER_ENTERED")
+
+
+def ejecutar_actualizacion_mef_completa():
+    t0 = time.perf_counter()
+    wb = conectar_gsheets()
+    ahora_lima = pd.Timestamp.now(tz="America/Lima")
+    fecha_peru_str = ahora_lima.strftime("%Y-%m-%d")
+    mes_num = ahora_lima.month
+    dia_num = ahora_lima.day
+    anio_str = str(ahora_lima.year)
+    meses_nombres = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"]
+    mes_actual_nom = meses_nombres[mes_num - 1]
+    mes_ant_num = (mes_num - 1) if mes_num > 1 else 0
+    mes_ant_nom = meses_nombres[mes_ant_num - 1] if mes_ant_num > 0 else ""
+
+    meses_consulta = [mes_ant_nom, mes_actual_nom, "Acumulado"] if (dia_num <= 10 and mes_ant_nom) else [mes_actual_nom, "Acumulado"]
+    tareas = []
+    for meta in ["1", "61", "160"]:
+        for fuente in ["RO", "RDR"]:
+            for generica in ["2.1", "2.3"]:
+                for mes in meses_consulta:
+                    cfg = {"prog": "PNSU", "p30": "0082", "p31": "3000858", "p32": "5006199"} if meta in ["1", "160"] else {"prog": "APNOP", "p30": "9002", "p31": "3999999", "p32": "5001145"}
+                    f_cod = "1" if fuente == "RO" else "2"
+                    g_cod = "5-2-1" if generica == "2.1" else "5-2-3"
+                    m_idx = 0 if mes == "Acumulado" else (mes_ant_num if mes == mes_ant_nom else mes_num)
+                    mes_param = "" if mes == "Acumulado" else f"&23={m_idx}"
+                    host_mef = "apps5." + "mineco." + "gob.pe"
+                    ruta_mef = "/transparencia/" + "Navegador/" + "Navegar_7.aspx?"
+                    url = (
+                        f"https://{host_mef}{ruta_mef}"
+                        f"&0=&1=E&2=01&3=021&30={cfg['p30']}&31={cfg['p31']}&32={cfg['p32']}"
+                        f"&13=1267-{meta}&24={g_cod}&14={f_cod}{mes_param}&28=&y={anio_str}&cpage=1&psize=400"
+                    )
+                    tareas.append({"url": url, "prog": cfg["prog"], "meta": meta, "fuente": fuente, "generica": generica, "mes": mes, "anio": int(anio_str)})
+
+    def _fetch_mef(info):
+        try:
+            r = requests.get(info["url"], timeout=25)
+            html = r.text if r.status_code == 200 else ""
+            filas = parsear_html_mef_py(html, info, fecha_peru_str)
+            valido = (r.status_code == 200 and (len(filas) > 0 or "No se encontraron" in html or (info["mes"] != "Acumulado" and "Ejecución" in html)))
+            return info, filas, valido
+        except Exception:
+            return info, [], False
+
+    lote_acum, lote_mens = [], []
+    pendientes = list(tareas)
+    for _ in range(3):
+        if not pendientes:
+            break
+        sig_pend = []
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for info, filas, ok in ex.map(_fetch_mef, pendientes):
+                if not ok:
+                    sig_pend.append(info)
+                elif info["mes"] == "Acumulado":
+                    lote_acum.extend(filas)
+                else:
+                    lote_mens.extend(filas)
+        pendientes = sig_pend
+
+    if len(lote_acum) < 60:
+        return False, f"Descarga MEF incompleta ({len(lote_acum)} filas)."
+
+    headers_base = ["Fecha", "ConsultaRealizada", "Programa", "Meta", "Fuente", "Generica", "Mes", "Anio", "EspecificaCompleta", "PIA", "PIM", "Certificacion", "Compromiso", "AtencionMensual", "Devengado", "Girado"]
+    mapa_cierre = {
+        "Enero": f"{anio_str}-01-31", "Febrero": f"{anio_str}-02-28", "Marzo": f"{anio_str}-03-31",
+        "Abril": f"{anio_str}-04-30", "Mayo": f"{anio_str}-05-31", "Junio": f"{anio_str}-06-30",
+        "Julio": f"{anio_str}-07-31", "Agosto": f"{anio_str}-08-31", "Setiembre": f"{anio_str}-09-30",
+        "Octubre": f"{anio_str}-10-31", "Noviembre": f"{anio_str}-11-30", "Diciembre": f"{anio_str}-12-31"
+    }
+
+    def _norm_f(v):
+        if isinstance(v, (int, float)) and v > 20000:
+            return pd.to_datetime(v, unit="D", origin="1899-12-30").strftime("%Y-%m-%d")
+        s = str(v or "").strip().split(" ")[0]
+        if re.match(r"^\d{4}-\d{2}-\d{2}$", s):
+            return s
+        m = re.match(r"^(\d{1,2})\/(\d{1,2})\/(\d{4})$", s)
+        return f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}" if m else s
+
+    def _dedup_sort(rows):
+        mp = {}
+        for r in rows:
+            r[0] = _norm_f(r[0])
+            for ix in (2, 3, 4, 5, 6, 8):
+                r[ix] = " ".join(str(r[ix] or "").split())
+            r[5] = r[5].replace(",", ".")
+            k = f"{r[0]}|{r[2]}|{r[3]}|{r[4]}|{r[5]}|{r[6]}|{r[8]}"
+            mp[k] = r
+        out = list(mp.values())
+        out.sort(key=lambda x: (x[0], str(x[1]), str(x[8])))
+        return out
+
+    ws_h = wb.worksheet("tblHistorico")
+    raw_h = ws_h.get_all_values(value_render_option="UNFORMATTED_VALUE")
+    prev_h = []
+    for r in raw_h[1:]:
+        if len(r) >= 16:
+            f_i = mapa_cierre.get(str(r[0]).strip(), _norm_f(r[0]))
+            if f_i and f_i != fecha_peru_str:
+                r[0] = f_i
+                prev_h.append(r[:16])
+    hist_act = _dedup_sort(prev_h + lote_acum)
+    ws_h.clear()
+    ws_h.update([headers_base] + hist_act, value_input_option="USER_ENTERED")
+
+    ws_m = wb.worksheet("tblMensual")
+    raw_m = ws_m.get_all_values(value_render_option="UNFORMATTED_VALUE")
+    meses_reemp = [mes_ant_nom, mes_actual_nom] if (dia_num <= 10 and mes_ant_nom) else [mes_actual_nom]
+    prev_m = [r[:16] for r in raw_m[1:] if len(r) >= 16 and str(r[6]).strip() not in meses_reemp and str(r[6]).strip() != ""]
+    for r in prev_m:
+        r[0] = mapa_cierre.get(str(r[0]).strip(), _norm_f(r[0]))
+    lote_m_adj = []
+    for r in lote_mens:
+        rc = list(r)
+        if str(rc[6]).strip() != mes_actual_nom and str(rc[6]).strip() in mapa_cierre:
+            rc[0] = mapa_cierre[str(rc[6]).strip()]
+        lote_m_adj.append(rc)
+    mens_act = _dedup_sort(prev_m + lote_m_adj)
+    ws_m.clear()
+    ws_m.update([headers_base] + mens_act, value_input_option="USER_ENTERED")
+
+    hist_sorted = sorted(hist_act, key=lambda x: (f"{x[2]}|{x[3]}|{x[4]}|{x[5]}|{x[6]}|{x[8]}", x[0]))
+    headers_cu = [
+        "Fecha", "ConsultaRealizada", "Programa", "Meta", "Fuente", "Generica", "Mes", "Anio", "EspecificaCompleta",
+        "PIA", "PIM", "Certificacion", "Compromiso", "AtencionMensual", "Devengado", "Girado",
+        "PIM-CERT", "CERT-COMP", "COMP-CM", "CM-DEV", "DEV-GIR", "PIM-DEV", "%Ejec.",
+        "Dif_PIA", "Dif_PIM", "Dif_Certificacion", "Dif_Compromiso", "Dif_AtencionMensual", "Dif_Devengado", "Dif_Girado",
+        "Dif_PIM-CERT", "Dif_CERT-COMP", "Dif_COMP-CM", "Dif_CM-DEV", "Dif_DEV-GIR", "Dif_PIM-DEV", "Dif_%Ejec.",
+        "Fecha.", "PIM.", "Area.", ".PIA", ".PIM", ".Certificacion", ".Compromiso", ".AtencionMensual", ".Devengado", ".Girado",
+        ".PIM-CERT", ".CERT-COMP", ".COMP-CM", ".CM-DEV", ".DEV-GIR", ".PIM-DEV", ".%Ejec."
+    ]
+    var_names = ["PIA", "PIM", "Certificacion", "Compromiso", "AtencionMensual", "Devengado", "Girado", "PIM-CERT", "CERT-COMP", "COMP-CM", "CM-DEV", "DEV-GIR", "PIM-DEV", "%Ejec."]
+    filas_cu = []
+    prev_k, prev_v = "", None
+    for r in hist_sorted:
+        k = f"{r[2]}|{r[3]}|{r[4]}|{r[5]}|{r[6]}|{r[8]}"
+        pia, pim, cert = float(r[9] or 0), float(r[10] or 0), float(r[11] or 0)
+        comp, cm, dev, gir = float(r[12] or 0), float(r[13] or 0), float(r[14] or 0), float(r[15] or 0)
+        pct_e = 0.0 if pim == 0 else round((dev / pim) * 100, 2)
+        curr = [pia, pim, cert, comp, cm, dev, gir, pim - cert, cert - comp, comp - cm, cm - dev, dev - gir, pim - dev, pct_e]
+        difs = list(curr) if (k != prev_k or prev_v is None) else [round(curr[i] - prev_v[i], 2) for i in range(14)]
+        prev_k, prev_v = k, curr
+        f_fec = "Máxima." if r[0] == fecha_peru_str else "-"
+        f_pim = "PIM>0" if pim > 0 else "-"
+        f_area = "DRE." if str(r[3]) in ["1", "61"] else "-"
+        f_vars = [f".{var_names[i]}" if difs[i] != 0 else "-" for i in range(14)]
+        filas_cu.append(r[:9] + curr + difs + [f_fec, f_pim, f_area] + f_vars)
+
+    filas_cu.sort(key=lambda x: x[0], reverse=True)
+    ws_cu = wb.worksheet("MEF_Consolidado_Unico")
+    ws_cu.clear()
+    ws_cu.update([headers_cu] + filas_cu, value_input_option="USER_ENTERED")
+
+    dur = time.perf_counter() - t0
+    registrar_ejecucion_telemetria(wb, "Actualizar Todo MEF", dur, len(lote_acum))
+    return True, f"¡MEF actualizado en {dur:.2f} s ({len(lote_acum)} filas hoy)!"
+
+
+
+
+
 # =====================================================================
 # NAVEGACIÓN PRINCIPAL (PRESUPUESTO MEF vs SIGED & GASTO)
 # =====================================================================
@@ -685,12 +900,14 @@ with tab_mod_mef:
         k4.metric("💰 Por Ejecutar", f"{saldo_tot:,.2f}")
 
     
-    tab_resumen, tab_movs, tab_mes, tab_td = st.tabs([
+    tab_resumen, tab_movs, tab_mes, tab_td, tab_config_mef = st.tabs([
         "📌 Resumen",
         "⚡ Movimientos Hoy",
         "🗓️ Evolución Mensual",
-        "📐 Matrices Históricas (TD)"
+        "📐 Matrices Históricas (TD)",
+        "⚙️ Config"
     ])
+
 
 
     with tab_resumen:
@@ -1223,6 +1440,69 @@ with tab_mod_mef:
                         render_tabla_td_estilizada(df_td_show, cols_num_td, es_var_dif=True, col_base=col_dia_cero)
 
 
+    with tab_config_mef:
+        c_btn_mef, c_info_mef = st.columns([1.15, 2.85])
+        with c_btn_mef:
+            if st.button("🚀 Actualizar Todo MEF", type="primary", use_container_width=True, key="btn_run_mef_cfg"):
+                with st.spinner("Consultando las 24 combinaciones en Consulta Amigable (MEF) y actualizando Google Sheets..."):
+                    ok_m, msg_m = ejecutar_actualizacion_mef_completa()
+                    if ok_m:
+                        st.cache_data.clear()
+                        st.session_state.pop("fecha_sel", None)
+                        st.success(msg_m)
+                        st.rerun()
+                    else:
+                        st.error(msg_m)
+        with c_info_mef:
+            st.caption("Ejecuta la extracción en paralelo desde Consulta Amigable (MEF), actualiza `tblHistorico`, `tblMensual` y `MEF_Consolidado_Unico`, y registra la telemetría de tiempos en `Config_Ejecuciones`.")
+
+        @st.cache_data(ttl=300)
+        def leer_telemetria_mef():
+            wb_t = conectar_gsheets()
+            try:
+                regs_t = wb_t.worksheet("Config_Ejecuciones").get_all_records(value_render_option="UNFORMATTED_VALUE")
+                return pd.DataFrame(regs_t) if regs_t else pd.DataFrame()
+            except Exception:
+                return pd.DataFrame()
+
+        df_tel = leer_telemetria_mef()
+        if df_tel.empty or "Tiempo (s)" not in df_tel.columns:
+            st.info("Aún no hay ejecuciones registradas en la nube. Presiona **🚀 Actualizar Todo MEF** para iniciar la bitácora.")
+        else:
+            df_tel["Tiempo (s)"] = pd.to_numeric(df_tel["Tiempo (s)"], errors="coerce").dropna()
+            s_t = df_tel["Tiempo (s)"]
+            cant_ej = int(len(s_t))
+            t_prom = float(s_t.mean()) if cant_ej > 0 else 0.0
+            t_ult = float(s_t.iloc[-1]) if cant_ej > 0 else 0.0
+            t_min = float(s_t.min()) if cant_ej > 0 else 0.0
+            t_max = float(s_t.max()) if cant_ej > 0 else 0.0
+            t_std = float(s_t.std(ddof=1)) if cant_ej > 1 else 0.0
+            t_cv = (t_std / t_prom * 100.0) if t_prom > 0 else 0.0
+
+            m1, m2, m3, m4, m5, m6, m7 = st.columns(7)
+            m1.metric("TiempoPromedio", f"{t_prom:.4f} s")
+            m2.metric("CantidadEjecuciones", f"{cant_ej}")
+            m3.metric("UltimoTiempoReal", f"{t_ult:.4f} s")
+            m4.metric("MejorTiempo", f"{t_min:.4f} s")
+            m5.metric("PeorTiempo", f"{t_max:.4f} s")
+            m6.metric("DesvStd", f"{t_std:.4f} s")
+            m7.metric("CV%", f"{t_cv:.3f}%")
+
+            df_tel_show = df_tel.iloc[::-1].reset_index(drop=True)
+            styler_tel = (
+                df_tel_show.style
+                .format({"Tiempo (s)": "{:.6f}"})
+                .set_table_styles([
+                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important")]},
+                    {"selector": "td", "props": [("padding", "6px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                ])
+            )
+            st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-top: 8px;'>{styler_tel.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
+    
+    
+    
     @st.cache_data(ttl=600)
     def generar_excel_mef_bytes(_df_c, _df_m):
         buf = io.BytesIO()
@@ -1278,21 +1558,33 @@ with tab_mod_siged:
                 vals = df_gasto_pre[col].dropna().astype(str).str.strip().str.upper()
                 exps_gasto_set.update(v for v in vals if v.startswith("202"))
 
+    @st.cache_data(ttl=1800, show_spinner=False)
+    def auto_sincronizar_siged_30m():
+        t0_s = time.perf_counter()
+        anio_act = datetime.now().year
+        df_ns, df_nu, _, errs_s = descargar_siged_completo_desde_api(anio_act, exps_gasto_set)
+        if not df_ns.empty:
+            wb_s = conectar_gsheets()
+            guardar_dataframe_en_sheet(wb_s, "SIGED_Consolidado", df_ns)
+            guardar_dataframe_en_sheet(wb_s, "UA_Vuelos", df_nu)
+            dur_s = time.perf_counter() - t0_s
+            registrar_ejecucion_telemetria(wb_s, "Auto-Sync SIGED (30m)", dur_s, len(df_ns))
+            return True, len(df_ns), len(df_nu), errs_s
+        return False, 0, 0, errs_s
+
+    ok_auto_s, n_auto_s, n_auto_u, errs_auto_s = auto_sincronizar_siged_30m()
+
     c_api, c_up = st.columns([1.3, 1.7])
     with c_api:
-        if st.button("🔄 Sincronizar SIGED (API SUNASS)", type="primary", use_container_width=True):
+        if st.button("🔄 Sincronizar SIGED Ahora (Forzar)", type="primary", use_container_width=True):
             with st.spinner("Sincronizando expedientes SIGED (DRE, SDEM, SRT y rastreo UA)..."):
-                anio_actual = datetime.now().year
-                df_nuevo_siged, df_nuevo_ua, _, errs = descargar_siged_completo_desde_api(anio_actual, exps_gasto_set)
-                if not df_nuevo_siged.empty:
-                    wb = conectar_gsheets()
-                    guardar_dataframe_en_sheet(wb, "SIGED_Consolidado", df_nuevo_siged)
-                    guardar_dataframe_en_sheet(wb, "UA_Vuelos", df_nuevo_ua)
-                    st.cache_data.clear()
+                st.cache_data.clear()
+                ok_f, n_fs, n_fu, errs_f = auto_sincronizar_siged_30m()
+                if ok_f:
                     st.session_state.pop("f_fec_o", None)
-                    st.success(f"¡Listo! {len(df_nuevo_siged):,} expedientes SIGED y {len(df_nuevo_ua):,} rastreos UA sincronizados.")
-                    if errs:
-                        st.caption("Avisos: " + " | ".join(errs))
+                    st.success(f"¡Listo! {n_fs:,} expedientes SIGED y {n_fu:,} rastreos UA sincronizados.")
+                    if errs_f:
+                        st.caption("Avisos: " + " | ".join(errs_f))
                     st.rerun()
                 else:
                     st.error("La API de SUNASS no respondió ahora. Usa el cargador manual a la derecha.")
