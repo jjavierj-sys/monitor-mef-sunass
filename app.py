@@ -2437,11 +2437,11 @@ with tab_mod_siged:
                 elif sol.startswith("202"):
                     estados_v.append("🟡 SOLICITADO")
                     dev_detectados.append("")
-                    alertas_v.append(f"🔍 Bajo la lupa: Solicitado por devengar (S/ {m_pdev8:,.2f})")
+                    alertas_v.append("⏳ En curso (sin Exp. Devengado)")
                 else:
                     estados_v.append("⚪ PROGRAMADO")
                     dev_detectados.append("")
-                    alertas_v.append(f"🔍 Bajo la lupa: Programado por devengar (S/ {m_pdev8:,.2f})")
+                    alertas_v.append("📅 Programado (sin expediente)")
 
                 cod_ubic = exp_dev_hallado if exp_dev_hallado else (dev if dev.startswith("202") else sol)
                 u_txt = mapa_info_siged_all.get(cod_ubic, {}).get("Ubic") or mapa_ua_full.get(cod_ubic, {}).get("Ubic") or r["Dirección"]
@@ -2625,16 +2625,14 @@ with tab_mod_siged:
                         alerta_viat_list.append("✅ OK en GASTO")
                 elif tiene_exp_dev:
                     est_viat_list.append("🟡 SOLICITADO")
-                    if "UT" in u_txt.upper() or "TESORER" in u_txt.upper():
-                        alerta_viat_list.append(f"⚠️ Ya en UT: actualizar Monto.Dev. (S/ {m_pdev:,.2f})")
-                    else:
-                        alerta_viat_list.append(f"🔍 Bajo la lupa: Solicitado por devengar (S/ {m_pdev:,.2f})")
+                    suf_ut = " (ya en UT)" if ("UT" in u_txt.upper() or "TESORER" in u_txt.upper()) else ""
+                    alerta_viat_list.append(f"🔍 Bajo la lupa: Tiene Exp. Devengado{suf_ut} por devengar (S/ {m_pdev:,.2f})")
                 else:
                     est_viat_list.append("⚪ PROGRAMADO")
                     if pend_02:
-                        alerta_viat_list.append(f"⚠️ Falta registrar Exp.Devengado ({pend_02[0]})")
+                        alerta_viat_list.append(f"⚠️ Falta registrar Exp. Devengado ({pend_02[0]})")
                     else:
-                        alerta_viat_list.append(f"🔍 Bajo la lupa: Programado por devengar (S/ {m_pdev:,.2f})")
+                        alerta_viat_list.append("📅 Programado (en curso / sin expediente)")
 
             df_v12["Estado Viático"] = est_viat_list
             df_v12["Situación / Ajuste"] = alerta_viat_list
@@ -3127,15 +3125,16 @@ with tab_mod_siged:
                         alerta_og_list.append(f"🚨 Descuadre: revisar GASTO vs Por Devengar (S/ {m_pdev:,.2f})")
                     else:
                         alerta_og_list.append("✅ OK en GASTO")
-                elif tiene_exp_dev or tiene_exp_ini:
+                elif tiene_exp_dev:
                     est_og_list.append("🟡 SOLICITADO")
-                    if "UT" in u_txt.upper() or "TESORER" in u_txt.upper():
-                        alerta_og_list.append(f"⚠️ Ya en UT: actualizar Monto.Dev. (S/ {m_pdev:,.2f})")
-                    else:
-                        alerta_og_list.append(f"🔍 Bajo la lupa: Solicitado por devengar (S/ {m_pdev:,.2f})")
+                    suf_ut = " (ya en UT)" if ("UT" in u_txt.upper() or "TESORER" in u_txt.upper()) else ""
+                    alerta_og_list.append(f"🔍 Bajo la lupa: Tiene Exp. Devengado{suf_ut} por devengar (S/ {m_pdev:,.2f})")
+                elif tiene_exp_ini:
+                    est_og_list.append("🟡 SOLICITADO")
+                    alerta_og_list.append("⏳ En curso (sin Exp. Devengado)")
                 else:
                     est_og_list.append("⚪ PROGRAMADO")
-                    alerta_og_list.append(f"🔍 Bajo la lupa: Programado por devengar (S/ {m_pdev:,.2f})")
+                    alerta_og_list.append("📅 Programado (sin expediente)")
 
             df_og["Estado"] = est_og_list
             df_og["Situación / Ajuste"] = alerta_og_list
