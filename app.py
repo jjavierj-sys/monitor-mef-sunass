@@ -2884,28 +2884,31 @@ with tab_mod_siged:
                         est_rend = "📋 1. Proyectada (Viático Programado)"
 
                 dias_hab = calcular_dias_habiles_desde(row.get("_DT_Fin"))
+                viaje_culminado = (dias_hab is not None and dias_hab > 0)
 
                 if inconsistencia:
                     alerta = inconsistencia
                 elif hallados_unicos:
                     alerta = f"⚠️ Falta registrar Exp.Rendición en GASTO ({' | '.join(hallados_unicos[:2])})"
-                elif not tiene_exp_ren and viatico_devengado:
+                elif not tiene_exp_ren and (viatico_devengado or viaje_culminado):
+                    nota_no_dev = " [⚠️ Viático aún fig. Por Devengar en GASTO]" if not viatico_devengado else ""
                     if dias_hab is None:
-                        alerta = "🔍 Bajo la lupa: Pendiente de rendición (sin Fecha Fin)"
+                        alerta = f"🔍 Bajo la lupa: Pendiente de rendición (sin Fecha Fin){nota_no_dev}"
                     elif dias_hab == 0:
                         alerta = "🗓️ En comisión / por viajar (plazo de 5 días inicia al retorno)"
-                    elif dias_hab in [4, 5]:
+                    elif dias_hab in (4, 5):
                         aviso_dia = "¡Vence HOY (Día 5 de 5 hábiles)!" if dias_hab == 5 else "¡Vence mañana (Día 4 de 5 hábiles)!"
-                        alerta = f"⚠️ Por vencer rendición: {aviso_dia}"
+                        alerta = f"⚠️ Por vencer rendición: {aviso_dia}{nota_no_dev}"
                     elif dias_hab > 5:
-                        alerta = f"🚨 Plazo vencido: {dias_hab} días hábiles sin rendir (máx. 5)"
+                        alerta = f"🚨 Plazo vencido: {dias_hab} días hábiles sin rendir (máx. 5){nota_no_dev}"
                     else:
                         restan = 5 - dias_hab
-                        alerta = f"🔍 Bajo la lupa: Día {dias_hab} de 5 hábiles (quedan {restan} d. hábiles)"
+                        alerta = f"🔍 Bajo la lupa: Día {dias_hab} de 5 hábiles (quedan {restan} d. hábiles){nota_no_dev}"
                 else:
                     alerta = "✅ OK"
 
                 return pd.Series([est_rend, alerta, imp_final])
+
 
 
 
