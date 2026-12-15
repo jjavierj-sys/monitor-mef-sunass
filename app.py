@@ -577,46 +577,10 @@ from streamlit_js_eval import streamlit_js_eval
 def registrar_visita_ip():
     ahora_ts = time.time()
     wb = conectar_gsheets()
-    headers_9 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador", "Duración", "SID"]
+    headers_10 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador", "Duración", "SID", "Actividad / Recorrido"]
 
-    # 1. Crear fila inicial al abrir la sesión (si aún no existe)
+    # 1. Consultar IP pública real en el navegador (filtra bots/pings que no ejecutan JS)
     if not st.session_state.get("visita_fila_gs"):
-        try:
-            hdrs = dict(st.context.headers)
-            ua = hdrs.get("User-Agent", "") or hdrs.get("user-agent", "")
-            ua_l = ua.lower()
-            so = "Windows 10/11" if "windows nt 10" in ua_l else ("Android" if "android" in ua_l else ("iOS / iPadOS" if ("iphone" in ua_l or "ipad" in ua_l) else ("macOS" if "mac os" in ua_l else ("Linux" if "linux" in ua_l else "Otro SO"))))
-            disp = "Móvil / Tablet" if any(k in ua_l for k in ["mobile", "android", "iphone", "ipad"]) else "PC / Escritorio"
-            nav = "Edge" if "edg/" in ua_l else ("Chrome" if "chrome/" in ua_l else ("Safari" if "safari/" in ua_l else ("Firefox" if "firefox/" in ua_l else "Otro")))
-
-            ahora_lima = pd.Timestamp.now(tz="America/Lima").strftime("%d/%m/%Y %I:%M:%S %p")
-            sid_py = f"py_{int(ahora_ts * 1000)}"
-
-            try:
-                ws = wb.worksheet("Visitas_IP")
-                vals = ws.get_all_values()
-            except gspread.WorksheetNotFound:
-                ws = wb.add_worksheet(title="Visitas_IP", rows=1000, cols=9)
-                vals = []
-
-            if not vals:
-                ws.update([headers_9], value_input_option="RAW")
-                fila_nueva, num_v = 2, 1
-            else:
-                if len(vals[0]) < 9:
-                    ws.update("A1:I1", [headers_9], value_input_option="RAW")
-                fila_nueva, num_v = len(vals) + 1, len(vals)
-
-            ws.append_row([num_v, ahora_lima, "Obteniendo IP...", "No disponible", disp, so, nav, "00:01", sid_py], value_input_option="USER_ENTERED")
-            st.session_state["visita_fila_gs"] = fila_nueva
-            st.session_state["visita_sid"] = sid_py
-            st.session_state["visita_t0"] = ahora_ts
-            st.session_state["visita_ult_ping"] = ahora_ts
-        except Exception:
-            pass
-
-    # 2. Obtener IP pública real directo desde el navegador (sin iframe opaco) y guardar en Python
-    if st.session_state.get("visita_fila_gs") and not st.session_state.get("ip_real_guardada"):
         geo_data = streamlit_js_eval(
             js_expressions="""
             (async () => {
@@ -631,39 +595,88 @@ def registrar_visita_ip():
         )
         if geo_data and isinstance(geo_data, str) and len(geo_data.strip()) >= 7:
             ip_limpia = geo_data.strip()
-            ubic_txt = "No disponible"
             try:
-                host_geo = "ipwho." + "is"
-                r_geo = requests.get(f"https://{host_geo}/{ip_limpia}", timeout=4)
-                if r_geo.status_code == 200:
-                    g = r_geo.json()
-                    if g.get("success"):
-                        partes = [g.get("city"), g.get("region"), g.get("country")]
-                        loc = ", ".join([x for x in partes if x])
-                        isp = g.get("connection", {}).get("isp", "")
-                        ubic_txt = f"{loc} ({isp})" if isp else loc
-            except Exception:
-                pass
-            try:
-                ws = wb.worksheet("Visitas_IP")
-                ws.update_cell(st.session_state["visita_fila_gs"], 3, ip_limpia)
-                ws.update_cell(st.session_state["visita_fila_gs"], 4, ubic_txt)
-                st.session_state["ip_real_guardada"] = True
-            except Exception:
-                pass
+                hdrs = dict(st.context.headers)
+                ua = hdrs.get("User-Agent", "") or hdrs.get("user-agent", "")
+                ua_l = ua.lower()
+                so = "Windows 10/11" if "windows nt 10" in ua_l else ("Android" if "android" in ua_l else ("iOS / iPadOS" if ("iphone" in ua_l or "ipad" in ua_l) else ("macOS" if "mac os" in ua_l else ("Linux" if "linux" in ua_l else "Otro SO"))))
+                disp = "Móvil / Tablet" if any(k in ua_l for k in ["mobile", "android", "iphone", "ipad"]) else "PC / Escritorio"
+                nav = "Edge" if "edg/" in ua_l else ("Chrome" if "chrome/" in ua_l else ("Safari" if "safari/" in ua_l else ("Firefox" if "firefox/" in ua_l else "Otro")))
 
-    # 3. Actualizar duración en Python cada vez que haya actividad
-    if st.session_state.get("visita_fila_gs"):
-        try:
-            t0_v = st.session_state.get("visita_t0", ahora_ts)
-            if ahora_ts - st.session_state.get("visita_ult_ping", 0) >= 10:
-                ws = wb.worksheet("Visitas_IP")
-                ws.update_cell(st.session_state["visita_fila_gs"], 8, _fmt_duracion_seg(ahora_ts - t0_v))
+                ubic_txt = "No disponible"
+                try:
+                    host_geo = "ipwho." + "is"
+                    r_geo = requests.get(f"https://{host_geo}/{ip_limpia}", timeout=4)
+                    if r_geo.status_code == 200:
+                        g = r_geo.json()
+                        if g.get("success"):
+                            partes = [g.get("city"), g.get("region"), g.get("country")]
+                            loc = ", ".join([x for x in partes if x])
+                            isp = g.get("connection", {}).get("isp", "")
+                            ubic_txt = f"{loc} ({isp})" if isp else loc
+                except Exception:
+                    pass
+
+                ahora_lima = pd.Timestamp.now(tz="America/Lima").strftime("%d/%m/%Y %I:%M:%S %p")
+                hora_corta = pd.Timestamp.now(tz="America/Lima").strftime("%I:%M:%S %p")
+                sid_py = f"py_{int(ahora_ts * 1000)}"
+                trail_ini = f"[{hora_corta}] Ingreso al Monitor"
+
+                try:
+                    ws = wb.worksheet("Visitas_IP")
+                    vals = ws.get_all_values()
+                except gspread.WorksheetNotFound:
+                    ws = wb.add_worksheet(title="Visitas_IP", rows=1000, cols=10)
+                    vals = []
+
+                if not vals:
+                    ws.update([headers_10], value_input_option="RAW")
+                    fila_nueva, num_v = 2, 1
+                else:
+                    if len(vals[0]) < 10:
+                        ws.update("A1:J1", [headers_10], value_input_option="RAW")
+                    fila_nueva, num_v = len(vals) + 1, len(vals)
+
+                ws.append_row([num_v, ahora_lima, ip_limpia, ubic_txt, disp, so, nav, "00:01", sid_py, trail_ini], value_input_option="USER_ENTERED")
+                st.session_state["visita_fila_gs"] = fila_nueva
+                st.session_state["visita_sid"] = sid_py
+                st.session_state["visita_t0"] = ahora_ts
                 st.session_state["visita_ult_ping"] = ahora_ts
-        except Exception:
-            pass
+                st.session_state["visita_trail"] = [trail_ini]
+            except Exception:
+                pass
+        return
+
+    # 2. Actualizar duración en Python cada vez que haya actividad
+    try:
+        t0_v = st.session_state.get("visita_t0", ahora_ts)
+        if ahora_ts - st.session_state.get("visita_ult_ping", 0) >= 10:
+            ws = wb.worksheet("Visitas_IP")
+            ws.update_cell(st.session_state["visita_fila_gs"], 8, _fmt_duracion_seg(ahora_ts - t0_v))
+            st.session_state["visita_ult_ping"] = ahora_ts
+    except Exception:
+        pass
+
+def registrar_evento_forense(accion):
+    fila_gs = st.session_state.get("visita_fila_gs")
+    if not fila_gs or not accion:
+        return
+    try:
+        trail = st.session_state.setdefault("visita_trail", [])
+        ahora_hhmm = pd.Timestamp.now(tz="America/Lima").strftime("%I:%M:%S %p")
+        etiqueta = f"[{ahora_hhmm}] {accion}"
+        if trail and trail[-1].endswith(f"] {accion}"):
+            return
+        trail.append(etiqueta)
+        texto_trail = " → ".join(trail[-25:])
+        wb = conectar_gsheets()
+        ws = wb.worksheet("Visitas_IP")
+        ws.update_cell(fila_gs, 10, texto_trail)
+    except Exception:
+        pass
 
 registrar_visita_ip()
+
 
 
 def ejecutar_actualizacion_mef_completa():
@@ -920,11 +933,13 @@ with tab_mod_mef:
         with c_fue:
             fuente_opt = st.selectbox("Fuente", ["Todas", "RO", "RDR"], key="fuente_opt")
         with c_gen:
-            gen_opt = st.selectbox("Genérica", ["Todas", "2.1", "2.3", "2.3 (Sin practicantes)"], key="gen_opt")
+            gen_opt = st.selectbox("Genérica", ["Todas", "2.1", "2.3", "2.3 (Sin practicantes)"], key="gen_opt")            
         with c_limp:
             st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
             st.button("🧹 Limpiar", on_click=limpiar_filtros, use_container_width=True)
 
+    if (unidad_opt, fuente_opt, gen_opt) != ("DRE (Global)", "Todas", "Todas"):
+        registrar_evento_forense(f"MEF: {unidad_opt} | {fuente_opt} | {gen_opt}")
 
     def filtrar_unidad(df):
         if unidad_opt == "SRT":
@@ -1565,6 +1580,7 @@ with tab_mod_mef:
                     with st.spinner("Consultando las 24 combinaciones en Consulta Amigable (MEF) y actualizando Google Sheets..."):
                         ok_m, msg_m = ejecutar_actualizacion_mef_completa()
                         if ok_m:
+                            registrar_evento_forense("Ejecutó Actualizar Todo MEF")
                             st.cache_data.clear()
                             st.session_state.pop("fecha_sel", None)
                             st.success(msg_m)
@@ -1633,7 +1649,7 @@ with tab_mod_mef:
                     vals = wb_v.worksheet("Visitas_IP").get_all_values(value_render_option="UNFORMATTED_VALUE")
                     if len(vals) <= 1:
                         return pd.DataFrame()
-                    cols_8 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador", "Duración"]
+                    cols_9 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador", "Duración", "Actividad / Recorrido"]
                     def _fmt_celda_dur(val):
                         if isinstance(val, (int, float)) and val > 0:
                             tot_s = int(round(val * 1440))
@@ -1643,16 +1659,18 @@ with tab_mod_mef:
                         s_v = str(val or "").strip()
                         return s_v if s_v else "—"
 
-                    filas_8 = []
+                    filas_9 = []
                     for r in vals[1:]:
                         if len(r) == 6:
-                            filas_8.append([r[0], r[1], r[2], "No disponible", r[3], r[4], r[5], "—"])
+                            filas_9.append([r[0], r[1], r[2], "No disponible", r[3], r[4], r[5], "—", "—"])
                         elif len(r) >= 7:
                             dur_v = _fmt_celda_dur(r[7]) if len(r) >= 8 else "—"
-                            filas_8.append([r[0], r[1], r[2], r[3], r[4], r[5], r[6], dur_v])
-                    return pd.DataFrame(filas_8, columns=cols_8)
+                            act_v = str(r[9]).strip() if len(r) >= 10 and str(r[9]).strip() else "Ingreso al Monitor"
+                            filas_9.append([r[0], r[1], r[2], r[3], r[4], r[5], r[6], dur_v, act_v])
+                    return pd.DataFrame(filas_9, columns=cols_9)
                 except Exception:
                     return pd.DataFrame()
+
 
 
             c_tit_ip, c_btn_ip = st.columns([3.5, 1.0])
@@ -1704,7 +1722,8 @@ with tab_mod_mef:
         data=generar_excel_mef_bytes(df_cons, df_mens),
         file_name=f"SUNASS_DRE_{fecha_sel}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True
+        use_container_width=True,
+        on_click=lambda: registrar_evento_forense(f"Descargó Excel MEF ({fecha_sel})")
     )
 
 
@@ -1769,6 +1788,7 @@ with tab_mod_siged:
                 st.cache_data.clear()
                 ok_f, n_fs, n_fu, errs_f = auto_sincronizar_siged_30m()
                 if ok_f:
+                    registrar_evento_forense("Forzó Sync SIGED")
                     st.session_state.pop("f_fec_o", None)
                     st.success(f"¡Listo! {n_fs:,} expedientes SIGED y {n_fu:,} rastreos UA sincronizados.")
                     if errs_f:
@@ -2318,6 +2338,7 @@ with tab_mod_siged:
         if not (query_google and query_google.strip()):
             st.info("Escribe un número de expediente (`2026-I01...`), código SIAF (`SIAF 3459`), Orden de Servicio (`OS 853`), nombre de persona o palabra clave del asunto para buscar en todo el universo SIGED + GASTO.")
         else:
+            registrar_evento_forense(f"Buscó SIGED: '{query_google.strip()[:30]}'")
             terminos = [t.strip().lower() for t in query_google.strip().split() if t.strip()]
 
             df_u_imp = df_imputados.copy() if not df_imputados.empty else pd.DataFrame()
@@ -3800,5 +3821,6 @@ with tab_mod_siged:
         data=generar_excel_siged_bytes(df_pend_gasto, df_imputados, df_otros_siged, df_siged, df_gasto),
         file_name=f"SUNASS_SIGED_Cruce_{datetime.now().strftime('%Y-%m-%d')}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True
+        use_container_width=True,
+        on_click=lambda: registrar_evento_forense("Descargó Excel SIGED")
     )
