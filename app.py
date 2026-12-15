@@ -591,6 +591,24 @@ def registrar_visita_ip():
 
         disp = "Móvil / Tablet" if any(k in ua_l for k in ["mobile", "android", "iphone", "ipad"]) else "PC / Escritorio"
         nav = "Edge" if "edg/" in ua_l else ("Chrome" if "chrome/" in ua_l else ("Safari" if "safari/" in ua_l else ("Firefox" if "firefox/" in ua_l else "Otro")))
+
+        ubic_txt = "No disponible"
+        if ip_pub and ip_pub != "Desconocida":
+            try:
+                host_geo = "ip-api." + "com"
+                r_geo = requests.get(f"http://{host_geo}/json/{ip_pub}?fields=status,country,regionName,city,isp", timeout=3)
+                if r_geo.status_code == 200:
+                    g = r_geo.json()
+                    if g.get("status") == "success":
+                        ciudad = g.get("city", "")
+                        region = g.get("regionName", "")
+                        pais = g.get("country", "")
+                        isp = g.get("isp", "")
+                        loc = ", ".join([x for x in [ciudad, region, pais] if x])
+                        ubic_txt = f"{loc} ({isp})" if isp else loc
+            except Exception:
+                pass
+
         ahora_lima = pd.Timestamp.now(tz="America/Lima").strftime("%d/%m/%Y %I:%M:%S %p")
 
         wb = conectar_gsheets()
@@ -598,21 +616,24 @@ def registrar_visita_ip():
             ws = wb.worksheet("Visitas_IP")
             vals = ws.get_all_values()
         except gspread.WorksheetNotFound:
-            ws = wb.add_worksheet(title="Visitas_IP", rows=1000, cols=6)
+            ws = wb.add_worksheet(title="Visitas_IP", rows=1000, cols=7)
             vals = []
 
         if not vals:
-            ws.update([["N°", "Fecha y Hora (Lima)", "IP Pública", "Dispositivo", "Sistema Operativo", "Navegador"]], value_input_option="RAW")
+            ws.update([["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador"]], value_input_option="RAW")
             num_v = 1
         else:
+            if len(vals[0]) < 7:
+                ws.update("A1:G1", [["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador"]], value_input_option="RAW")
             num_v = len(vals)
 
-        ws.append_row([num_v, ahora_lima, ip_pub, disp, so, nav], value_input_option="USER_ENTERED")
+        ws.append_row([num_v, ahora_lima, ip_pub, ubic_txt, disp, so, nav], value_input_option="USER_ENTERED")
         st.session_state["ip_registrada_ok"] = True
     except Exception:
         pass
 
 registrar_visita_ip()
+
 
 def ejecutar_actualizacion_mef_completa():
     t0 = time.perf_counter()
@@ -1567,13 +1588,13 @@ with tab_mod_mef:
             tot_vis = len(df_ips)
             ips_unicas = df_ips["IP Pública"].nunique() if "IP Pública" in df_ips.columns else 0
             ult_ip = str(df_ips["IP Pública"].iloc[-1]) if "IP Pública" in df_ips.columns else "-"
-            ult_disp = f"{df_ips['Dispositivo'].iloc[-1]} ({df_ips['Sistema Operativo'].iloc[-1]})" if "Sistema Operativo" in df_ips.columns else "-"
+            ult_ubic = str(df_ips["Ubicación / ISP"].iloc[-1]) if "Ubicación / ISP" in df_ips.columns and str(df_ips["Ubicación / ISP"].iloc[-1]).strip() else f"{df_ips['Dispositivo'].iloc[-1]} ({df_ips['Sistema Operativo'].iloc[-1]})"
 
-            v1, v2, v3, v4 = st.columns(4)
+            v1, v2, v3, v4 = st.columns([0.8, 0.9, 1.0, 1.8])
             v1.metric("Total Sesiones", f"{tot_vis:,}")
-            v2.metric("IPs Públicas Únicas", f"{ips_unicas:,}")
-            v3.metric("Última IP Conectada", ult_ip)
-            v4.metric("Último Dispositivo", ult_disp)
+            v2.metric("IPs Únicas", f"{ips_unicas:,}")
+            v3.metric("Última IP", ult_ip)
+            v4.metric("Última Ubicación / Red", ult_ubic)
 
             df_ips_show = df_ips.iloc[::-1].reset_index(drop=True)
             styler_ips = (
