@@ -1700,7 +1700,6 @@ with tab_mod_mef:
 
             st.markdown("---")
 
-            @st.cache_data(ttl=15)
             def leer_visitas_ip():
                 wb_v = conectar_gsheets()
                 try:
@@ -1729,14 +1728,11 @@ with tab_mod_mef:
                 except Exception:
                     return pd.DataFrame()
 
-
-
             c_tit_ip, c_btn_ip = st.columns([3.5, 1.0])
             with c_tit_ip:
                 st.markdown("#### 🌐 Bitácora de Conexiones (IP Pública y Dispositivos)")
             with c_btn_ip:
                 if st.button("🔄 Refrescar Bitácora", key="btn_ref_ips", use_container_width=True):
-                    leer_visitas_ip.clear()
                     st.rerun()
 
             df_ips = leer_visitas_ip()
@@ -1748,11 +1744,27 @@ with tab_mod_mef:
                 ult_ip = str(df_ips["IP Pública"].iloc[-1]) if "IP Pública" in df_ips.columns else "-"
                 ult_ubic = str(df_ips["Ubicación / ISP"].iloc[-1]) if "Ubicación / ISP" in df_ips.columns and str(df_ips["Ubicación / ISP"].iloc[-1]).strip() else f"{df_ips['Dispositivo'].iloc[-1]} ({df_ips['Sistema Operativo'].iloc[-1]})"
 
-                v1, v2, v3, v4 = st.columns([0.8, 0.9, 1.0, 1.8])
-                v1.metric("Total Sesiones", f"{tot_vis:,}")
-                v2.metric("IPs Únicas", f"{ips_unicas:,}")
-                v3.metric("Última IP", ult_ip)
-                v4.metric("Última Ubicación / Red", ult_ubic)
+                st.markdown(f"""
+                <div style="display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 12px 0; align-items: stretch;">
+                    <div style="flex: 0 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 16px; padding: 12px 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+                        <div style="font-size: 0.82rem; opacity: 0.8; margin-bottom: 4px; white-space: nowrap;">Total Sesiones</div>
+                        <div style="font-size: 1.3rem; font-weight: 800; white-space: nowrap;">{tot_vis:,}</div>
+                    </div>
+                    <div style="flex: 0 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 16px; padding: 12px 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+                        <div style="font-size: 0.82rem; opacity: 0.8; margin-bottom: 4px; white-space: nowrap;">IPs Únicas</div>
+                        <div style="font-size: 1.3rem; font-weight: 800; white-space: nowrap;">{ips_unicas:,}</div>
+                    </div>
+                    <div style="flex: 0 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 16px; padding: 12px 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+                        <div style="font-size: 0.82rem; opacity: 0.8; margin-bottom: 4px; white-space: nowrap;">Última IP</div>
+                        <div style="font-size: 1.3rem; font-weight: 800; white-space: nowrap;">{ult_ip}</div>
+                    </div>
+                    <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 16px; padding: 12px 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+                        <div style="font-size: 0.82rem; opacity: 0.8; margin-bottom: 4px;">Última Ubicación / Red</div>
+                        <div style="font-size: 1.3rem; font-weight: 800; white-space: normal; word-break: break-word;">{ult_ubic}</div>
+                    </div>
+                </div>
+                """, unsafe_allow_html=True)
+
 
                 df_ips_show = df_ips.iloc[::-1].reset_index(drop=True)
                 styler_ips = (
