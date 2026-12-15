@@ -615,20 +615,52 @@ def registrar_visita_ip():
             if (!ip) return;
             const gasBase = 'https://' + 'script.' + 'google.' + 'com' + '/macros/s/';
             const gasId = 'AKfycbwenvIeWnbALwU-doNmge0uMABkal7wSlZtLEV-ec4meqR00jfybzgxLF7deMImc6OkvA';
-            const q = new URLSearchParams({
-                ip: ip,
-                loc: loc || 'No disponible',
-                disp: disp,
-                so: so,
-                nav: nav
+            const sid = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+            const tInicio = Date.now();
+
+            function fmtDur(ms) {
+                const totSeg = Math.max(0, Math.floor(ms / 1000));
+                const h = Math.floor(totSeg / 3600);
+                const m = Math.floor((totSeg % 3600) / 60);
+                const s = totSeg % 60;
+                const pad = n => String(n).padStart(2, '0');
+                return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+            }
+
+            function enviarPulso(usarBeacon) {
+                const q = new URLSearchParams({
+                    sid: sid,
+                    ip: ip,
+                    loc: loc || 'No disponible',
+                    disp: disp,
+                    so: so,
+                    nav: nav,
+                    dur: fmtDur(Date.now() - tInicio)
+                });
+                const urlFull = gasBase + gasId + '/exec?' + q.toString();
+                if (usarBeacon && navigator.sendBeacon) {
+                    navigator.sendBeacon(urlFull);
+                } else {
+                    fetch(urlFull, { mode: 'no-cors', keepalive: true }).catch(() => {});
+                }
+            }
+
+            enviarPulso(false);
+            setInterval(() => {
+                if (document.visibilityState === 'visible') enviarPulso(false);
+            }, 15000);
+
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'hidden') enviarPulso(true);
             });
-            await fetch(gasBase + gasId + '/exec?' + q.toString(), { mode: 'no-cors' });
+            window.addEventListener('pagehide', () => enviarPulso(true));
         } catch (err) {}
     })();
     </script>
     """, height=0, width=0)
 
 registrar_visita_ip()
+
 
 
 
@@ -1587,23 +1619,25 @@ with tab_mod_mef:
 
             st.markdown("---")
 
-            @st.cache_data(ttl=30)
+            @st.cache_data(ttl=15)
             def leer_visitas_ip():
                 wb_v = conectar_gsheets()
                 try:
                     vals = wb_v.worksheet("Visitas_IP").get_all_values(value_render_option="UNFORMATTED_VALUE")
                     if len(vals) <= 1:
                         return pd.DataFrame()
-                    cols_7 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador"]
-                    filas_7 = []
+                    cols_8 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador", "Duración"]
+                    filas_8 = []
                     for r in vals[1:]:
-                        if len(r) == 6 or (len(r) >= 6 and str(r[6]).strip() == ""):
-                            filas_7.append([r[0], r[1], r[2], "No disponible", r[3], r[4], r[5]])
+                        if len(r) == 6:
+                            filas_8.append([r[0], r[1], r[2], "No disponible", r[3], r[4], r[5], "—"])
                         elif len(r) >= 7:
-                            filas_7.append(r[:7])
-                    return pd.DataFrame(filas_7, columns=cols_7)
+                            dur_v = str(r[7]).strip() if len(r) >= 8 and str(r[7]).strip() else "—"
+                            filas_8.append([r[0], r[1], r[2], r[3], r[4], r[5], r[6], dur_v])
+                    return pd.DataFrame(filas_8, columns=cols_8)
                 except Exception:
                     return pd.DataFrame()
+
 
             c_tit_ip, c_btn_ip = st.columns([3.5, 1.0])
             with c_tit_ip:
