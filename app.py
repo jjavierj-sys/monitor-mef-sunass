@@ -572,21 +572,15 @@ def _fmt_duracion_seg(seg):
     m, s = divmod(rem, 60)
     return f"{h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
 
+from streamlit_js_eval import streamlit_js_eval
+
 def registrar_visita_ip():
     ahora_ts = time.time()
     wb = conectar_gsheets()
     headers_9 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador", "Duración", "SID"]
 
-    if st.session_state.get("visita_fila_gs"):
-        try:
-            t0_v = st.session_state.get("visita_t0", ahora_ts)
-            if ahora_ts - st.session_state.get("visita_ult_ping", 0) >= 10:
-                ws = wb.worksheet("Visitas_IP")
-                ws.update_cell(st.session_state["visita_fila_gs"], 8, _fmt_duracion_seg(ahora_ts - t0_v))
-                st.session_state["visita_ult_ping"] = ahora_ts
-        except Exception:
-            pass
-    else:
+    # 1. Crear fila inicial al abrir la sesión (si aún no existe)
+    if not st.session_state.get("visita_fila_gs"):
         try:
             hdrs = dict(st.context.headers)
             ua = hdrs.get("User-Agent", "") or hdrs.get("user-agent", "")
@@ -621,87 +615,55 @@ def registrar_visita_ip():
         except Exception:
             pass
 
-    sid_actual = st.session_state.get("visita_sid", "")
-    if sid_actual and not st.session_state.get("js_geo_enviado"):
-        st.session_state["js_geo_enviado"] = True
-        html_js = '<div id="sid-box" data-sid="' + sid_actual + '"></div>' + """
-        <script>
-        (async function() {
-            try {
-                const sid = document.getElementById('sid-box').getAttribute('data-sid');
-                let ip = '';
-                let loc = '';
+    # 2. Obtener IP pública real directo desde el navegador (sin iframe opaco) y guardar en Python
+    if st.session_state.get("visita_fila_gs") and not st.session_state.get("ip_real_guardada"):
+        geo_data = streamlit_js_eval(
+            js_expressions="""
+            (async () => {
                 try {
-                    const u1 = 'https://' + 'api.' + 'ipify.' + 'org' + '?format=json';
-                    const r1 = await fetch(u1);
-                    if (r1.ok) {
-                        const j1 = await r1.json();
-                        ip = j1.ip || '';
-                    }
-                } catch (e) {}
+                    const r = await fetch('https://' + 'api.' + 'ipify.' + 'org' + '?format=json');
+                    const j = await r.json();
+                    return j.ip || '';
+                } catch (e) { return ''; }
+            })()
+            """,
+            key="js_get_ip_real"
+        )
+        if geo_data and isinstance(geo_data, str) and len(geo_data.strip()) >= 7:
+            ip_limpia = geo_data.strip()
+            ubic_txt = "No disponible"
+            try:
+                host_geo = "ipwho." + "is"
+                r_geo = requests.get(f"https://{host_geo}/{ip_limpia}", timeout=4)
+                if r_geo.status_code == 200:
+                    g = r_geo.json()
+                    if g.get("success"):
+                        partes = [g.get("city"), g.get("region"), g.get("country")]
+                        loc = ", ".join([x for x in partes if x])
+                        isp = g.get("connection", {}).get("isp", "")
+                        ubic_txt = f"{loc} ({isp})" if isp else loc
+            except Exception:
+                pass
+            try:
+                ws = wb.worksheet("Visitas_IP")
+                ws.update_cell(st.session_state["visita_fila_gs"], 3, ip_limpia)
+                ws.update_cell(st.session_state["visita_fila_gs"], 4, ubic_txt)
+                st.session_state["ip_real_guardada"] = True
+            except Exception:
+                pass
 
-                if (ip) {
-                    try {
-                        const u2 = 'https://' + 'ipwho.' + 'is/' + ip;
-                        const r2 = await fetch(u2);
-                        if (r2.ok) {
-                            const g = await r2.json();
-                            if (g.success) {
-                                const partes = [g.city, g.region, g.country].filter(Boolean);
-                                const isp = (g.connection && g.connection.isp) ? g.connection.isp : '';
-                                loc = partes.join(', ') + (isp ? ' (' + isp + ')' : '');
-                            }
-                        }
-                    } catch (e) {}
-                }
-
-                const gasBase = 'https://' + 'script.' + 'google.' + 'com' + '/macros/s/';
-                const gasId = 'AKfycbwenvIeWnbALwU-doNmge0uMABkal7wSlZtLEV-ec4meqR00jfybzgxLF7deMImc6OkvA';
-                let segActivos = 1;
-                const fmt = s => {
-                    const h = Math.floor(s / 3600);
-                    const m = Math.floor((s % 3600) / 60);
-                    const r = s % 60;
-                    const pad = n => String(n).padStart(2, '0');
-                    return h > 0 ? pad(h) + ':' + pad(m) + ':' + pad(r) : pad(m) + ':' + pad(r);
-                };
-                const ping = async (usarBeacon) => {
-                    const q = new URLSearchParams({
-                        sid: sid,
-                        ip: ip,
-                        loc: loc || 'No disponible',
-                        dur: fmt(segActivos),
-                        _t: Date.now()
-                    });
-                    const urlFull = gasBase + gasId + '/exec?' + q.toString();
-                    if (usarBeacon && navigator.sendBeacon) {
-                        navigator.sendBeacon(urlFull);
-                    } else {
-                        await fetch(urlFull, { mode: 'no-cors' }).catch(() => {});
-                    }
-                };
-
-                await ping(false);
-                setInterval(() => {
-                    if (document.visibilityState === 'visible') {
-                        segActivos += 1;
-                        if (segActivos % 10 === 0) ping(false);
-                    }
-                }, 1000);
-
-                document.addEventListener('visibilitychange', () => {
-                    if (document.visibilityState === 'hidden') ping(true);
-                });
-                window.addEventListener('pagehide', () => ping(true));
-            } catch (err) {}
-        })();
-        </script>
-        """
-        components.html(html_js, height=0, width=0)
+    # 3. Actualizar duración en Python cada vez que haya actividad
+    if st.session_state.get("visita_fila_gs"):
+        try:
+            t0_v = st.session_state.get("visita_t0", ahora_ts)
+            if ahora_ts - st.session_state.get("visita_ult_ping", 0) >= 10:
+                ws = wb.worksheet("Visitas_IP")
+                ws.update_cell(st.session_state["visita_fila_gs"], 8, _fmt_duracion_seg(ahora_ts - t0_v))
+                st.session_state["visita_ult_ping"] = ahora_ts
+        except Exception:
+            pass
 
 registrar_visita_ip()
-
-
 
 
 def ejecutar_actualizacion_mef_completa():
