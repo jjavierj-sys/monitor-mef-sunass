@@ -1569,13 +1569,6 @@ with tab_mod_mef:
 
     
         st.markdown("---")
-        c_tit_ip, c_btn_ip = st.columns([3.5, 1.0])
-        with c_tit_ip:
-            st.markdown("#### 🌐 Bitácora de Conexiones (IP Pública y Dispositivos)")
-        with c_btn_ip:
-            if st.button("🔄 Refrescar Bitácora", key="btn_ref_ips", use_container_width=True):
-                leer_visitas_ip.clear()
-                st.rerun()
 
         @st.cache_data(ttl=30)
         def leer_visitas_ip():
@@ -1595,8 +1588,16 @@ with tab_mod_mef:
             except Exception:
                 return pd.DataFrame()
 
+        c_tit_ip, c_btn_ip = st.columns([3.5, 1.0])
+        with c_tit_ip:
+            st.markdown("#### 🌐 Bitácora de Conexiones (IP Pública y Dispositivos)")
+        with c_btn_ip:
+            if st.button("🔄 Refrescar Bitácora", key="btn_ref_ips", use_container_width=True):
+                leer_visitas_ip.clear()
+                st.rerun()
 
         df_ips = leer_visitas_ip()
+
         if df_ips.empty:
             st.info("Aún no hay conexiones registradas en `Visitas_IP`. Recarga la página para capturar la primera sesión.")
         else:
