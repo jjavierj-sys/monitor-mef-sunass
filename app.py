@@ -567,56 +567,8 @@ def registrar_ejecucion_telemetria(wb, proceso, duracion_seg, filas_proc):
     ws.append_row(nueva_fila, value_input_option="USER_ENTERED")
 
 def registrar_visita_ip():
-    qp = st.query_params
-    if "reg_ip" in qp and not st.session_state.get("ip_registrada_ok"):
-        try:
-            ip_pub = str(qp.get("reg_ip", "")).strip()
-            ubic_txt = str(qp.get("reg_loc", "No disponible")).strip() or "No disponible"
-            disp = str(qp.get("reg_disp", "PC / Escritorio")).strip()
-            so = str(qp.get("reg_so", "Otro SO")).strip()
-            nav = str(qp.get("reg_nav", "Otro")).strip()
-            ahora_lima = pd.Timestamp.now(tz="America/Lima").strftime("%d/%m/%Y %I:%M:%S %p")
-
-            wb = conectar_gsheets()
-            headers_7 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador"]
-            try:
-                ws = wb.worksheet("Visitas_IP")
-                vals = ws.get_all_values()
-            except gspread.WorksheetNotFound:
-                ws = wb.add_worksheet(title="Visitas_IP", rows=1000, cols=7)
-                vals = []
-
-            if not vals:
-                ws.update([headers_7], value_input_option="RAW")
-                num_v = 1
-            else:
-                filas_norm = [headers_7]
-                necesita_fix = (len(vals[0]) < 7)
-                for r in vals[1:]:
-                    if len(r) == 6:
-                        filas_norm.append([r[0], r[1], r[2], "No disponible", r[3], r[4], r[5]])
-                        necesita_fix = True
-                    elif len(r) >= 7:
-                        filas_norm.append(r[:7])
-                if necesita_fix:
-                    ws.clear()
-                    ws.update(filas_norm, value_input_option="USER_ENTERED")
-                    num_v = len(filas_norm)
-                else:
-                    num_v = len(vals)
-
-            ws.append_row([num_v, ahora_lima, ip_pub, ubic_txt, disp, so, nav], value_input_option="USER_ENTERED")
-            st.session_state["ip_registrada_ok"] = True
-            if "leer_visitas_ip" in globals():
-                leer_visitas_ip.clear()
-        except Exception:
-            pass
-        st.query_params.clear()
+    if st.session_state.get("js_geo_enviado"):
         return
-
-    if st.session_state.get("ip_registrada_ok") or st.session_state.get("js_geo_enviado"):
-        return
-
     st.session_state["js_geo_enviado"] = True
     components.html("""
     <script>
@@ -661,27 +613,23 @@ def registrar_visita_ip():
             }
 
             if (!ip) return;
-            const refUrl = document.referrer || '';
-            if (!refUrl || refUrl.includes('reg_ip=')) return;
-
-            const pUrl = new URL(refUrl);
-            pUrl.searchParams.set('reg_ip', ip);
-            pUrl.searchParams.set('reg_loc', loc || 'No disponible');
-            pUrl.searchParams.set('reg_disp', disp);
-            pUrl.searchParams.set('reg_so', so);
-            pUrl.searchParams.set('reg_nav', nav);
-
-            const a = document.createElement('a');
-            a.href = pUrl.toString();
-            a.target = '_top';
-            document.body.appendChild(a);
-            a.click();
+            const gasBase = 'https://' + 'script.' + 'google.' + 'com' + '/macros/s/';
+            const gasId = 'AKfycbwenvIeWnbALwU-doNmge0uMABkal7wSlZtLEV-ec4meqR00jfybzgxLF7deMImc6OkvA';
+            const q = new URLSearchParams({
+                ip: ip,
+                loc: loc || 'No disponible',
+                disp: disp,
+                so: so,
+                nav: nav
+            });
+            await fetch(gasBase + gasId + '/exec?' + q.toString(), { mode: 'no-cors' });
         } catch (err) {}
     })();
     </script>
     """, height=0, width=0)
 
 registrar_visita_ip()
+
 
 
 
