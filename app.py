@@ -668,14 +668,72 @@ def registrar_evento_forense(accion):
         if trail and trail[-1].endswith(f"] {accion}"):
             return
         trail.append(etiqueta)
-        texto_trail = " → ".join(trail[-25:])
+        texto_trail = " → ".join(trail[-40:])
         wb = conectar_gsheets()
         ws = wb.worksheet("Visitas_IP")
         ws.update_cell(fila_gs, 10, texto_trail)
     except Exception:
         pass
 
+def capturar_actividad_universal():
+    """Detecta automáticamente CUALQUIER cambio en filtros, selectores, buscadores o controles presentes y futuros."""
+    if not st.session_state.get("visita_fila_gs"):
+        return
+
+    ignorar_prefijos = ("visita_", "js_", "FormSubmitter", "btn_ref_ips", "input_pwd_cfg")
+    ignorar_exactos = {"config_autorizado", "ip_real_guardada"}
+
+    etiq_amigables = {
+        "fecha_sel": "Corte MEF",
+        "unidad_opt": "Unidad MEF",
+        "fuente_opt": "Fuente MEF",
+        "gen_opt": "Genérica MEF",
+        "sel_matriz_td": "Matriz TD",
+        "var_td_mensual": "Var. Mensual",
+        "buscador_google_siged": "Buscador Global",
+        "f_etapa_imp": "Etapa Imputados",
+        "f_gen_imp": "Genérica Imputados",
+        "f_est_imp": "Estado Imputados",
+        "f_txt_imp": "Filtro Imputados",
+        "f_rubro_g": "Rubro Por Imputar",
+        "f_mes_g": "Mes Por Imputar",
+        "f_fec_g": "Fecha Por Imputar",
+        "f_orig_g": "Área Por Imputar",
+        "f_txt_g": "Filtro Por Imputar",
+        "f_tipo_o": "Concepto Diario",
+        "f_mes_o": "Mes Diario",
+        "f_fec_o": "Fecha Diario",
+        "f_orig_o": "Área Diario",
+        "f_txt_o": "Filtro Diario",
+    }
+
+    snap_prev = st.session_state.get("_forense_prev_snap")
+    snap_act = {}
+    for k, v in st.session_state.items():
+        if k.startswith("_") or k in ignorar_exactos or any(k.startswith(p) for p in ignorar_prefijos):
+            continue
+        if isinstance(v, (str, int, float, bool)):
+            snap_act[k] = str(v).strip()
+
+    if snap_prev is None:
+        st.session_state["_forense_prev_snap"] = snap_act
+        return
+
+    cambios = []
+    for k, val_nuevo in snap_act.items():
+        val_ant = snap_prev.get(k)
+        if val_ant is not None and val_nuevo != val_ant and val_nuevo != "":
+            nombre_campo = etiq_amigables.get(k, k.replace("_", " ").title())
+            val_corto = val_nuevo if len(val_nuevo) <= 35 else val_nuevo[:32] + "..."
+            cambios.append(f"{nombre_campo}: {val_corto}")
+
+    st.session_state["_forense_prev_snap"] = snap_act
+    if cambios:
+        registrar_evento_forense(" | ".join(cambios))
+
 registrar_visita_ip()
+capturar_actividad_universal()
+
 
 
 
