@@ -567,72 +567,89 @@ def registrar_ejecucion_telemetria(wb, proceso, duracion_seg, filas_proc):
     ws.append_row(nueva_fila, value_input_option="USER_ENTERED")
 
 def registrar_visita_ip():
-    if st.session_state.get("ip_registrada_ok"):
-        return
-    try:
-        hdrs = st.context.headers
-        xff = hdrs.get("X-Forwarded-For", "") or hdrs.get("X-Real-Ip", "")
-        ip_pub = xff.split(",")[0].strip() if xff else "Desconocida"
-        ua = hdrs.get("User-Agent", "")
-        ua_l = ua.lower()
-
-        if "windows nt 10" in ua_l:
-            so = "Windows 10/11"
-        elif "android" in ua_l:
-            so = "Android"
-        elif "iphone" in ua_l or "ipad" in ua_l:
-            so = "iOS / iPadOS"
-        elif "mac os" in ua_l:
-            so = "macOS"
-        elif "linux" in ua_l:
-            so = "Linux"
-        else:
-            so = "Otro SO"
-
-        disp = "Móvil / Tablet" if any(k in ua_l for k in ["mobile", "android", "iphone", "ipad"]) else "PC / Escritorio"
-        nav = "Edge" if "edg/" in ua_l else ("Chrome" if "chrome/" in ua_l else ("Safari" if "safari/" in ua_l else ("Firefox" if "firefox/" in ua_l else "Otro")))
-
-        ubic_txt = "No disponible"
-        if ip_pub and ip_pub != "Desconocida":
-            try:
-                host_geo = "ip-api." + "com"
-                r_geo = requests.get(f"http://{host_geo}/json/{ip_pub}?fields=status,country,regionName,city,isp", timeout=3)
-                if r_geo.status_code == 200:
-                    g = r_geo.json()
-                    if g.get("status") == "success":
-                        ciudad = g.get("city", "")
-                        region = g.get("regionName", "")
-                        pais = g.get("country", "")
-                        isp = g.get("isp", "")
-                        loc = ", ".join([x for x in [ciudad, region, pais] if x])
-                        ubic_txt = f"{loc} ({isp})" if isp else loc
-            except Exception:
-                pass
-
-        ahora_lima = pd.Timestamp.now(tz="America/Lima").strftime("%d/%m/%Y %I:%M:%S %p")
-
-        wb = conectar_gsheets()
+    qp = st.query_params
+    if "reg_ip" in qp and not st.session_state.get("ip_registrada_ok"):
         try:
-            ws = wb.worksheet("Visitas_IP")
-            vals = ws.get_all_values()
-        except gspread.WorksheetNotFound:
-            ws = wb.add_worksheet(title="Visitas_IP", rows=1000, cols=7)
-            vals = []
+            ip_pub = str(qp.get("reg_ip", "")).strip()
+            ubic_txt = str(qp.get("reg_loc", "No disponible")).strip()
+            disp = str(qp.get("reg_disp", "PC / Escritorio")).strip()
+            so = str(qp.get("reg_so", "Otro SO")).strip()
+            nav = str(qp.get("reg_nav", "Otro")).strip()
+            ahora_lima = pd.Timestamp.now(tz="America/Lima").strftime("%d/%m/%Y %I:%M:%S %p")
 
-        if not vals:
-            ws.update([["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador"]], value_input_option="RAW")
-            num_v = 1
-        else:
-            if len(vals[0]) < 7:
-                ws.update("A1:G1", [["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador"]], value_input_option="RAW")
-            num_v = len(vals)
+            wb = conectar_gsheets()
+            try:
+                ws = wb.worksheet("Visitas_IP")
+                vals = ws.get_all_values()
+            except gspread.WorksheetNotFound:
+                ws = wb.add_worksheet(title="Visitas_IP", rows=1000, cols=7)
+                vals = []
 
-        ws.append_row([num_v, ahora_lima, ip_pub, ubic_txt, disp, so, nav], value_input_option="USER_ENTERED")
-        st.session_state["ip_registrada_ok"] = True
-    except Exception:
-        pass
+            if not vals:
+                ws.update([["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador"]], value_input_option="RAW")
+                num_v = 1
+            else:
+                if len(vals[0]) < 7:
+                    ws.update("A1:G1", [["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador"]], value_input_option="RAW")
+                num_v = len(vals)
+
+            ws.append_row([num_v, ahora_lima, ip_pub, ubic_txt, disp, so, nav], value_input_option="USER_ENTERED")
+            st.session_state["ip_registrada_ok"] = True
+            leer_visitas_ip.clear() if "leer_visitas_ip" in globals() else None
+        except Exception:
+            pass
+        st.query_params.clear()
+        return
+
+    if st.session_state.get("ip_registrada_ok") or st.session_state.get("js_geo_enviado"):
+        return
+
+    st.session_state["js_geo_enviado"] = True
+    components.html("""
+    <script>
+    (async function() {
+        try {
+            const urlParams = new URLSearchParams(window.parent.location.search);
+            if (urlParams.has('reg_ip')) return;
+
+            const ua = navigator.userAgent || '';
+            const uaL = ua.toLowerCase();
+            let so = 'Otro SO';
+            if (uaL.includes('windows nt 10')) so = 'Windows 10/11';
+            else if (uaL.includes('android')) so = 'Android';
+            else if (uaL.includes('iphone') || uaL.includes('ipad')) so = 'iOS / iPadOS';
+            else if (uaL.includes('mac os')) so = 'macOS';
+            else if (uaL.includes('linux')) so = 'Linux';
+
+            const disp = /mobile|android|iphone|ipad/.test(uaL) ? 'Móvil / Tablet' : 'PC / Escritorio';
+            const nav = uaL.includes('edg/') ? 'Edge' : (uaL.includes('chrome/') ? 'Chrome' : (uaL.includes('safari/') ? 'Safari' : (uaL.includes('firefox/') ? 'Firefox' : 'Otro')));
+
+            let ip = 'Desconocida';
+            let loc = 'No disponible';
+            try {
+                const res = await fetch('https://' + 'ipapi.' + 'co' + '/json/');
+                if (res.ok) {
+                    const g = await res.json();
+                    ip = g.ip || ip;
+                    const partes = [g.city, g.region, g.country_name].filter(Boolean);
+                    loc = partes.join(', ') + (g.org ? ' (' + g.org + ')' : '');
+                }
+            } catch (e) {}
+
+            const pUrl = new URL(window.parent.location.href);
+            pUrl.searchParams.set('reg_ip', ip);
+            pUrl.searchParams.set('reg_loc', loc);
+            pUrl.searchParams.set('reg_disp', disp);
+            pUrl.searchParams.set('reg_so', so);
+            pUrl.searchParams.set('reg_nav', nav);
+            window.parent.location.replace(pUrl.toString());
+        } catch (err) {}
+    })();
+    </script>
+    """, height=0, width=0)
 
 registrar_visita_ip()
+
 
 
 def ejecutar_actualizacion_mef_completa():
