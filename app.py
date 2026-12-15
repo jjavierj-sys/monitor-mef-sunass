@@ -609,7 +609,8 @@ def registrar_visita_ip():
     <script>
     (async function() {
         try {
-            const urlParams = new URLSearchParams(window.parent.location.search);
+            const topWin = window.top || window.parent;
+            const urlParams = new URLSearchParams(topWin.location.search);
             if (urlParams.has('reg_ip')) return;
 
             const ua = navigator.userAgent || '';
@@ -624,29 +625,46 @@ def registrar_visita_ip():
             const disp = /mobile|android|iphone|ipad/.test(uaL) ? 'Móvil / Tablet' : 'PC / Escritorio';
             const nav = uaL.includes('edg/') ? 'Edge' : (uaL.includes('chrome/') ? 'Chrome' : (uaL.includes('safari/') ? 'Safari' : (uaL.includes('firefox/') ? 'Firefox' : 'Otro')));
 
-            let ip = 'Desconocida';
-            let loc = 'No disponible';
+            let ip = '';
+            let loc = '';
             try {
-                const res = await fetch('https://' + 'ipapi.' + 'co' + '/json/');
-                if (res.ok) {
-                    const g = await res.json();
-                    ip = g.ip || ip;
-                    const partes = [g.city, g.region, g.country_name].filter(Boolean);
-                    loc = partes.join(', ') + (g.org ? ' (' + g.org + ')' : '');
+                const u1 = 'https://' + 'api.' + 'ipify.' + 'org' + '?format=json';
+                const r1 = await fetch(u1);
+                if (r1.ok) {
+                    const j1 = await r1.json();
+                    ip = j1.ip || '';
                 }
             } catch (e) {}
 
-            const pUrl = new URL(window.parent.location.href);
+            if (ip) {
+                try {
+                    const u2 = 'https://' + 'ipwho.' + 'is/' + ip;
+                    const r2 = await fetch(u2);
+                    if (r2.ok) {
+                        const g = await r2.json();
+                        if (g.success) {
+                            const partes = [g.city, g.region, g.country].filter(Boolean);
+                            const isp = (g.connection && g.connection.isp) ? g.connection.isp : '';
+                            loc = partes.join(', ') + (isp ? ' (' + isp + ')' : '');
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            if (!ip) return;
+
+            const pUrl = new URL(topWin.location.href);
             pUrl.searchParams.set('reg_ip', ip);
-            pUrl.searchParams.set('reg_loc', loc);
+            pUrl.searchParams.set('reg_loc', loc || 'Ubicación no disponible');
             pUrl.searchParams.set('reg_disp', disp);
             pUrl.searchParams.set('reg_so', so);
             pUrl.searchParams.set('reg_nav', nav);
-            window.parent.location.replace(pUrl.toString());
+            topWin.location.replace(pUrl.toString());
         } catch (err) {}
     })();
     </script>
     """, height=0, width=0)
+
 
 registrar_visita_ip()
 
