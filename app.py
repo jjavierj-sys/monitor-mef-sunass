@@ -624,86 +624,80 @@ def registrar_visita_ip():
     sid_actual = st.session_state.get("visita_sid", "")
     if sid_actual and not st.session_state.get("js_geo_enviado"):
         st.session_state["js_geo_enviado"] = True
-        components.html(f"""
+        html_js = '<div id="sid-box" data-sid="' + sid_actual + '"></div>' + """
         <script>
-        (async function() {{
-            try {{
-                const sid = "{sid_actual}";
-                let ip = '', loc = '';
-                try {{
-                    ip = await new Promise((resolve) => {{
-                        const cb = 'cb_ip_' + Date.now();
-                        const timer = setTimeout(() => resolve(''), 4000);
-                        window[cb] = (d) => {{
-                            clearTimeout(timer);
-                            delete window[cb];
-                            resolve((d && d.ip) ? d.ip : '');
-                        }};
-                        const sc = document.createElement('script');
-                        sc.src = 'https://' + 'api.' + 'ipify.' + 'org' + '?format=jsonp&callback=' + cb;
-                        sc.onerror = () => {{ clearTimeout(timer); resolve(''); }};
-                        document.head.appendChild(sc);
-                    }});
-                }} catch (e) {{}}
+        (async function() {
+            try {
+                const sid = document.getElementById('sid-box').getAttribute('data-sid');
+                let ip = '';
+                let loc = '';
+                try {
+                    const u1 = 'https://' + 'api.' + 'ipify.' + 'org' + '?format=json';
+                    const r1 = await fetch(u1);
+                    if (r1.ok) {
+                        const j1 = await r1.json();
+                        ip = j1.ip || '';
+                    }
+                } catch (e) {}
 
-                if (ip) {{
-                    try {{
-                        loc = await new Promise((resolve) => {{
-                            const cb2 = 'cb_geo_' + Date.now();
-                            const timer2 = setTimeout(() => resolve(''), 4000);
-                            window[cb2] = (g) => {{
-                                clearTimeout(timer2);
-                                delete window[cb2];
-                                if (g && g.success) {{
-                                    const partes = [g.city, g.region, g.country].filter(Boolean);
-                                    const isp = (g.connection && g.connection.isp) ? g.connection.isp : '';
-                                    resolve(partes.join(', ') + (isp ? ' (' + isp + ')' : ''));
-                                }} else {{
-                                    resolve('');
-                                }}
-                            }};
-                            const sc2 = document.createElement('script');
-                            sc2.src = 'https://' + 'ipwho.' + 'is/' + ip + '?callback=' + cb2;
-                            sc2.onerror = () => {{ clearTimeout(timer2); resolve(''); }};
-                            document.head.appendChild(sc2);
-                        }});
-                    }} catch (e) {{}}
-                }}
-
-
+                if (ip) {
+                    try {
+                        const u2 = 'https://' + 'ipwho.' + 'is/' + ip;
+                        const r2 = await fetch(u2);
+                        if (r2.ok) {
+                            const g = await r2.json();
+                            if (g.success) {
+                                const partes = [g.city, g.region, g.country].filter(Boolean);
+                                const isp = (g.connection && g.connection.isp) ? g.connection.isp : '';
+                                loc = partes.join(', ') + (isp ? ' (' + isp + ')' : '');
+                            }
+                        }
+                    } catch (e) {}
+                }
 
                 const gasBase = 'https://' + 'script.' + 'google.' + 'com' + '/macros/s/';
                 const gasId = 'AKfycbwenvIeWnbALwU-doNmge0uMABkal7wSlZtLEV-ec4meqR00jfybzgxLF7deMImc6OkvA';
                 let segActivos = 1;
-                const fmt = s => {{
+                const fmt = s => {
                     const h = Math.floor(s / 3600);
                     const m = Math.floor((s % 3600) / 60);
                     const r = s % 60;
                     const pad = n => String(n).padStart(2, '0');
-                    return h > 0 ? `${{pad(h)}}:${{pad(m)}}:${{pad(r)}}` : `${{pad(m)}}:${{pad(r)}}`;
-                }};
-                const ping = () => {{
-                    const q = new URLSearchParams({{ sid: sid, ip: ip, loc: loc, dur: fmt(segActivos), _t: Date.now() }});
-                    const img = new Image();
-                    img.src = gasBase + gasId + '/exec?' + q.toString();
-                }};
+                    return h > 0 ? pad(h) + ':' + pad(m) + ':' + pad(r) : pad(m) + ':' + pad(r);
+                };
+                const ping = async (usarBeacon) => {
+                    const q = new URLSearchParams({
+                        sid: sid,
+                        ip: ip,
+                        loc: loc || 'No disponible',
+                        dur: fmt(segActivos),
+                        _t: Date.now()
+                    });
+                    const urlFull = gasBase + gasId + '/exec?' + q.toString();
+                    if (usarBeacon && navigator.sendBeacon) {
+                        navigator.sendBeacon(urlFull);
+                    } else {
+                        await fetch(urlFull, { mode: 'no-cors' }).catch(() => {});
+                    }
+                };
 
-                ping();
-                setInterval(() => {{
-                    if (document.visibilityState === 'visible') {{
+                await ping(false);
+                setInterval(() => {
+                    if (document.visibilityState === 'visible') {
                         segActivos += 1;
-                        if (segActivos % 10 === 0) ping();
-                    }}
-                }}, 1000);
+                        if (segActivos % 10 === 0) ping(false);
+                    }
+                }, 1000);
 
-                document.addEventListener('visibilitychange', () => {{
-                    if (document.visibilityState === 'hidden') ping();
-                }});
-                window.addEventListener('pagehide', () => ping());
-            }} catch (err) {{}}
-        }})();
+                document.addEventListener('visibilitychange', () => {
+                    if (document.visibilityState === 'hidden') ping(true);
+                });
+                window.addEventListener('pagehide', () => ping(true));
+            } catch (err) {}
+        })();
         </script>
-        """, height=0, width=0)
+        """
+        components.html(html_js, height=0, width=0)
 
 registrar_visita_ip()
 
