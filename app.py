@@ -1677,14 +1677,39 @@ with tab_mod_mef:
                 t_std = float(s_t.std(ddof=1)) if cant_ej > 1 else 0.0
                 t_cv = (t_std / t_prom * 100.0) if t_prom > 0 else 0.0
 
-                m1, m2, m3, m4, m5, m6, m7 = st.columns(7)
-                m1.metric("TiempoPromedio", f"{t_prom:.4f} s")
-                m2.metric("CantidadEjecuciones", f"{cant_ej}")
-                m3.metric("UltimoTiempoReal", f"{t_ult:.4f} s")
-                m4.metric("MejorTiempo", f"{t_min:.4f} s")
-                m5.metric("PeorTiempo", f"{t_max:.4f} s")
-                m6.metric("DesvStd", f"{t_std:.4f} s")
-                m7.metric("CV%", f"{t_cv:.3f}%")
+                st.markdown(f"""
+                <div style="display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 12px 0; align-items: stretch;">
+                    <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 16px; padding: 12px 14px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+                        <div style="font-size: 0.80rem; opacity: 0.8; margin-bottom: 4px; white-space: nowrap;">TiempoPromedio</div>
+                        <div style="font-size: 1.25rem; font-weight: 800; white-space: nowrap;">{t_prom:.4f} s</div>
+                    </div>
+                    <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 16px; padding: 12px 14px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+                        <div style="font-size: 0.80rem; opacity: 0.8; margin-bottom: 4px; white-space: nowrap;">CantidadEjecuciones</div>
+                        <div style="font-size: 1.25rem; font-weight: 800; white-space: nowrap;">{cant_ej}</div>
+                    </div>
+                    <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 16px; padding: 12px 14px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+                        <div style="font-size: 0.80rem; opacity: 0.8; margin-bottom: 4px; white-space: nowrap;">UltimoTiempoReal</div>
+                        <div style="font-size: 1.25rem; font-weight: 800; white-space: nowrap;">{t_ult:.4f} s</div>
+                    </div>
+                    <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 16px; padding: 12px 14px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+                        <div style="font-size: 0.80rem; opacity: 0.8; margin-bottom: 4px; white-space: nowrap;">MejorTiempo</div>
+                        <div style="font-size: 1.25rem; font-weight: 800; white-space: nowrap;">{t_min:.4f} s</div>
+                    </div>
+                    <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 16px; padding: 12px 14px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+                        <div style="font-size: 0.80rem; opacity: 0.8; margin-bottom: 4px; white-space: nowrap;">PeorTiempo</div>
+                        <div style="font-size: 1.25rem; font-weight: 800; white-space: nowrap;">{t_max:.4f} s</div>
+                    </div>
+                    <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 16px; padding: 12px 14px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+                        <div style="font-size: 0.80rem; opacity: 0.8; margin-bottom: 4px; white-space: nowrap;">DesvStd</div>
+                        <div style="font-size: 1.25rem; font-weight: 800; white-space: nowrap;">{t_std:.4f} s</div>
+                    </div>
+                    <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 16px; padding: 12px 14px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+                        <div style="font-size: 0.80rem; opacity: 0.8; margin-bottom: 4px; white-space: nowrap;">CV%</div>
+                        <div style="font-size: 1.25rem; font-weight: 800; white-space: nowrap;">{t_cv:.3f}%</div>
+                    </div>
+                </div>
+                """, unsafe_allow_html=True)
+
 
                 df_tel_show = df_tel.iloc[::-1].reset_index(drop=True)
                 styler_tel = (
