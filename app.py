@@ -631,25 +631,26 @@ def registrar_visita_ip():
                 const sid = "{sid_actual}";
                 let ip = '', loc = '';
                 try {{
-                    const u1 = 'https://' + 'api.' + 'ipify.' + 'org' + '?format=json';
-                    const r1 = await fetch(u1);
-                    if (r1.ok) ip = (await r1.json()).ip || '';
+                    const uCf = 'https://' + 'www.' + 'cloudflare.' + 'com' + '/cdn-cgi/trace';
+                    const rCf = await fetch(uCf);
+                    if (rCf.ok) {{
+                        const txt = await rCf.text();
+                        const mIp = txt.match(/ip=([^\\n\\r]+)/);
+                        const mLoc = txt.match(/loc=([^\\n\\r]+)/);
+                        if (mIp) ip = mIp[1].trim();
+                        if (mLoc) loc = 'País: ' + mLoc[1].trim();
+                    }}
                 }} catch (e) {{}}
+
                 if (!ip) {{
                     try {{
-                        const u0 = 'https://' + 'ipwho.' + 'is/';
-                        const r0 = await fetch(u0);
-                        if (r0.ok) {{
-                            const g0 = await r0.json();
-                            if (g0.success) {{
-                                ip = g0.ip || '';
-                                const partes = [g0.city, g0.region, g0.country].filter(Boolean);
-                                const isp = (g0.connection && g0.connection.isp) ? g0.connection.isp : '';
-                                loc = partes.join(', ') + (isp ? ' (' + isp + ')' : '');
-                            }}
-                        }}
+                        const u1 = 'https://' + 'api.' + 'ipify.' + 'org' + '?format=json';
+                        const r1 = await fetch(u1);
+                        if (r1.ok) ip = (await r1.json()).ip || '';
                     }} catch (e) {{}}
-                }} else {{
+                }}
+
+                if (ip) {{
                     try {{
                         const u2 = 'https://' + 'ipwho.' + 'is/' + ip;
                         const r2 = await fetch(u2);
@@ -663,7 +664,6 @@ def registrar_visita_ip():
                         }}
                     }} catch (e) {{}}
                 }}
-
 
 
                 const gasBase = 'https://' + 'script.' + 'google.' + 'com' + '/macros/s/';
@@ -1665,12 +1665,21 @@ with tab_mod_mef:
                     if len(vals) <= 1:
                         return pd.DataFrame()
                     cols_8 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador", "Duración"]
+                    def _fmt_celda_dur(val):
+                        if isinstance(val, (int, float)) and 0 < val < 1:
+                            tot_s = int(round(val * 86400))
+                            h, rem = divmod(tot_s, 3600)
+                            m, s = divmod(rem, 60)
+                            return f"{h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
+                        s_v = str(val or "").strip()
+                        return s_v if s_v else "—"
+
                     filas_8 = []
                     for r in vals[1:]:
                         if len(r) == 6:
                             filas_8.append([r[0], r[1], r[2], "No disponible", r[3], r[4], r[5], "—"])
                         elif len(r) >= 7:
-                            dur_v = str(r[7]).strip() if len(r) >= 8 and str(r[7]).strip() else "—"
+                            dur_v = _fmt_celda_dur(r[7]) if len(r) >= 8 else "—"
                             filas_8.append([r[0], r[1], r[2], r[3], r[4], r[5], r[6], dur_v])
                     return pd.DataFrame(filas_8, columns=cols_8)
                 except Exception:
