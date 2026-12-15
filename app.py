@@ -571,13 +571,14 @@ def registrar_visita_ip():
     if "reg_ip" in qp and not st.session_state.get("ip_registrada_ok"):
         try:
             ip_pub = str(qp.get("reg_ip", "")).strip()
-            ubic_txt = str(qp.get("reg_loc", "No disponible")).strip()
+            ubic_txt = str(qp.get("reg_loc", "No disponible")).strip() or "No disponible"
             disp = str(qp.get("reg_disp", "PC / Escritorio")).strip()
             so = str(qp.get("reg_so", "Otro SO")).strip()
             nav = str(qp.get("reg_nav", "Otro")).strip()
             ahora_lima = pd.Timestamp.now(tz="America/Lima").strftime("%d/%m/%Y %I:%M:%S %p")
 
             wb = conectar_gsheets()
+            headers_7 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador"]
             try:
                 ws = wb.worksheet("Visitas_IP")
                 vals = ws.get_all_values()
@@ -586,16 +587,28 @@ def registrar_visita_ip():
                 vals = []
 
             if not vals:
-                ws.update([["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador"]], value_input_option="RAW")
+                ws.update([headers_7], value_input_option="RAW")
                 num_v = 1
             else:
-                if len(vals[0]) < 7:
-                    ws.update("A1:G1", [["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador"]], value_input_option="RAW")
-                num_v = len(vals)
+                filas_norm = [headers_7]
+                necesita_fix = (len(vals[0]) < 7)
+                for r in vals[1:]:
+                    if len(r) == 6:
+                        filas_norm.append([r[0], r[1], r[2], "No disponible", r[3], r[4], r[5]])
+                        necesita_fix = True
+                    elif len(r) >= 7:
+                        filas_norm.append(r[:7])
+                if necesita_fix:
+                    ws.clear()
+                    ws.update(filas_norm, value_input_option="USER_ENTERED")
+                    num_v = len(filas_norm)
+                else:
+                    num_v = len(vals)
 
             ws.append_row([num_v, ahora_lima, ip_pub, ubic_txt, disp, so, nav], value_input_option="USER_ENTERED")
             st.session_state["ip_registrada_ok"] = True
-            leer_visitas_ip.clear() if "leer_visitas_ip" in globals() else None
+            if "leer_visitas_ip" in globals():
+                leer_visitas_ip.clear()
         except Exception:
             pass
         st.query_params.clear()
@@ -609,10 +622,6 @@ def registrar_visita_ip():
     <script>
     (async function() {
         try {
-            const topWin = window.top || window.parent;
-            const urlParams = new URLSearchParams(topWin.location.search);
-            if (urlParams.has('reg_ip')) return;
-
             const ua = navigator.userAgent || '';
             const uaL = ua.toLowerCase();
             let so = 'Otro SO';
@@ -652,21 +661,28 @@ def registrar_visita_ip():
             }
 
             if (!ip) return;
+            const refUrl = document.referrer || '';
+            if (!refUrl || refUrl.includes('reg_ip=')) return;
 
-            const pUrl = new URL(topWin.location.href);
+            const pUrl = new URL(refUrl);
             pUrl.searchParams.set('reg_ip', ip);
-            pUrl.searchParams.set('reg_loc', loc || 'Ubicación no disponible');
+            pUrl.searchParams.set('reg_loc', loc || 'No disponible');
             pUrl.searchParams.set('reg_disp', disp);
             pUrl.searchParams.set('reg_so', so);
             pUrl.searchParams.set('reg_nav', nav);
-            topWin.location.replace(pUrl.toString());
+
+            const a = document.createElement('a');
+            a.href = pUrl.toString();
+            a.target = '_top';
+            document.body.appendChild(a);
+            a.click();
         } catch (err) {}
     })();
     </script>
     """, height=0, width=0)
 
-
 registrar_visita_ip()
+
 
 
 
