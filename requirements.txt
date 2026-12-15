@@ -8,3 +8,4 @@ altair
 xlrd
 beautifulsoup4
 lxml
+streamlit-js-eval
