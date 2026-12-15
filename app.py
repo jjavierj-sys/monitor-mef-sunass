@@ -1508,120 +1508,137 @@ with tab_mod_mef:
 
 
     with tab_config_mef:
-        c_btn_mef, c_info_mef = st.columns([1.15, 2.85])
-        with c_btn_mef:
-            if st.button("🚀 Actualizar Todo MEF", type="primary", use_container_width=True, key="btn_run_mef_cfg"):
-                with st.spinner("Consultando las 24 combinaciones en Consulta Amigable (MEF) y actualizando Google Sheets..."):
-                    ok_m, msg_m = ejecutar_actualizacion_mef_completa()
-                    if ok_m:
-                        st.cache_data.clear()
-                        st.session_state.pop("fecha_sel", None)
-                        st.success(msg_m)
+        clave_correcta = str(st.secrets.get("admin_pass", "")).strip()
+        if not clave_correcta or not st.session_state.get("config_autorizado", False):
+            st.info("🔒 Sección confidencial: contiene controles de sincronización, telemetría y auditoría de accesos.")
+            c_pwd, c_ent, _ = st.columns([1.4, 0.7, 2.0])
+            with c_pwd:
+                pwd_ing = st.text_input("Clave de administrador", type="password", key="input_pwd_cfg", label_visibility="collapsed", placeholder="Ingresa clave de administrador...")
+            with c_ent:
+                if st.button("🔓 Desbloquear", type="primary", use_container_width=True, key="btn_unlock_cfg"):
+                    if clave_correcta and pwd_ing == clave_correcta:
+                        st.session_state["config_autorizado"] = True
                         st.rerun()
                     else:
-                        st.error(msg_m)
-        with c_info_mef:
-            st.caption("Ejecuta la extracción en paralelo desde Consulta Amigable (MEF), actualiza `tblHistorico`, `tblMensual` y `MEF_Consolidado_Unico`, y registra la telemetría de tiempos en `Config_Ejecuciones`.")
-
-        @st.cache_data(ttl=300)
-        def leer_telemetria_mef():
-            wb_t = conectar_gsheets()
-            try:
-                regs_t = wb_t.worksheet("Config_Ejecuciones").get_all_records(value_render_option="UNFORMATTED_VALUE")
-                return pd.DataFrame(regs_t) if regs_t else pd.DataFrame()
-            except Exception:
-                return pd.DataFrame()
-
-        df_tel = leer_telemetria_mef()
-        if df_tel.empty or "Tiempo (s)" not in df_tel.columns:
-            st.info("Aún no hay ejecuciones registradas en la nube. Presiona **🚀 Actualizar Todo MEF** para iniciar la bitácora.")
+                        st.error("Clave incorrecta.")
         else:
-            df_tel["Tiempo (s)"] = pd.to_numeric(df_tel["Tiempo (s)"], errors="coerce").dropna()
-            s_t = df_tel["Tiempo (s)"]
-            cant_ej = int(len(s_t))
-            t_prom = float(s_t.mean()) if cant_ej > 0 else 0.0
-            t_ult = float(s_t.iloc[-1]) if cant_ej > 0 else 0.0
-            t_min = float(s_t.min()) if cant_ej > 0 else 0.0
-            t_max = float(s_t.max()) if cant_ej > 0 else 0.0
-            t_std = float(s_t.std(ddof=1)) if cant_ej > 1 else 0.0
-            t_cv = (t_std / t_prom * 100.0) if t_prom > 0 else 0.0
+            c_btn_mef, c_lock_mef, c_info_mef = st.columns([1.15, 0.75, 2.1])
+            with c_btn_mef:
+                if st.button("🚀 Actualizar Todo MEF", type="primary", use_container_width=True, key="btn_run_mef_cfg"):
+                    with st.spinner("Consultando las 24 combinaciones en Consulta Amigable (MEF) y actualizando Google Sheets..."):
+                        ok_m, msg_m = ejecutar_actualizacion_mef_completa()
+                        if ok_m:
+                            st.cache_data.clear()
+                            st.session_state.pop("fecha_sel", None)
+                            st.success(msg_m)
+                            st.rerun()
+                        else:
+                            st.error(msg_m)
+            with c_lock_mef:
+                if st.button("🔒 Bloquear", use_container_width=True, key="btn_lock_cfg"):
+                    st.session_state["config_autorizado"] = False
+                    st.rerun()
+            with c_info_mef:
+                st.caption("Extracción en paralelo desde Consulta Amigable (MEF) y telemetría en `Config_Ejecuciones`.")
 
-            m1, m2, m3, m4, m5, m6, m7 = st.columns(7)
-            m1.metric("TiempoPromedio", f"{t_prom:.4f} s")
-            m2.metric("CantidadEjecuciones", f"{cant_ej}")
-            m3.metric("UltimoTiempoReal", f"{t_ult:.4f} s")
-            m4.metric("MejorTiempo", f"{t_min:.4f} s")
-            m5.metric("PeorTiempo", f"{t_max:.4f} s")
-            m6.metric("DesvStd", f"{t_std:.4f} s")
-            m7.metric("CV%", f"{t_cv:.3f}%")
-
-            df_tel_show = df_tel.iloc[::-1].reset_index(drop=True)
-            styler_tel = (
-                df_tel_show.style
-                .format({"Tiempo (s)": "{:.6f}"})
-                .set_table_styles([
-                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
-                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important")]},
-                    {"selector": "td", "props": [("padding", "6px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
-                ])
-            )
-            st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-top: 8px;'>{styler_tel.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
-
-    
-        st.markdown("---")
-
-        @st.cache_data(ttl=30)
-        def leer_visitas_ip():
-            wb_v = conectar_gsheets()
-            try:
-                vals = wb_v.worksheet("Visitas_IP").get_all_values(value_render_option="UNFORMATTED_VALUE")
-                if len(vals) <= 1:
+            @st.cache_data(ttl=300)
+            def leer_telemetria_mef():
+                wb_t = conectar_gsheets()
+                try:
+                    regs_t = wb_t.worksheet("Config_Ejecuciones").get_all_records(value_render_option="UNFORMATTED_VALUE")
+                    return pd.DataFrame(regs_t) if regs_t else pd.DataFrame()
+                except Exception:
                     return pd.DataFrame()
-                cols_7 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador"]
-                filas_7 = []
-                for r in vals[1:]:
-                    if len(r) == 6 or (len(r) >= 6 and str(r[6]).strip() == ""):
-                        filas_7.append([r[0], r[1], r[2], "No disponible", r[3], r[4], r[5]])
-                    elif len(r) >= 7:
-                        filas_7.append(r[:7])
-                return pd.DataFrame(filas_7, columns=cols_7)
-            except Exception:
-                return pd.DataFrame()
 
-        c_tit_ip, c_btn_ip = st.columns([3.5, 1.0])
-        with c_tit_ip:
-            st.markdown("#### 🌐 Bitácora de Conexiones (IP Pública y Dispositivos)")
-        with c_btn_ip:
-            if st.button("🔄 Refrescar Bitácora", key="btn_ref_ips", use_container_width=True):
-                leer_visitas_ip.clear()
-                st.rerun()
+            df_tel = leer_telemetria_mef()
+            if df_tel.empty or "Tiempo (s)" not in df_tel.columns:
+                st.info("Aún no hay ejecuciones registradas en la nube. Presiona **🚀 Actualizar Todo MEF** para iniciar la bitácora.")
+            else:
+                df_tel["Tiempo (s)"] = pd.to_numeric(df_tel["Tiempo (s)"], errors="coerce").dropna()
+                s_t = df_tel["Tiempo (s)"]
+                cant_ej = int(len(s_t))
+                t_prom = float(s_t.mean()) if cant_ej > 0 else 0.0
+                t_ult = float(s_t.iloc[-1]) if cant_ej > 0 else 0.0
+                t_min = float(s_t.min()) if cant_ej > 0 else 0.0
+                t_max = float(s_t.max()) if cant_ej > 0 else 0.0
+                t_std = float(s_t.std(ddof=1)) if cant_ej > 1 else 0.0
+                t_cv = (t_std / t_prom * 100.0) if t_prom > 0 else 0.0
 
-        df_ips = leer_visitas_ip()
+                m1, m2, m3, m4, m5, m6, m7 = st.columns(7)
+                m1.metric("TiempoPromedio", f"{t_prom:.4f} s")
+                m2.metric("CantidadEjecuciones", f"{cant_ej}")
+                m3.metric("UltimoTiempoReal", f"{t_ult:.4f} s")
+                m4.metric("MejorTiempo", f"{t_min:.4f} s")
+                m5.metric("PeorTiempo", f"{t_max:.4f} s")
+                m6.metric("DesvStd", f"{t_std:.4f} s")
+                m7.metric("CV%", f"{t_cv:.3f}%")
 
-        if df_ips.empty:
-            st.info("Aún no hay conexiones registradas en `Visitas_IP`. Recarga la página para capturar la primera sesión.")
-        else:
-            tot_vis = len(df_ips)
-            ips_unicas = df_ips["IP Pública"].nunique() if "IP Pública" in df_ips.columns else 0
-            ult_ip = str(df_ips["IP Pública"].iloc[-1]) if "IP Pública" in df_ips.columns else "-"
-            ult_ubic = str(df_ips["Ubicación / ISP"].iloc[-1]) if "Ubicación / ISP" in df_ips.columns and str(df_ips["Ubicación / ISP"].iloc[-1]).strip() else f"{df_ips['Dispositivo'].iloc[-1]} ({df_ips['Sistema Operativo'].iloc[-1]})"
+                df_tel_show = df_tel.iloc[::-1].reset_index(drop=True)
+                styler_tel = (
+                    df_tel_show.style
+                    .format({"Tiempo (s)": "{:.6f}"})
+                    .set_table_styles([
+                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important")]},
+                        {"selector": "td", "props": [("padding", "6px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                    ])
+                )
+                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-top: 8px;'>{styler_tel.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
-            v1, v2, v3, v4 = st.columns([0.8, 0.9, 1.0, 1.8])
-            v1.metric("Total Sesiones", f"{tot_vis:,}")
-            v2.metric("IPs Únicas", f"{ips_unicas:,}")
-            v3.metric("Última IP", ult_ip)
-            v4.metric("Última Ubicación / Red", ult_ubic)
+            st.markdown("---")
 
-            df_ips_show = df_ips.iloc[::-1].reset_index(drop=True)
-            styler_ips = (
-                df_ips_show.style
-                .set_table_styles([
-                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
-                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important")]},
-                    {"selector": "td", "props": [("padding", "6px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
-                ])
-            )
-            st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-top: 8px;'>{styler_ips.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+            @st.cache_data(ttl=30)
+            def leer_visitas_ip():
+                wb_v = conectar_gsheets()
+                try:
+                    vals = wb_v.worksheet("Visitas_IP").get_all_values(value_render_option="UNFORMATTED_VALUE")
+                    if len(vals) <= 1:
+                        return pd.DataFrame()
+                    cols_7 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador"]
+                    filas_7 = []
+                    for r in vals[1:]:
+                        if len(r) == 6 or (len(r) >= 6 and str(r[6]).strip() == ""):
+                            filas_7.append([r[0], r[1], r[2], "No disponible", r[3], r[4], r[5]])
+                        elif len(r) >= 7:
+                            filas_7.append(r[:7])
+                    return pd.DataFrame(filas_7, columns=cols_7)
+                except Exception:
+                    return pd.DataFrame()
+
+            c_tit_ip, c_btn_ip = st.columns([3.5, 1.0])
+            with c_tit_ip:
+                st.markdown("#### 🌐 Bitácora de Conexiones (IP Pública y Dispositivos)")
+            with c_btn_ip:
+                if st.button("🔄 Refrescar Bitácora", key="btn_ref_ips", use_container_width=True):
+                    leer_visitas_ip.clear()
+                    st.rerun()
+
+            df_ips = leer_visitas_ip()
+            if df_ips.empty:
+                st.info("Aún no hay conexiones registradas en `Visitas_IP`. Recarga la página para capturar la primera sesión.")
+            else:
+                tot_vis = len(df_ips)
+                ips_unicas = df_ips["IP Pública"].nunique() if "IP Pública" in df_ips.columns else 0
+                ult_ip = str(df_ips["IP Pública"].iloc[-1]) if "IP Pública" in df_ips.columns else "-"
+                ult_ubic = str(df_ips["Ubicación / ISP"].iloc[-1]) if "Ubicación / ISP" in df_ips.columns and str(df_ips["Ubicación / ISP"].iloc[-1]).strip() else f"{df_ips['Dispositivo'].iloc[-1]} ({df_ips['Sistema Operativo'].iloc[-1]})"
+
+                v1, v2, v3, v4 = st.columns([0.8, 0.9, 1.0, 1.8])
+                v1.metric("Total Sesiones", f"{tot_vis:,}")
+                v2.metric("IPs Únicas", f"{ips_unicas:,}")
+                v3.metric("Última IP", ult_ip)
+                v4.metric("Última Ubicación / Red", ult_ubic)
+
+                df_ips_show = df_ips.iloc[::-1].reset_index(drop=True)
+                styler_ips = (
+                    df_ips_show.style
+                    .set_table_styles([
+                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important")]},
+                        {"selector": "td", "props": [("padding", "6px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                    ])
+                )
+                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-top: 8px;'>{styler_ips.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
     
     
     @st.cache_data(ttl=600)
