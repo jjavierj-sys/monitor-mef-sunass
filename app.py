@@ -577,7 +577,6 @@ def registrar_visita_ip():
     wb = conectar_gsheets()
     headers_9 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador", "Duración", "SID"]
 
-    # Si la sesión ya está registrada, actualizar solo la duración transcurrida
     if st.session_state.get("visita_fila_gs"):
         try:
             t0_v = st.session_state.get("visita_t0", ahora_ts)
@@ -587,88 +586,103 @@ def registrar_visita_ip():
                 st.session_state["visita_ult_ping"] = ahora_ts
         except Exception:
             pass
-        return
-
-    try:
-        hdrs = dict(st.context.headers)
-        # Buscar la primera IP pública no privada en las cabeceras del proxy
-        candidatos_ip = []
-        for h_key in ["Cf-Connecting-Ip", "True-Client-Ip", "X-Real-Ip", "X-Client-Ip", "X-Forwarded-For"]:
-            val_h = hdrs.get(h_key, "") or hdrs.get(h_key.lower(), "")
-            if val_h:
-                candidatos_ip.extend([x.strip() for x in str(val_h).split(",") if x.strip()])
-
-        ip_pub = ""
-        for cand in candidatos_ip:
-            if not cand.startswith(("10.", "192.168.", "127.", "172.16.", "172.17.", "172.18.", "172.19.", "172.2", "172.30.", "172.31.")):
-                ip_pub = cand
-                break
-        if not ip_pub:
-            ip_pub = candidatos_ip[0] if candidatos_ip else "Red Privada / Proxy"
-
-        ua = hdrs.get("User-Agent", "") or hdrs.get("user-agent", "")
-        ua_l = ua.lower()
-
-        if "windows nt 10" in ua_l:
-            so = "Windows 10/11"
-        elif "android" in ua_l:
-            so = "Android"
-        elif "iphone" in ua_l or "ipad" in ua_l:
-            so = "iOS / iPadOS"
-        elif "mac os" in ua_l:
-            so = "macOS"
-        elif "linux" in ua_l:
-            so = "Linux"
-        else:
-            so = "Otro SO"
-
-        disp = "Móvil / Tablet" if any(k in ua_l for k in ["mobile", "android", "iphone", "ipad"]) else "PC / Escritorio"
-        nav = "Edge" if "edg/" in ua_l else ("Chrome" if "chrome/" in ua_l else ("Safari" if "safari/" in ua_l else ("Firefox" if "firefox/" in ua_l else "Otro")))
-
-        pais_cf = hdrs.get("Cf-Ipcountry", "") or hdrs.get("cf-ipcountry", "")
-        ubic_txt = f"País: {pais_cf}" if pais_cf else "No disponible"
-        if ip_pub and not ip_pub.startswith(("10.", "192.168.", "127.", "Red Privada")):
-            try:
-                host_geo = "ipwho." + "is"
-                r_geo = requests.get(f"https://{host_geo}/{ip_pub}", timeout=3)
-                if r_geo.status_code == 200:
-                    g = r_geo.json()
-                    if g.get("success"):
-                        partes = [g.get("city"), g.get("region"), g.get("country")]
-                        loc = ", ".join([x for x in partes if x])
-                        isp = g.get("connection", {}).get("isp", "")
-                        ubic_txt = f"{loc} ({isp})" if isp else loc
-            except Exception:
-                pass
-
-        ahora_lima = pd.Timestamp.now(tz="America/Lima").strftime("%d/%m/%Y %I:%M:%S %p")
-        sid_py = f"py_{int(ahora_ts)}"
-
+    else:
         try:
-            ws = wb.worksheet("Visitas_IP")
-            vals = ws.get_all_values()
-        except gspread.WorksheetNotFound:
-            ws = wb.add_worksheet(title="Visitas_IP", rows=1000, cols=9)
-            vals = []
+            hdrs = dict(st.context.headers)
+            ua = hdrs.get("User-Agent", "") or hdrs.get("user-agent", "")
+            ua_l = ua.lower()
+            so = "Windows 10/11" if "windows nt 10" in ua_l else ("Android" if "android" in ua_l else ("iOS / iPadOS" if ("iphone" in ua_l or "ipad" in ua_l) else ("macOS" if "mac os" in ua_l else ("Linux" if "linux" in ua_l else "Otro SO"))))
+            disp = "Móvil / Tablet" if any(k in ua_l for k in ["mobile", "android", "iphone", "ipad"]) else "PC / Escritorio"
+            nav = "Edge" if "edg/" in ua_l else ("Chrome" if "chrome/" in ua_l else ("Safari" if "safari/" in ua_l else ("Firefox" if "firefox/" in ua_l else "Otro")))
 
-        if not vals:
-            ws.update([headers_9], value_input_option="RAW")
-            fila_nueva = 2
-            num_v = 1
-        else:
-            if len(vals[0]) < 9:
-                ws.update("A1:I1", [headers_9], value_input_option="RAW")
-            fila_nueva = len(vals) + 1
-            num_v = len(vals)
+            ahora_lima = pd.Timestamp.now(tz="America/Lima").strftime("%d/%m/%Y %I:%M:%S %p")
+            sid_py = f"py_{int(ahora_ts * 1000)}"
 
-        ws.append_row([num_v, ahora_lima, ip_pub, ubic_txt, disp, so, nav, "00:01", sid_py], value_input_option="USER_ENTERED")
-        st.session_state["visita_fila_gs"] = fila_nueva
-        st.session_state["visita_t0"] = ahora_ts
-        st.session_state["visita_ult_ping"] = ahora_ts
-    except Exception:
-        pass
+            try:
+                ws = wb.worksheet("Visitas_IP")
+                vals = ws.get_all_values()
+            except gspread.WorksheetNotFound:
+                ws = wb.add_worksheet(title="Visitas_IP", rows=1000, cols=9)
+                vals = []
+
+            if not vals:
+                ws.update([headers_9], value_input_option="RAW")
+                fila_nueva, num_v = 2, 1
+            else:
+                if len(vals[0]) < 9:
+                    ws.update("A1:I1", [headers_9], value_input_option="RAW")
+                fila_nueva, num_v = len(vals) + 1, len(vals)
+
+            ws.append_row([num_v, ahora_lima, "Obteniendo IP...", "No disponible", disp, so, nav, "00:01", sid_py], value_input_option="USER_ENTERED")
+            st.session_state["visita_fila_gs"] = fila_nueva
+            st.session_state["visita_sid"] = sid_py
+            st.session_state["visita_t0"] = ahora_ts
+            st.session_state["visita_ult_ping"] = ahora_ts
+        except Exception:
+            pass
+
+    sid_actual = st.session_state.get("visita_sid", "")
+    if sid_actual and not st.session_state.get("js_geo_enviado"):
+        st.session_state["js_geo_enviado"] = True
+        components.html(f"""
+        <script>
+        (async function() {{
+            try {{
+                const sid = "{sid_actual}";
+                let ip = '', loc = '';
+                try {{
+                    const r1 = await fetch('https://' + 'api.' + 'ipify.' + 'org' + '?format=json');
+                    if (r1.ok) ip = (await r1.json()).ip || '';
+                }} catch (e) {{}}
+                if (ip) {{
+                    try {{
+                        const r2 = await fetch('https://' + 'ipwho.' + 'is/' + ip);
+                        if (r2.ok) {{
+                            const g = await r2.json();
+                            if (g.success) {{
+                                const partes = [g.city, g.region, g.country].filter(Boolean);
+                                const isp = (g.connection && g.connection.isp) ? g.connection.isp : '';
+                                loc = partes.join(', ') + (isp ? ' (' + isp + ')' : '');
+                            }}
+                        }}
+                    }} catch (e) {{}}
+                }}
+                const gasBase = 'https://' + 'script.' + 'google.' + 'com' + '/macros/s/';
+                const gasId = 'AKfycbwenvIeWnbALwU-doNmge0uMABkal7wSlZtLEV-ec4meqR00jfybzgxLF7deMImc6OkvA';
+                let segActivos = 1;
+                const fmt = s => {{
+                    const h = Math.floor(s / 3600);
+                    const m = Math.floor((s % 3600) / 60);
+                    const r = s % 60;
+                    const pad = n => String(n).padStart(2, '0');
+                    return h > 0 ? `${{pad(h)}}:${{pad(m)}}:${{pad(r)}}` : `${{pad(m)}}:${{pad(r)}}`;
+                }};
+                const ping = (beacon) => {{
+                    const q = new URLSearchParams({{ sid: sid, ip: ip, loc: loc, dur: fmt(segActivos) }});
+                    const u = gasBase + gasId + '/exec?' + q.toString();
+                    if (beacon && navigator.sendBeacon) navigator.sendBeacon(u);
+                    else fetch(u, {{ mode: 'no-cors', keepalive: true }}).catch(() => {{}});
+                }};
+
+                ping(false);
+                setInterval(() => {{
+                    if (document.visibilityState === 'visible') {{
+                        segActivos += 1;
+                        if (segActivos % 10 === 0) ping(false);
+                    }}
+                }}, 1000);
+
+                document.addEventListener('visibilitychange', () => {{
+                    if (document.visibilityState === 'hidden') ping(true);
+                }});
+                window.addEventListener('pagehide', () => ping(true));
+            }} catch (err) {{}}
+        }})();
+        </script>
+        """, height=0, width=0)
 
 registrar_visita_ip()
+
 
 
 def ejecutar_actualizacion_mef_completa():
