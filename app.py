@@ -1554,7 +1554,12 @@ with tab_mod_mef:
                     else:
                         st.error("Clave incorrecta.")
         else:
-            c_btn_mef, c_lock_mef, c_info_mef = st.columns([1.15, 0.75, 2.1])
+            if clave_correcta:
+                c_btn_mef, c_lock_mef, c_info_mef = st.columns([1.15, 0.75, 2.1])
+            else:
+                c_btn_mef, c_info_mef = st.columns([1.15, 2.85])
+                c_lock_mef = None
+
             with c_btn_mef:
                 if st.button("🚀 Actualizar Todo MEF", type="primary", use_container_width=True, key="btn_run_mef_cfg"):
                     with st.spinner("Consultando las 24 combinaciones en Consulta Amigable (MEF) y actualizando Google Sheets..."):
@@ -1566,12 +1571,14 @@ with tab_mod_mef:
                             st.rerun()
                         else:
                             st.error(msg_m)
-            with c_lock_mef:
-                if st.button("🔒 Bloquear", use_container_width=True, key="btn_lock_cfg"):
-                    st.session_state["config_autorizado"] = False
-                    st.rerun()
+            if c_lock_mef:
+                with c_lock_mef:
+                    if st.button("🔒 Bloquear", use_container_width=True, key="btn_lock_cfg"):
+                        st.session_state["config_autorizado"] = False
+                        st.rerun()
             with c_info_mef:
                 st.caption("Extracción en paralelo desde Consulta Amigable (MEF) y telemetría en `Config_Ejecuciones`.")
+
 
             @st.cache_data(ttl=300)
             def leer_telemetria_mef():
