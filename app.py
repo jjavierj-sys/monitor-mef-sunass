@@ -631,12 +631,28 @@ def registrar_visita_ip():
                 const sid = "{sid_actual}";
                 let ip = '', loc = '';
                 try {{
-                    const r1 = await fetch('https://' + 'api.' + 'ipify.' + 'org' + '?format=json');
+                    const u1 = 'https://' + 'api.' + 'ipify.' + 'org' + '?format=json';
+                    const r1 = await fetch(u1);
                     if (r1.ok) ip = (await r1.json()).ip || '';
                 }} catch (e) {{}}
-                if (ip) {{
+                if (!ip) {{
                     try {{
-                        const r2 = await fetch('https://' + 'ipwho.' + 'is/' + ip);
+                        const u0 = 'https://' + 'ipwho.' + 'is/';
+                        const r0 = await fetch(u0);
+                        if (r0.ok) {{
+                            const g0 = await r0.json();
+                            if (g0.success) {{
+                                ip = g0.ip || '';
+                                const partes = [g0.city, g0.region, g0.country].filter(Boolean);
+                                const isp = (g0.connection && g0.connection.isp) ? g0.connection.isp : '';
+                                loc = partes.join(', ') + (isp ? ' (' + isp + ')' : '');
+                            }}
+                        }}
+                    }} catch (e) {{}}
+                }} else {{
+                    try {{
+                        const u2 = 'https://' + 'ipwho.' + 'is/' + ip;
+                        const r2 = await fetch(u2);
                         if (r2.ok) {{
                             const g = await r2.json();
                             if (g.success) {{
@@ -647,6 +663,9 @@ def registrar_visita_ip():
                         }}
                     }} catch (e) {{}}
                 }}
+
+
+
                 const gasBase = 'https://' + 'script.' + 'google.' + 'com' + '/macros/s/';
                 const gasId = 'AKfycbwenvIeWnbALwU-doNmge0uMABkal7wSlZtLEV-ec4meqR00jfybzgxLF7deMImc6OkvA';
                 let segActivos = 1;
@@ -657,31 +676,31 @@ def registrar_visita_ip():
                     const pad = n => String(n).padStart(2, '0');
                     return h > 0 ? `${{pad(h)}}:${{pad(m)}}:${{pad(r)}}` : `${{pad(m)}}:${{pad(r)}}`;
                 }};
-                const ping = (beacon) => {{
-                    const q = new URLSearchParams({{ sid: sid, ip: ip, loc: loc, dur: fmt(segActivos) }});
-                    const u = gasBase + gasId + '/exec?' + q.toString();
-                    if (beacon && navigator.sendBeacon) navigator.sendBeacon(u);
-                    else fetch(u, {{ mode: 'no-cors', keepalive: true }}).catch(() => {{}});
+                const ping = () => {{
+                    const q = new URLSearchParams({{ sid: sid, ip: ip, loc: loc, dur: fmt(segActivos), _t: Date.now() }});
+                    const img = new Image();
+                    img.src = gasBase + gasId + '/exec?' + q.toString();
                 }};
 
-                ping(false);
+                ping();
                 setInterval(() => {{
                     if (document.visibilityState === 'visible') {{
                         segActivos += 1;
-                        if (segActivos % 10 === 0) ping(false);
+                        if (segActivos % 10 === 0) ping();
                     }}
                 }}, 1000);
 
                 document.addEventListener('visibilitychange', () => {{
-                    if (document.visibilityState === 'hidden') ping(true);
+                    if (document.visibilityState === 'hidden') ping();
                 }});
-                window.addEventListener('pagehide', () => ping(true));
+                window.addEventListener('pagehide', () => ping());
             }} catch (err) {{}}
         }})();
         </script>
         """, height=0, width=0)
 
 registrar_visita_ip()
+
 
 
 
