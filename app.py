@@ -1569,16 +1569,32 @@ with tab_mod_mef:
 
     
         st.markdown("---")
-        st.markdown("#### 🌐 Bitácora de Conexiones (IP Pública y Dispositivos)")
+        c_tit_ip, c_btn_ip = st.columns([3.5, 1.0])
+        with c_tit_ip:
+            st.markdown("#### 🌐 Bitácora de Conexiones (IP Pública y Dispositivos)")
+        with c_btn_ip:
+            if st.button("🔄 Refrescar Bitácora", key="btn_ref_ips", use_container_width=True):
+                leer_visitas_ip.clear()
+                st.rerun()
 
-        @st.cache_data(ttl=120)
+        @st.cache_data(ttl=30)
         def leer_visitas_ip():
             wb_v = conectar_gsheets()
             try:
-                regs_v = wb_v.worksheet("Visitas_IP").get_all_records(value_render_option="UNFORMATTED_VALUE")
-                return pd.DataFrame(regs_v) if regs_v else pd.DataFrame()
+                vals = wb_v.worksheet("Visitas_IP").get_all_values(value_render_option="UNFORMATTED_VALUE")
+                if len(vals) <= 1:
+                    return pd.DataFrame()
+                cols_7 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador"]
+                filas_7 = []
+                for r in vals[1:]:
+                    if len(r) == 6 or (len(r) >= 6 and str(r[6]).strip() == ""):
+                        filas_7.append([r[0], r[1], r[2], "No disponible", r[3], r[4], r[5]])
+                    elif len(r) >= 7:
+                        filas_7.append(r[:7])
+                return pd.DataFrame(filas_7, columns=cols_7)
             except Exception:
                 return pd.DataFrame()
+
 
         df_ips = leer_visitas_ip()
         if df_ips.empty:
