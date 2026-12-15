@@ -566,104 +566,109 @@ def registrar_ejecucion_telemetria(wb, proceso, duracion_seg, filas_proc):
     nueva_fila = [num_ejec, round(float(duracion_seg), 6), ahora_lima, proceso, int(filas_proc), "Streamlit Cloud (SUNASS-DRE)"]
     ws.append_row(nueva_fila, value_input_option="USER_ENTERED")
 
+def _fmt_duracion_seg(seg):
+    tot = max(0, int(seg))
+    h, rem = divmod(tot, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
+
 def registrar_visita_ip():
-    if st.session_state.get("js_geo_enviado"):
+    ahora_ts = time.time()
+    wb = conectar_gsheets()
+    headers_9 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador", "Duración", "SID"]
+
+    # Si la sesión ya está registrada, actualizar solo la duración transcurrida
+    if st.session_state.get("visita_fila_gs"):
+        try:
+            t0_v = st.session_state.get("visita_t0", ahora_ts)
+            if ahora_ts - st.session_state.get("visita_ult_ping", 0) >= 10:
+                ws = wb.worksheet("Visitas_IP")
+                ws.update_cell(st.session_state["visita_fila_gs"], 8, _fmt_duracion_seg(ahora_ts - t0_v))
+                st.session_state["visita_ult_ping"] = ahora_ts
+        except Exception:
+            pass
         return
-    st.session_state["js_geo_enviado"] = True
-    components.html("""
-    <script>
-    (async function() {
-        try {
-            const ua = navigator.userAgent || '';
-            const uaL = ua.toLowerCase();
-            let so = 'Otro SO';
-            if (uaL.includes('windows nt 10')) so = 'Windows 10/11';
-            else if (uaL.includes('android')) so = 'Android';
-            else if (uaL.includes('iphone') || uaL.includes('ipad')) so = 'iOS / iPadOS';
-            else if (uaL.includes('mac os')) so = 'macOS';
-            else if (uaL.includes('linux')) so = 'Linux';
 
-            const disp = /mobile|android|iphone|ipad/.test(uaL) ? 'Móvil / Tablet' : 'PC / Escritorio';
-            const nav = uaL.includes('edg/') ? 'Edge' : (uaL.includes('chrome/') ? 'Chrome' : (uaL.includes('safari/') ? 'Safari' : (uaL.includes('firefox/') ? 'Firefox' : 'Otro')));
+    try:
+        hdrs = dict(st.context.headers)
+        # Buscar la primera IP pública no privada en las cabeceras del proxy
+        candidatos_ip = []
+        for h_key in ["Cf-Connecting-Ip", "True-Client-Ip", "X-Real-Ip", "X-Client-Ip", "X-Forwarded-For"]:
+            val_h = hdrs.get(h_key, "") or hdrs.get(h_key.lower(), "")
+            if val_h:
+                candidatos_ip.extend([x.strip() for x in str(val_h).split(",") if x.strip()])
 
-            let ip = '';
-            let loc = '';
-            try {
-                const u1 = 'https://' + 'api.' + 'ipify.' + 'org' + '?format=json';
-                const r1 = await fetch(u1);
-                if (r1.ok) {
-                    const j1 = await r1.json();
-                    ip = j1.ip || '';
-                }
-            } catch (e) {}
+        ip_pub = ""
+        for cand in candidatos_ip:
+            if not cand.startswith(("10.", "192.168.", "127.", "172.16.", "172.17.", "172.18.", "172.19.", "172.2", "172.30.", "172.31.")):
+                ip_pub = cand
+                break
+        if not ip_pub:
+            ip_pub = candidatos_ip[0] if candidatos_ip else "Red Privada / Proxy"
 
-            if (ip) {
-                try {
-                    const u2 = 'https://' + 'ipwho.' + 'is/' + ip;
-                    const r2 = await fetch(u2);
-                    if (r2.ok) {
-                        const g = await r2.json();
-                        if (g.success) {
-                            const partes = [g.city, g.region, g.country].filter(Boolean);
-                            const isp = (g.connection && g.connection.isp) ? g.connection.isp : '';
-                            loc = partes.join(', ') + (isp ? ' (' + isp + ')' : '');
-                        }
-                    }
-                } catch (e) {}
-            }
+        ua = hdrs.get("User-Agent", "") or hdrs.get("user-agent", "")
+        ua_l = ua.lower()
 
-            if (!ip) return;
-            const gasBase = 'https://' + 'script.' + 'google.' + 'com' + '/macros/s/';
-            const gasId = 'AKfycbwenvIeWnbALwU-doNmge0uMABkal7wSlZtLEV-ec4meqR00jfybzgxLF7deMImc6OkvA';
-            const sid = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-            const tInicio = Date.now();
+        if "windows nt 10" in ua_l:
+            so = "Windows 10/11"
+        elif "android" in ua_l:
+            so = "Android"
+        elif "iphone" in ua_l or "ipad" in ua_l:
+            so = "iOS / iPadOS"
+        elif "mac os" in ua_l:
+            so = "macOS"
+        elif "linux" in ua_l:
+            so = "Linux"
+        else:
+            so = "Otro SO"
 
-            function fmtDur(ms) {
-                const totSeg = Math.max(0, Math.floor(ms / 1000));
-                const h = Math.floor(totSeg / 3600);
-                const m = Math.floor((totSeg % 3600) / 60);
-                const s = totSeg % 60;
-                const pad = n => String(n).padStart(2, '0');
-                return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
-            }
+        disp = "Móvil / Tablet" if any(k in ua_l for k in ["mobile", "android", "iphone", "ipad"]) else "PC / Escritorio"
+        nav = "Edge" if "edg/" in ua_l else ("Chrome" if "chrome/" in ua_l else ("Safari" if "safari/" in ua_l else ("Firefox" if "firefox/" in ua_l else "Otro")))
 
-            function enviarPulso(usarBeacon) {
-                const q = new URLSearchParams({
-                    sid: sid,
-                    ip: ip,
-                    loc: loc || 'No disponible',
-                    disp: disp,
-                    so: so,
-                    nav: nav,
-                    dur: fmtDur(Date.now() - tInicio)
-                });
-                const urlFull = gasBase + gasId + '/exec?' + q.toString();
-                if (usarBeacon && navigator.sendBeacon) {
-                    navigator.sendBeacon(urlFull);
-                } else {
-                    fetch(urlFull, { mode: 'no-cors', keepalive: true }).catch(() => {});
-                }
-            }
+        pais_cf = hdrs.get("Cf-Ipcountry", "") or hdrs.get("cf-ipcountry", "")
+        ubic_txt = f"País: {pais_cf}" if pais_cf else "No disponible"
+        if ip_pub and not ip_pub.startswith(("10.", "192.168.", "127.", "Red Privada")):
+            try:
+                host_geo = "ipwho." + "is"
+                r_geo = requests.get(f"https://{host_geo}/{ip_pub}", timeout=3)
+                if r_geo.status_code == 200:
+                    g = r_geo.json()
+                    if g.get("success"):
+                        partes = [g.get("city"), g.get("region"), g.get("country")]
+                        loc = ", ".join([x for x in partes if x])
+                        isp = g.get("connection", {}).get("isp", "")
+                        ubic_txt = f"{loc} ({isp})" if isp else loc
+            except Exception:
+                pass
 
-            enviarPulso(false);
-            setInterval(() => {
-                if (document.visibilityState === 'visible') enviarPulso(false);
-            }, 15000);
+        ahora_lima = pd.Timestamp.now(tz="America/Lima").strftime("%d/%m/%Y %I:%M:%S %p")
+        sid_py = f"py_{int(ahora_ts)}"
 
-            document.addEventListener('visibilitychange', () => {
-                if (document.visibilityState === 'hidden') enviarPulso(true);
-            });
-            window.addEventListener('pagehide', () => enviarPulso(true));
-        } catch (err) {}
-    })();
-    </script>
-    """, height=0, width=0)
+        try:
+            ws = wb.worksheet("Visitas_IP")
+            vals = ws.get_all_values()
+        except gspread.WorksheetNotFound:
+            ws = wb.add_worksheet(title="Visitas_IP", rows=1000, cols=9)
+            vals = []
+
+        if not vals:
+            ws.update([headers_9], value_input_option="RAW")
+            fila_nueva = 2
+            num_v = 1
+        else:
+            if len(vals[0]) < 9:
+                ws.update("A1:I1", [headers_9], value_input_option="RAW")
+            fila_nueva = len(vals) + 1
+            num_v = len(vals)
+
+        ws.append_row([num_v, ahora_lima, ip_pub, ubic_txt, disp, so, nav, "00:01", sid_py], value_input_option="USER_ENTERED")
+        st.session_state["visita_fila_gs"] = fila_nueva
+        st.session_state["visita_t0"] = ahora_ts
+        st.session_state["visita_ult_ping"] = ahora_ts
+    except Exception:
+        pass
 
 registrar_visita_ip()
-
-
-
-
 
 
 def ejecutar_actualizacion_mef_completa():
