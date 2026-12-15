@@ -1541,7 +1541,7 @@ with tab_mod_mef:
 
     with tab_config_mef:
         clave_correcta = str(st.secrets.get("admin_pass", "")).strip()
-        if not clave_correcta or not st.session_state.get("config_autorizado", False):
+        if clave_correcta and not st.session_state.get("config_autorizado", False):
             st.info("🔒 Sección confidencial: contiene controles de sincronización, telemetría y auditoría de accesos.")
             c_pwd, c_ent, _ = st.columns([1.4, 0.7, 2.0])
             with c_pwd:
