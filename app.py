@@ -2447,15 +2447,23 @@ with tab_mod_siged:
             "Sugerencia_GASTO": "Sugerencia GASTO"
         }
         df_b, hay_busq_g = filtrar_y_marcar_coincidencia(df_b, filtro_txt_g, CAMPOS_PG_LABELS)
-        
         if df_b.empty:
             st.success("🎉 ¡Cero expedientes pendientes para los filtros seleccionados!")
         else:
             df_b_show = df_b.copy()
+            if "Administrado" in df_b_show.columns:
+                adm_s = df_b_show["Administrado"].fillna("").astype(str).str.strip()
+                mask_adm = (~adm_s.isin(["", "0", "nan", "None", "-"])) & (
+                    df_b_show["Número de registro"].astype(str).str.contains("-E", case=False, na=False) | (adm_s != "")
+                )
+                df_b_show.loc[mask_adm, "Asunto"] = (
+                    df_b_show.loc[mask_adm, "Asunto"].fillna("").astype(str).str.strip()
+                    + " — [👤 " + adm_s[mask_adm] + "]"
+                )
             df_b_show["TIPO_GESTION"] = df_b_show["TIPO_GESTION"].astype(str).str.replace(r"^(\d+)\.\s*", r"\1 | ", regex=True)
             df_b_show["Fecha de creación"] = df_b_show["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna("")
             cols_ver = ["Número de registro", "Fecha de creación", "Área", "TIPO_GESTION", "🔍 Coincidencia", "Asunto", "Ubicación Área", "Ubicación Persona", "Sugerencia_GASTO"]
-            cols_ver = [c for c in cols_ver if c in df_b_show.columns and (c != "🔍 Coincidencia" or hay_busq_g)]
+            cols_ver = [c for c in cols_ver if c in df_b_show.columns and (c != "🔍 Coincidencia" or hay_busq_g)]            
             styler_b = (
                 df_b_show[cols_ver].style
                 .set_table_styles([
