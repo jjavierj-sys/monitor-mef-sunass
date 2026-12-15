@@ -631,39 +631,45 @@ def registrar_visita_ip():
                 const sid = "{sid_actual}";
                 let ip = '', loc = '';
                 try {{
-                    const uCf = 'https://' + 'www.' + 'cloudflare.' + 'com' + '/cdn-cgi/trace';
-                    const rCf = await fetch(uCf);
-                    if (rCf.ok) {{
-                        const txt = await rCf.text();
-                        const mIp = txt.match(/ip=([^\\n\\r]+)/);
-                        const mLoc = txt.match(/loc=([^\\n\\r]+)/);
-                        if (mIp) ip = mIp[1].trim();
-                        if (mLoc) loc = 'País: ' + mLoc[1].trim();
-                    }}
+                    ip = await new Promise((resolve) => {{
+                        const cb = 'cb_ip_' + Date.now();
+                        const timer = setTimeout(() => resolve(''), 4000);
+                        window[cb] = (d) => {{
+                            clearTimeout(timer);
+                            delete window[cb];
+                            resolve((d && d.ip) ? d.ip : '');
+                        }};
+                        const sc = document.createElement('script');
+                        sc.src = 'https://' + 'api.' + 'ipify.' + 'org' + '?format=jsonp&callback=' + cb;
+                        sc.onerror = () => {{ clearTimeout(timer); resolve(''); }};
+                        document.head.appendChild(sc);
+                    }});
                 }} catch (e) {{}}
-
-                if (!ip) {{
-                    try {{
-                        const u1 = 'https://' + 'api.' + 'ipify.' + 'org' + '?format=json';
-                        const r1 = await fetch(u1);
-                        if (r1.ok) ip = (await r1.json()).ip || '';
-                    }} catch (e) {{}}
-                }}
 
                 if (ip) {{
                     try {{
-                        const u2 = 'https://' + 'ipwho.' + 'is/' + ip;
-                        const r2 = await fetch(u2);
-                        if (r2.ok) {{
-                            const g = await r2.json();
-                            if (g.success) {{
-                                const partes = [g.city, g.region, g.country].filter(Boolean);
-                                const isp = (g.connection && g.connection.isp) ? g.connection.isp : '';
-                                loc = partes.join(', ') + (isp ? ' (' + isp + ')' : '');
-                            }}
-                        }}
+                        loc = await new Promise((resolve) => {{
+                            const cb2 = 'cb_geo_' + Date.now();
+                            const timer2 = setTimeout(() => resolve(''), 4000);
+                            window[cb2] = (g) => {{
+                                clearTimeout(timer2);
+                                delete window[cb2];
+                                if (g && g.success) {{
+                                    const partes = [g.city, g.region, g.country].filter(Boolean);
+                                    const isp = (g.connection && g.connection.isp) ? g.connection.isp : '';
+                                    resolve(partes.join(', ') + (isp ? ' (' + isp + ')' : ''));
+                                }} else {{
+                                    resolve('');
+                                }}
+                            }};
+                            const sc2 = document.createElement('script');
+                            sc2.src = 'https://' + 'ipwho.' + 'is/' + ip + '?callback=' + cb2;
+                            sc2.onerror = () => {{ clearTimeout(timer2); resolve(''); }};
+                            document.head.appendChild(sc2);
+                        }});
                     }} catch (e) {{}}
                 }}
+
 
 
                 const gasBase = 'https://' + 'script.' + 'google.' + 'com' + '/macros/s/';
@@ -1666,8 +1672,8 @@ with tab_mod_mef:
                         return pd.DataFrame()
                     cols_8 = ["N°", "Fecha y Hora (Lima)", "IP Pública", "Ubicación / ISP", "Dispositivo", "Sistema Operativo", "Navegador", "Duración"]
                     def _fmt_celda_dur(val):
-                        if isinstance(val, (int, float)) and 0 < val < 1:
-                            tot_s = int(round(val * 86400))
+                        if isinstance(val, (int, float)) and val > 0:
+                            tot_s = int(round(val * 1440))
                             h, rem = divmod(tot_s, 3600)
                             m, s = divmod(rem, 60)
                             return f"{h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
