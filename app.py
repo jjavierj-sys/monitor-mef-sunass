@@ -566,6 +566,53 @@ def registrar_ejecucion_telemetria(wb, proceso, duracion_seg, filas_proc):
     nueva_fila = [num_ejec, round(float(duracion_seg), 6), ahora_lima, proceso, int(filas_proc), "Streamlit Cloud (SUNASS-DRE)"]
     ws.append_row(nueva_fila, value_input_option="USER_ENTERED")
 
+def registrar_visita_ip():
+    if st.session_state.get("ip_registrada_ok"):
+        return
+    try:
+        hdrs = st.context.headers
+        xff = hdrs.get("X-Forwarded-For", "") or hdrs.get("X-Real-Ip", "")
+        ip_pub = xff.split(",")[0].strip() if xff else "Desconocida"
+        ua = hdrs.get("User-Agent", "")
+        ua_l = ua.lower()
+
+        if "windows nt 10" in ua_l:
+            so = "Windows 10/11"
+        elif "android" in ua_l:
+            so = "Android"
+        elif "iphone" in ua_l or "ipad" in ua_l:
+            so = "iOS / iPadOS"
+        elif "mac os" in ua_l:
+            so = "macOS"
+        elif "linux" in ua_l:
+            so = "Linux"
+        else:
+            so = "Otro SO"
+
+        disp = "Móvil / Tablet" if any(k in ua_l for k in ["mobile", "android", "iphone", "ipad"]) else "PC / Escritorio"
+        nav = "Edge" if "edg/" in ua_l else ("Chrome" if "chrome/" in ua_l else ("Safari" if "safari/" in ua_l else ("Firefox" if "firefox/" in ua_l else "Otro")))
+        ahora_lima = pd.Timestamp.now(tz="America/Lima").strftime("%d/%m/%Y %I:%M:%S %p")
+
+        wb = conectar_gsheets()
+        try:
+            ws = wb.worksheet("Visitas_IP")
+            vals = ws.get_all_values()
+        except gspread.WorksheetNotFound:
+            ws = wb.add_worksheet(title="Visitas_IP", rows=1000, cols=6)
+            vals = []
+
+        if not vals:
+            ws.update([["N°", "Fecha y Hora (Lima)", "IP Pública", "Dispositivo", "Sistema Operativo", "Navegador"]], value_input_option="RAW")
+            num_v = 1
+        else:
+            num_v = len(vals)
+
+        ws.append_row([num_v, ahora_lima, ip_pub, disp, so, nav], value_input_option="USER_ENTERED")
+        st.session_state["ip_registrada_ok"] = True
+    except Exception:
+        pass
+
+registrar_visita_ip()
 
 def ejecutar_actualizacion_mef_completa():
     t0 = time.perf_counter()
@@ -1501,6 +1548,43 @@ with tab_mod_mef:
             st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-top: 8px;'>{styler_tel.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
     
+        st.markdown("---")
+        st.markdown("#### 🌐 Bitácora de Conexiones (IP Pública y Dispositivos)")
+
+        @st.cache_data(ttl=120)
+        def leer_visitas_ip():
+            wb_v = conectar_gsheets()
+            try:
+                regs_v = wb_v.worksheet("Visitas_IP").get_all_records(value_render_option="UNFORMATTED_VALUE")
+                return pd.DataFrame(regs_v) if regs_v else pd.DataFrame()
+            except Exception:
+                return pd.DataFrame()
+
+        df_ips = leer_visitas_ip()
+        if df_ips.empty:
+            st.info("Aún no hay conexiones registradas en `Visitas_IP`. Recarga la página para capturar la primera sesión.")
+        else:
+            tot_vis = len(df_ips)
+            ips_unicas = df_ips["IP Pública"].nunique() if "IP Pública" in df_ips.columns else 0
+            ult_ip = str(df_ips["IP Pública"].iloc[-1]) if "IP Pública" in df_ips.columns else "-"
+            ult_disp = f"{df_ips['Dispositivo'].iloc[-1]} ({df_ips['Sistema Operativo'].iloc[-1]})" if "Sistema Operativo" in df_ips.columns else "-"
+
+            v1, v2, v3, v4 = st.columns(4)
+            v1.metric("Total Sesiones", f"{tot_vis:,}")
+            v2.metric("IPs Públicas Únicas", f"{ips_unicas:,}")
+            v3.metric("Última IP Conectada", ult_ip)
+            v4.metric("Último Dispositivo", ult_disp)
+
+            df_ips_show = df_ips.iloc[::-1].reset_index(drop=True)
+            styler_ips = (
+                df_ips_show.style
+                .set_table_styles([
+                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important")]},
+                    {"selector": "td", "props": [("padding", "6px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                ])
+            )
+            st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-top: 8px;'>{styler_ips.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
     
     
     @st.cache_data(ttl=600)
