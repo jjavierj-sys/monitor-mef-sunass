@@ -2452,13 +2452,19 @@ with tab_mod_siged:
         else:
             df_b_show = df_b.copy()
             if "Administrado" in df_b_show.columns:
-                adm_s = df_b_show["Administrado"].fillna("").astype(str).str.strip()
+                adm_s = (
+                    df_b_show["Administrado"]
+                    .fillna("")
+                    .astype(str)
+                    .str.replace(r"\s*\([^)]*\)", "", regex=True)
+                    .str.strip()
+                )
                 mask_adm = (~adm_s.isin(["", "0", "nan", "None", "-"])) & (
                     df_b_show["Número de registro"].astype(str).str.contains("-E", case=False, na=False) | (adm_s != "")
                 )
                 df_b_show.loc[mask_adm, "Asunto"] = (
                     df_b_show.loc[mask_adm, "Asunto"].fillna("").astype(str).str.strip()
-                    + " — [👤 " + adm_s[mask_adm] + "]"
+                    + " — " + adm_s[mask_adm]
                 )
             df_b_show["TIPO_GESTION"] = df_b_show["TIPO_GESTION"].astype(str).str.replace(r"^(\d+)\.\s*", r"\1 | ", regex=True)
             df_b_show["Fecha de creación"] = df_b_show["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna("")
