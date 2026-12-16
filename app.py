@@ -1946,27 +1946,35 @@ with tab_mod_siged:
         df_siged_loc.loc[df_siged_loc["TIPO_GESTION"].isin(["", "0", "nan", "None"]), "TIPO_GESTION"] = "81. TÉCNICO RESIDUAL"
         df_siged_loc["Fecha_Creacion_DT"] = parsear_fec_loc(df_siged_loc["Fecha de creación"])
 
-        # Reclasificar como 04. ENTREGABLE si el Administrado de SIGED es una Persona natural de GASTO
+        # Reclasificar como 04. ENTREGABLE si el Administrado está en GASTO fuera de (vuelos, viáticos, locación, peruano, practicantes)
         if not df_gasto_loc.empty and "Persona" in df_gasto_loc.columns and "Administrado" in df_siged_loc.columns:
             import unicodedata
             def _norm_nom(s):
                 s_clean = re.sub(r"\([^)]*\)", "", str(s or "")).lower()
                 s_clean = "".join(c for c in unicodedata.normalize("NFD", s_clean) if unicodedata.category(c) != "Mn")
-                return " ".join(re.findall(r"[a-zñ]+", s_clean))
+                return " ".join(re.findall(r"[a-zñ0-9]+", s_clean))
+
+            col_g_check = "Genérica" if "Genérica" in df_gasto_loc.columns else ("Generica" if "Generica" in df_gasto_loc.columns else None)
+            if col_g_check:
+                s_g_low = df_gasto_loc[col_g_check].fillna("").astype(str).str.lower()
+                # Excluir únicamente los 5 rubros que ya tienen captura propia; todo lo demás (talleres, consultoría, nuevos rubros) queda activo
+                df_g_serv = df_gasto_loc[~s_g_low.str.contains("vuelo|viat|viát|locac|locación|peruano|practic", na=False)].copy()
+            else:
+                df_g_serv = df_gasto_loc.copy()
 
             personas_gasto_norm = []
-            for p_raw in df_gasto_loc["Persona"].dropna().unique():
+            for p_raw in df_g_serv["Persona"].dropna().unique():
                 p_n = _norm_nom(p_raw)
-                tokens = [t for t in p_n.split() if len(t) >= 3]
-                if len(tokens) >= 2 and not any(k in p_n for k in ["sac", "srl", "eirl", "sa", "sunat", "sedapal", "aerolinea", "latam", "sky"]):
+                tokens = [t for t in p_n.split() if len(t) >= 3 and t not in {"sac", "srl", "eirl", "sa", "del", "las", "los", "para", "servicios", "generales"}]
+                if len(tokens) >= 2 and not any(k in p_n for k in ["sunat", "sedapal", "aerolinea", "latam", "sky"]):
                     personas_gasto_norm.append((str(p_raw).strip(), set(tokens)))
 
             if personas_gasto_norm:
                 def _match_admin_gasto(adm_val):
                     a_n = _norm_nom(adm_val)
-                    if not a_n or "ruc:" in str(adm_val).lower():
+                    if not a_n:
                         return ""
-                    a_tokens = set(t for t in a_n.split() if len(t) >= 3)
+                    a_tokens = set(t for t in a_n.split() if len(t) >= 3 and t not in {"sac", "srl", "eirl", "sa", "del", "las", "los", "para", "servicios", "generales"})
                     if len(a_tokens) < 2:
                         return ""
                     for nom_orig, p_tokens in personas_gasto_norm:
@@ -1978,9 +1986,24 @@ with tab_mod_siged:
                 df_siged_loc["_Persona_Match_GASTO"] = df_siged_loc["Administrado"].apply(_match_admin_gasto)
                 mask_reclasif_ent = (
                     (df_siged_loc["_Persona_Match_GASTO"] != "") &
-                    (~df_siged_loc["TIPO_GESTION"].str.startswith(("01.", "02.", "03.", "04.", "09.", "10.", "11.", "12.")))
+                    (df_siged_loc["TIPO_GESTION"] == "81. TÉCNICO RESIDUAL")
                 )
                 df_siged_loc.loc[mask_reclasif_ent, "TIPO_GESTION"] = "04. ENTREGABLE"
+
+                # Rescatar expedientes externos (-E) en UA_Vuelos de estos proveedores que aún no estén en SIGED_Consolidado
+                if not df_ua_loc.empty and "Administrado" in df_ua_loc.columns and "Número de registro" in df_ua_loc.columns:
+                    exps_ya_siged = set(df_siged_loc["Número de registro"])
+                    df_ua_ext = df_ua_loc[
+                        (~df_ua_loc["Número de registro"].isin(exps_ya_siged)) &
+                        (df_ua_loc["Número de registro"].str.contains("-E", case=False, na=False))
+                    ].copy()
+                    if not df_ua_ext.empty:
+                        df_ua_ext["_Persona_Match_GASTO"] = df_ua_ext["Administrado"].apply(_match_admin_gasto)
+                        df_ua_ent = df_ua_ext[df_ua_ext["_Persona_Match_GASTO"] != ""].copy()
+                        if not df_ua_ent.empty:
+                            df_ua_ent["TIPO_GESTION"] = "04. ENTREGABLE"
+                            df_ua_ent["Fecha_Creacion_DT"] = parsear_fec_loc(df_ua_ent["Fecha de creación"])
+                            df_siged_loc = pd.concat([df_siged_loc, df_ua_ent], ignore_index=True)
 
         
         mapa_siged = df_siged_loc.set_index("Número de registro").to_dict(orient="index")
