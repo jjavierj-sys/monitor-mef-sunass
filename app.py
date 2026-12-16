@@ -1946,6 +1946,43 @@ with tab_mod_siged:
         df_siged_loc.loc[df_siged_loc["TIPO_GESTION"].isin(["", "0", "nan", "None"]), "TIPO_GESTION"] = "81. TÉCNICO RESIDUAL"
         df_siged_loc["Fecha_Creacion_DT"] = parsear_fec_loc(df_siged_loc["Fecha de creación"])
 
+        # Reclasificar como 04. ENTREGABLE si el Administrado de SIGED es una Persona natural de GASTO
+        if not df_gasto_loc.empty and "Persona" in df_gasto_loc.columns and "Administrado" in df_siged_loc.columns:
+            import unicodedata
+            def _norm_nom(s):
+                s_clean = re.sub(r"\([^)]*\)", "", str(s or "")).lower()
+                s_clean = "".join(c for c in unicodedata.normalize("NFD", s_clean) if unicodedata.category(c) != "Mn")
+                return " ".join(re.findall(r"[a-zñ]+", s_clean))
+
+            personas_gasto_norm = []
+            for p_raw in df_gasto_loc["Persona"].dropna().unique():
+                p_n = _norm_nom(p_raw)
+                tokens = [t for t in p_n.split() if len(t) >= 3]
+                if len(tokens) >= 2 and not any(k in p_n for k in ["sac", "srl", "eirl", "sa", "sunat", "sedapal", "aerolinea", "latam", "sky"]):
+                    personas_gasto_norm.append((str(p_raw).strip(), set(tokens)))
+
+            if personas_gasto_norm:
+                def _match_admin_gasto(adm_val):
+                    a_n = _norm_nom(adm_val)
+                    if not a_n or "ruc:" in str(adm_val).lower():
+                        return ""
+                    a_tokens = set(t for t in a_n.split() if len(t) >= 3)
+                    if len(a_tokens) < 2:
+                        return ""
+                    for nom_orig, p_tokens in personas_gasto_norm:
+                        comunes = a_tokens & p_tokens
+                        if len(comunes) >= min(3, len(p_tokens)) or (len(comunes) >= 2 and len(a_tokens) >= 2 and len(p_tokens) <= 3):
+                            return nom_orig
+                    return ""
+
+                df_siged_loc["_Persona_Match_GASTO"] = df_siged_loc["Administrado"].apply(_match_admin_gasto)
+                mask_reclasif_ent = (
+                    (df_siged_loc["_Persona_Match_GASTO"] != "") &
+                    (~df_siged_loc["TIPO_GESTION"].str.startswith(("01.", "02.", "03.", "04.", "09.", "10.", "11.", "12.")))
+                )
+                df_siged_loc.loc[mask_reclasif_ent, "TIPO_GESTION"] = "04. ENTREGABLE"
+
+        
         mapa_siged = df_siged_loc.set_index("Número de registro").to_dict(orient="index")
         mapa_ua_loc = {}
         if not df_ua_loc.empty and "Número de registro" in df_ua_loc.columns:
