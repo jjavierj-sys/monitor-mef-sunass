@@ -2645,11 +2645,15 @@ with tab_mod_siged:
             }
             df_imp_view, hay_busq_i = filtrar_y_marcar_coincidencia(df_imp_view, filtro_txt_i, CAMPOS_IMP_LABELS)
 
-            df_imp_view = df_imp_view.sort_values(
-                by=["Fecha_Creacion_DT", "Número de registro"],
-                ascending=[False, False],
-                na_position="last"
+            df_imp_view["_Prio_Imp"] = df_imp_view["Estado_GASTO"].apply(
+                lambda x: 0 if "POR DEVENGAR" in str(x).upper() else 1
             )
+            df_imp_view = df_imp_view.sort_values(
+                by=["_Prio_Imp", "Fecha_Creacion_DT", "Número de registro"],
+                ascending=[True, False, False],
+                na_position="last"
+            ).drop(columns=["_Prio_Imp"])
+
             df_imp_view["Fecha de creación"] = df_imp_view["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna(
                 df_imp_view.get("Fecha de creación", "").fillna("").astype(str)
             )
