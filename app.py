@@ -220,7 +220,7 @@ def clasificar_tipo_gestion(row):
     subtipo = clasificar_subtipo_tecnico(txt)
 
     esPasaje = any(k in txt for k in ["pasaje", "pasajes", "boleto", "boletos"])
-    esViatico = any(k in txt for k in ["viatico", "viático", "viatic", "viátic", "viaje"])
+    esViatico = any(k in txt for k in ["viatico", "viático", "viatic", "viátic", "viaje"]) and not ("atencion de viatic" in txt_norm)
     esRendicion = any(k in txt for k in ["rendicion", "rendición", "informe de viáticos"])
     esInforme = "informe" in txt
     esDeCuentas = "de cuentas" in txt
@@ -245,7 +245,8 @@ def clasificar_tipo_gestion(row):
         "requerimiento de información", "requerimiento urgente", "plan anual de contrataciones",
         "clausula para", "cláusula para", "lineamientos para",
         "lineamiento para", "requerimiento base", "estructura de requerimiento",
-        "modificación presupuest", "plaza cas", "entregable"
+        "modificación presupuest", "plaza cas", "entregable",
+        "implementacion de recomendaciones", "implementación de recomendaciones", "control posterior"
     ]
     esPAC = (
         ("plan anual de contrataciones" in txt_norm or " pac " in f" {txt_norm} ")
@@ -327,6 +328,10 @@ def clasificar_tipo_gestion(row):
         return "12. RRHH", subtipo
     if "oti" in areaH or "oti" in areaE or any(k in txt for k in ["plataforma", "sistema", "vpn", "siged", "dashboard", "bases de datos", "clustering"]):
         return "13. TECNOLOGÍA", subtipo
+    if "atencion de viatic" in txt_norm:
+        return "13. GESTIÓN ADMINISTRATIVA", subtipo
+    if any(k in txt_norm for k in ["control posterior", "control interno", "contraloria", "oci", "implementacion de recomendaciones"]):
+        return "13. CONTROL INTERNO / OCI", subtipo
     if "sedapal" in txt or adm == "serv agua potab y alcant de lima-sedapal(ruc:20100152356)":
         return "14. SEDAPAL", subtipo
     if "rebalanceo" in txt:
