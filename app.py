@@ -3587,8 +3587,12 @@ with tab_mod_siged:
                     est_viat_list.append("🟢 DEVENGADO")
                     if m_pdev > 0.005 or col_gasto_est != "DEVENGADO" or m_dev <= 0.005:
                         alerta_viat_list.append(f"🚨 Descuadre: revisar GASTO vs Por Devengar (S/ {m_pdev:,.2f})")
+                    elif not tiene_exp_dev:
+                        txt_dev_act = dev_r if dev_r else "vacío"
+                        alerta_viat_list.append(f"⚠️ Falta Exp. Devengado en GASTO (actual: {txt_dev_act})")
                     else:
                         alerta_viat_list.append("✅ OK en GASTO")
+
                 elif tiene_exp_dev:
                     est_viat_list.append("🟡 SOLICITADO")
                     if re.search(r"\bUT\b|TESORER", u_txt.upper()):
@@ -4116,8 +4120,12 @@ with tab_mod_siged:
                     est_og_list.append("🟢 DEVENGADO")
                     if m_pdev > 0.005 or col_gasto_est != "DEVENGADO" or m_dev <= 0.005:
                         alerta_og_list.append(f"🚨 Descuadre: revisar GASTO vs Por Devengar (S/ {m_pdev:,.2f})")
+                    elif not tiene_exp_dev:
+                        txt_dev_act = dev_r if dev_r else "vacío"
+                        alerta_og_list.append(f"⚠️ Falta Exp. Devengado en GASTO (actual: {txt_dev_act})")
                     else:
                         alerta_og_list.append("✅ OK en GASTO")
+
                 elif tiene_exp_dev:
                     est_og_list.append("🟡 SOLICITADO")
                     if re.search(r"\bUT\b|TESORER", u_txt.upper()):
