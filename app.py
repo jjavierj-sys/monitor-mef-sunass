@@ -3793,12 +3793,33 @@ with tab_mod_siged:
             # Desglose explicativo de los meses con diferencia (GASTO vs MEF)
             meses_con_dif = [r["Mes"] for r in filas_cuadre if abs(r["Dif. (GASTO - MEF)"]) >= 0.01]
             if meses_con_dif:
-                st.markdown("##### 🔍 Explicación de Diferencias vs MEF (Partidas abiertas en GASTO)")
-                c_md1, c_md2 = st.columns([1.1, 2.9])
+                st.markdown("##### 🔍 Auditoría de Diferencias vs MEF (Trámites reales con SIAF y Expediente SIGED)")
+                c_md1, c_md2 = st.columns([1.15, 2.85])
                 with c_md1:
                     mes_aud_sel = st.selectbox("Mes con diferencia a auditar", ["Todos los meses con diferencia"] + meses_con_dif, key="cuadre_mes_aud")
                 meses_eval = meses_con_dif if mes_aud_sel == "Todos los meses con diferencia" else [mes_aud_sel]
 
+                # 1. Comparativo por Específica MEF en los meses con diferencia
+                if not df_mef_c.empty:
+                    df_mef_sub = df_mef_c[df_mef_c["Mes"].isin(meses_eval)].copy()
+                    if not df_mef_sub.empty:
+                        grp_esp_mef = df_mef_sub.groupby(["Mes", "Unidad", "Fuente", "EspecificaCompleta"], as_index=False)["Devengado"].sum()
+                        grp_esp_mef = grp_esp_mef[grp_esp_mef["Devengado"].abs() >= 0.01].rename(columns={"EspecificaCompleta": "Específica MEF", "Devengado": "Devengado MEF S/"})
+                        if not grp_esp_mef.empty:
+                            with st.expander(f"📐 Ver desglose por Específica MEF en {', '.join(meses_eval)} (S/ {grp_esp_mef['Devengado MEF S/'].sum():,.2f})", expanded=False):
+                                styler_em = (
+                                    grp_esp_mef.style
+                                    .format({"Devengado MEF S/": "{:,.2f}"})
+                                    .set_table_styles([
+                                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 9px")]},
+                                        {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important")]},
+                                        {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                                    ])
+                                )
+                                st.markdown(f"<div style='overflow-x: auto; border-radius: 10px; border: 1px solid rgba(128,128,128,0.18);'>{styler_em.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
+                # 2. Partidas abiertas en GASTO que YA tienen SIAF y Expediente SIGED real (candidatas reales a haber entrado a MEF)
                 filas_exp_dif = []
                 for _, rx in df_cg.iterrows():
                     est_d_x = str(rx.get("GASTO", "")).strip().upper()
@@ -3808,49 +3829,65 @@ with tab_mod_siged:
                     mes_d_x = rx["_Mes_Dev_Nom"]
                     mes_r_x = rx["_Mes_Proc_Nom"]
 
-                    # Caso A: Devengue proyectado aún en POR DEVENGAR en ese mes
-                    if mes_d_x in meses_eval and est_d_x != "DEVENGADO" and abs(imp_d_x) > 0.005:
+                    siaf_x = str(rx.get("SIAF", "")).strip()
+                    if siaf_x.endswith(".0"):
+                        siaf_x = siaf_x[:-2]
+                    tiene_siaf_real = siaf_x.isdigit()
+
+                    exp_dev_x = str(rx.get("Exp.Devengado", "")).strip().upper()
+                    exp_sol_x = str(rx.get("Exp.Solicitud", "")).strip().upper()
+                    exp_ren_x = str(rx.get("Exp.Rendición", "")).strip().upper()
+
+                    dt_dev_x = parsear_fecha_excel_str(pd.Series([rx.get("Fecha.Devengue", "")])).iloc[0]
+                    fec_dev_str = dt_dev_x.strftime("%d/%m/%Y") if pd.notna(dt_dev_x) else ""
+
+                    dt_proc_x = parsear_fecha_excel_str(pd.Series([rx.get("Fecha.Proceso", "")])).iloc[0]
+                    fec_proc_str = dt_proc_x.strftime("%d/%m/%Y") if pd.notna(dt_proc_x) else ""
+
+                    # Caso A: Devengue Por Confirmar con SIAF y Expediente SIGED real (202...)
+                    exp_d_ok = exp_dev_x if exp_dev_x.startswith("202") else (exp_sol_x if exp_sol_x.startswith("202") else "")
+                    if mes_d_x in meses_eval and est_d_x != "DEVENGADO" and abs(imp_d_x) > 0.005 and tiene_siaf_real and exp_d_ok:
                         filas_exp_dif.append({
                             "Mes": mes_d_x,
                             "Tipo Pendiente": "🟡 Devengue Por Confirmar",
                             "Dirección": rx["Dirección"],
                             "Fuente": rx["Fuente"],
-                            "SIAF": rx["SIAF"],
+                            "SIAF": siaf_x,
                             "OS / Doc": rx["OS"] or rx.get("SIGA", ""),
                             "Persona / Proveedor": rx["Persona"],
                             "Genérica": rx["Genérica"],
-                            "Exp. SIGED": rx["Exp.Devengado"] or rx["Exp.Solicitud"],
-                            "Fecha Proy.": str(rx.get("Fecha.Devengue", "")).strip(),
+                            "Exp. SIGED": exp_d_ok,
+                            "Fecha Proy.": fec_dev_str,
                             "Monto S/": imp_d_x
                         })
 
-                    # Caso B: Rendición aún en POR PAGAR (T6 pendiente) en ese mes
-                    if mes_r_x in meses_eval and ("PAGAD" not in est_r_x) and abs(imp_r_x) > 0.005:
+                    # Caso B: Rendición T6 Por Pagar que YA tiene Exp.Rendición SIGED real (202...) y SIAF
+                    if mes_r_x in meses_eval and ("PAGAD" not in est_r_x) and abs(imp_r_x) > 0.005 and tiene_siaf_real and exp_ren_x.startswith("202"):
                         filas_exp_dif.append({
                             "Mes": mes_r_x,
                             "Tipo Pendiente": "🔴 Rendición T6 Por Pagar",
                             "Dirección": rx["Dirección"],
                             "Fuente": rx["Fuente"],
-                            "SIAF": rx["SIAF"],
+                            "SIAF": siaf_x,
                             "OS / Doc": rx["OS"] or rx.get("SIGA", ""),
                             "Persona / Proveedor": rx["Persona"],
                             "Genérica": rx["Genérica"],
-                            "Exp. SIGED": rx["Exp.Rendición"] or rx["Exp.Devengado"],
-                            "Fecha Proy.": str(rx.get("Fecha.Proceso", "")).strip(),
+                            "Exp. SIGED": exp_ren_x,
+                            "Fecha Proy.": fec_proc_str,
                             "Monto S/": imp_r_x
                         })
 
                 if filas_exp_dif:
                     df_ed = pd.DataFrame(filas_exp_dif)
                     tot_ed = {c: "" for c in df_ed.columns}
-                    tot_ed["Mes"] = "TOTAL PARTIDAS ABIERTAS"
+                    tot_ed["Mes"] = "TOTAL CANDIDATOS CON TRÁMITE"
                     tot_ed["Monto S/"] = df_ed["Monto S/"].sum()
                     df_ed_show = pd.concat([df_ed, pd.DataFrame([tot_ed])], ignore_index=True)
 
                     styler_ed = (
                         df_ed_show.style
                         .format({"Monto S/": "{:+,.2f}"})
-                        .apply(lambda r: ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(r) if r["Mes"] == "TOTAL PARTIDAS ABIERTAS" else [""] * len(r), axis=1)
+                        .apply(lambda r: ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(r) if r["Mes"] == "TOTAL CANDIDATOS CON TRÁMITE" else [""] * len(r), axis=1)
                         .map(lambda v: "color: #DC2626; font-weight: 700;" if float(v) < -0.005 else "color: #D97706; font-weight: 700;", subset=["Monto S/"])
                         .set_table_styles([
                             {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
@@ -3861,8 +3898,11 @@ with tab_mod_siged:
                         ])
                     )
                     with c_md2:
-                        st.caption(f"Mostrando **{len(df_ed)}** partidas en estado proyectado dentro de **{', '.join(meses_eval)}** que pueden explicar la diferencia con MEF:")
+                        st.caption(f"Mostrando **{len(df_ed)}** trámites reales (con SIAF y Exp. SIGED `202...`) pendientes de confirmar en **{', '.join(meses_eval)}**:")
                     st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 14px;'>{styler_ed.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+                else:
+                    with c_md2:
+                        st.info(f"No hay trámites abiertos con SIAF y Exp. SIGED `202...` en {', '.join(meses_eval)}; revisa el desglose por Específica MEF arriba.")
 
             # Alertas de inconsistencias en GASTO que impiden el cuadre
             incons_list = []
