@@ -3011,48 +3011,142 @@ with tab_mod_siged:
             st.markdown(html_d, unsafe_allow_html=True)
 
     with t_gestion:
-        res_tg = df_siged.groupby("TIPO_GESTION", as_index=False).agg(
-            Total_SIGED=("Número de registro", "count")
-        ).sort_values("Total_SIGED", ascending=False)
+        def limpiar_busq_gestion():
+            st.session_state.f_txt_gestion = ""
 
-        imp_tg = df_siged[df_siged["Número de registro"].isin(exps_gasto_set)].groupby("TIPO_GESTION", as_index=False).agg(
-            Imputados=("Número de registro", "count")
-        )
-        pend_tg = df_pendientes.groupby("TIPO_GESTION", as_index=False).agg(
-            Sin_Imputar=("Número de registro", "count")
-        )
-        res_tg = res_tg.merge(imp_tg, on="TIPO_GESTION", how="left").merge(pend_tg, on="TIPO_GESTION", how="left").fillna(0)
-        res_tg["Imputados"] = res_tg["Imputados"].astype(int)
-        res_tg["Sin_Imputar"] = res_tg["Sin_Imputar"].astype(int)
+        tg_txt, tg_limp = st.columns([5.2, 0.85])
+        with tg_txt:
+            q_tg = st.text_input(
+                "Buscar estadística por Tipo de Gestión",
+                placeholder="🔎 Buscar estadística por Tipo de Gestión: ej. nombre de persona, SIAF, OS, proveedor o palabra clave...",
+                key="f_txt_gestion",
+                label_visibility="collapsed"
+            )
+        with tg_limp:
+            st.button("🧹 Limpiar", on_click=limpiar_busq_gestion, use_container_width=True, key="btn_limp_tg")
 
-        tot_tg = pd.DataFrame([{
-            "TIPO_GESTION": "TOTAL GENERAL",
-            "Total_SIGED": res_tg["Total_SIGED"].sum(),
-            "Imputados": res_tg["Imputados"].sum(),
-            "Sin_Imputar": res_tg["Sin_Imputar"].sum()
-        }])
-        res_tg_show = pd.concat([res_tg, tot_tg], ignore_index=True)
+        # Enriquecer universo único de SIGED con datos de trazabilidad de Imputados (sin duplicar Número de registro)
+        df_tg_univ = df_siged.drop_duplicates(subset=["Número de registro"]).copy()
+        if not df_imputados.empty:
+            mapa_imp_tg = df_imputados.drop_duplicates(subset=["Número de registro"]).set_index("Número de registro")[
+                ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Expedientes_Relacionados"]
+            ].to_dict(orient="index")
+            for col_imp_extra in ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Expedientes_Relacionados"]:
+                df_tg_univ[col_imp_extra] = df_tg_univ["Número de registro"].map(
+                    lambda x, c=col_imp_extra: mapa_imp_tg.get(x, {}).get(c, "")
+                )
+        else:
+            for col_imp_extra in ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Expedientes_Relacionados"]:
+                df_tg_univ[col_imp_extra] = ""
 
-        def estilo_fila_tg(row):
-            if str(row["TIPO_GESTION"]) == "TOTAL GENERAL":
-                return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
-            return [""] * len(row)
+        hay_filtro_tg = bool(q_tg and q_tg.strip())
+        if hay_filtro_tg:
+            terms_tg = [t.strip().lower() for t in q_tg.strip().split() if t.strip()]
+            grupos_campos_tg = {
+                "Expediente": ["Número de registro"],
+                "Asunto": ["Asunto"],
+                "Propietario / Ubicación": ["Ubicación Persona", "Ubicación Área"],
+                "Observación": ["Observación"],
+                "Administrado": ["Administrado"],
+                "Trazabilidad GASTO": ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Expedientes_Relacionados"]
+            }
+            cols_all_tg = [c for cols in grupos_campos_tg.values() for c in cols if c in df_tg_univ.columns]
+            blob_tg = pd.Series(
+                [" ".join(vals) for vals in df_tg_univ[cols_all_tg].fillna("").astype(str).values],
+                index=df_tg_univ.index
+            ).str.lower()
+            blob_tg = blob_tg + " siaf " + df_tg_univ["SIAF"].fillna("").astype(str).str.lower() + " os " + df_tg_univ["OS"].fillna("").astype(str).str.lower()
 
-        styler_tg = (
-            res_tg_show.style
-            .format({"Total_SIGED": "{:,}", "Imputados": "{:,}", "Sin_Imputar": "{:,}"})
-            .apply(estilo_fila_tg, axis=1)
-            .set_table_styles([
-                {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.83rem")]},
-                {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 12px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)")]},
-                {"selector": "th:nth-child(1), td:nth-child(1)", "props": [("text-align", "left !important"), ("font-weight", "600")]},
-                {"selector": "th:nth-child(n+2), td:nth-child(n+2)", "props": [("text-align", "right !important"), ("font-weight", "600")]},
-                {"selector": "td", "props": [("padding", "7px 12px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
-            ])
-        )
-        st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_tg.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+            mask_tg = pd.Series(True, index=df_tg_univ.index)
+            for tk in terms_tg:
+                mask_tg &= blob_tg.str.contains(re.escape(tk), na=False)
 
-        
+            df_tg_filt = df_tg_univ[mask_tg].copy()
+
+            def clasificar_donde_coincide(fila):
+                hits = []
+                for etiq_g, cols_g in grupos_campos_tg.items():
+                    cols_ok = [c for c in cols_g if c in fila.index]
+                    txt_g = " ".join(str(fila.get(c, "")) for c in cols_ok).lower()
+                    if any(tk in txt_g for tk in terms_tg):
+                        hits.append(etiq_g)
+                return " y ".join(hits) if hits else "General"
+
+            if not df_tg_filt.empty:
+                df_tg_filt["_Donde"] = df_tg_filt.apply(clasificar_donde_coincide, axis=1)
+                st.caption(f"📊 Estadística para *«{q_tg.strip()}»*: **{len(df_tg_filt):,}** expedientes únicos encontrados (sin duplicados).")
+            else:
+                st.warning(f"No se encontraron expedientes que coincidan con «{q_tg.strip()}».")
+        else:
+            df_tg_filt = df_tg_univ.copy()
+
+        if not df_tg_filt.empty:
+            df_tg_filt["_Es_Imp"] = df_tg_filt["Número de registro"].isin(exps_gasto_set).astype(int)
+            df_tg_filt["_Es_SinImp"] = (~df_tg_filt["Número de registro"].isin(exps_gasto_set)).astype(int)
+
+            if hay_filtro_tg:
+                def resumir_coincidencias_grupo(sub_df):
+                    conteos = sub_df["_Donde"].value_counts()
+                    return " | ".join([f"{k}: {v:,}" for k, v in conteos.items()])
+
+                res_tg = df_tg_filt.groupby("TIPO_GESTION", as_index=False).agg(
+                    Total_SIGED=("Número de registro", "count"),
+                    Imputados=("_Es_Imp", "sum"),
+                    Sin_Imputar=("_Es_SinImp", "sum")
+                ).sort_values("Total_SIGED", ascending=False)
+
+                mapa_det_tg = {
+                    tg: resumir_coincidencias_grupo(sub)
+                    for tg, sub in df_tg_filt.groupby("TIPO_GESTION")
+                }
+                res_tg["Detalle de Coincidencias (Sin duplicar SIGED)"] = res_tg["TIPO_GESTION"].map(mapa_det_tg)
+
+                resumen_global_donde = resumir_coincidencias_grupo(df_tg_filt)
+                tot_tg = pd.DataFrame([{
+                    "TIPO_GESTION": "TOTAL GENERAL",
+                    "Total_SIGED": int(res_tg["Total_SIGED"].sum()),
+                    "Imputados": int(res_tg["Imputados"].sum()),
+                    "Sin_Imputar": int(res_tg["Sin_Imputar"].sum()),
+                    "Detalle de Coincidencias (Sin duplicar SIGED)": resumen_global_donde
+                }])
+            else:
+                res_tg = df_tg_filt.groupby("TIPO_GESTION", as_index=False).agg(
+                    Total_SIGED=("Número de registro", "count"),
+                    Imputados=("_Es_Imp", "sum"),
+                    Sin_Imputar=("_Es_SinImp", "sum")
+                ).sort_values("Total_SIGED", ascending=False)
+
+                tot_tg = pd.DataFrame([{
+                    "TIPO_GESTION": "TOTAL GENERAL",
+                    "Total_SIGED": int(res_tg["Total_SIGED"].sum()),
+                    "Imputados": int(res_tg["Imputados"].sum()),
+                    "Sin_Imputar": int(res_tg["Sin_Imputar"].sum())
+                }])
+
+            res_tg["Imputados"] = res_tg["Imputados"].astype(int)
+            res_tg["Sin_Imputar"] = res_tg["Sin_Imputar"].astype(int)
+            res_tg_show = pd.concat([res_tg, tot_tg], ignore_index=True)
+
+            def estilo_fila_tg(row):
+                if str(row["TIPO_GESTION"]) == "TOTAL GENERAL":
+                    return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                return [""] * len(row)
+
+            styler_tg = (
+                res_tg_show.style
+                .format({"Total_SIGED": "{:,}", "Imputados": "{:,}", "Sin_Imputar": "{:,}"})
+                .apply(estilo_fila_tg, axis=1)
+                .set_table_styles([
+                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.83rem")]},
+                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 12px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)")]},
+                    {"selector": "th:nth-child(1), td:nth-child(1)", "props": [("text-align", "left !important"), ("font-weight", "600"), ("white-space", "nowrap")]},
+                    {"selector": "th:nth-child(2), th:nth-child(3), th:nth-child(4), td:nth-child(2), td:nth-child(3), td:nth-child(4)", "props": [("text-align", "right !important"), ("font-weight", "600"), ("white-space", "nowrap")]},
+                    {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("text-align", "left !important"), ("white-space", "normal !important"), ("min-width", "240px")]},
+                    {"selector": "td", "props": [("padding", "7px 12px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                ])
+            )
+            st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_tg.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
 
     # =========================================================================
     # FUNCIONES AUXILIARES DE FECHA, DIRECCIÓN Y TRAZABILIDAD (HOJA 8 Y HOJA 12)
