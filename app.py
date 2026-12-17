@@ -3111,6 +3111,16 @@ with tab_mod_siged:
                     u_pers = str(r.get("Ubicación Persona", "")).strip()
                     tenedor = _esc_html(f"{u_area} - {u_pers}".strip(" -") if (u_area or u_pers) else "Sin ubicación")
                     donde = _esc_html(str(r.get("_Donde", "")).strip())
+                    exps_pg_set = set(df_pend_gasto["Número de registro"]) if not df_pend_gasto.empty else set()
+                    badge_bandeja = ""
+                    if r.get("_Es_Imp") != 1:
+                        cod_raw = str(r.get("Número de registro", "")).strip().upper()
+                        if cod_raw in exps_anul_siged:
+                            badge_bandeja = " <span style='background:#FEE2E2; color:#991B1B; padding:1px 6px; border-radius:6px; font-weight:700; font-size:0.75rem;'>🚫 Anulados</span>"
+                        elif cod_raw in exps_pg_set:
+                            badge_bandeja = " <span style='background:#FEF3C7; color:#92400E; padding:1px 6px; border-radius:6px; font-weight:700; font-size:0.75rem;'>🆕 Por Imputar</span>"
+                        else:
+                            badge_bandeja = " <span style='background:#E0E7FF; color:#3730A3; padding:1px 6px; border-radius:6px; font-weight:700; font-size:0.75rem;'>📅 Otros / Técnico</span>"
 
                     trazas = []
                     if r.get("_Es_Imp") == 1:
@@ -3137,7 +3147,7 @@ with tab_mod_siged:
                     traza_txt = f" | <b>Trazabilidad:</b> {_esc_html(' ; '.join(trazas))}" if trazas else ""
                     return (
                         f"<div style='margin: 3px 0 5px 8px; line-height: 1.38;'>"
-                        f"• <b>{cod}</b> ({fec} | <i>{asunto}</i> | <b>Lo tiene hoy:</b> {tenedor} | <b>Coincide en:</b> {donde}{traza_txt})"
+                        f"• <b>{cod}</b>{badge_bandeja} ({fec} | <i>{asunto}</i> | <b>Lo tiene hoy:</b> {tenedor} | <b>Coincide en:</b> {donde}{traza_txt})"
                         f"</div>"
                     )
 
@@ -3204,6 +3214,7 @@ with tab_mod_siged:
             res_tg["TIPO_GESTION"] = res_tg["TIPO_GESTION"].astype(str).str.replace(r"^(\d+)\.\s*", r"\1 | ", regex=True)
             res_tg["Imputados"] = res_tg["Imputados"].astype(int)
             res_tg["Sin_Imputar"] = res_tg["Sin_Imputar"].astype(int)
+            
             res_tg_show = pd.concat([res_tg, tot_tg], ignore_index=True)
 
 
