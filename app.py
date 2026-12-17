@@ -2579,6 +2579,8 @@ with tab_mod_siged:
             sc = 0
             for etiq, s_g in textos_grupo.items():
                 val_g = s_g.loc[idx]
+                if not val_g.strip():
+                    continue    
                 ok_comillas = all(fr in val_g for fr in frases_comillas)
                 ok_ramas = True if not ramas_tokens else any(all(tk in val_g for tk in tks) for tks in ramas_tokens)
                 if ok_comillas and ok_ramas and (frases_comillas or ramas_tokens):
@@ -2838,7 +2840,7 @@ with tab_mod_siged:
         def limpiar_buscador_google():
             st.session_state.buscador_google_siged = ""
 
-        c_busq, c_limp_busq = st.columns([5.2, 0.8])
+        c_busq, c_limp_busq = st.columns([5.2, 0.85])
         with c_busq:
             query_google = st.text_input(
                 "Buscador Global SIGED & GASTO",
@@ -2847,7 +2849,8 @@ with tab_mod_siged:
                 label_visibility="collapsed"
             )
         with c_limp_busq:
-            st.button("✖ Limpiar", use_container_width=True, key="btn_limp_google", on_click=limpiar_buscador_google)
+            st.button("🧹 Limpiar", use_container_width=True, key="btn_limp_google", on_click=limpiar_buscador_google)
+
 
         if not (query_google and query_google.strip()):
             st.info("Escribe un número de expediente (`2026-I01...`), código SIAF (`SIAF 3459`), Orden de Servicio (`OS 853`), nombre de persona o palabra clave del asunto para buscar en todo el universo SIGED + GASTO.")
