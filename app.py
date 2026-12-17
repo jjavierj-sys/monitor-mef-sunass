@@ -2402,12 +2402,41 @@ with tab_mod_siged:
     tot_dre = len(df_siged)
     tot_ua = n_imp_ua + n_pg_ua
 
-    s1, s2, s3, s4, s5 = st.columns(5)
-    s1.metric("📥 Total Universo", f"{len(df_tot_univ):,}", f"{tot_dre:,} DRE + {tot_ua:,} UA", delta_color="off")
-    s2.metric("✅ Imputados", f"{len(df_imputados):,}", f"{n_imp_dre:,} DRE + {n_imp_ua:,} UA", delta_color="off")
-    s3.metric("🆕 Por Imputar", f"{len(df_pend_gasto):,}", f"{n_pg_dre:,} DRE + {n_pg_ua:,} UA", delta_color="normal" if len(df_pend_gasto) > 0 else "off")
-    s4.metric("🚫 Anulados", f"{len(df_anul_siged):,}", "En hoja ANULADOS", delta_color="off")
-    s5.metric("📅 Otros / Técnico", f"{len(df_otros_siged):,}", "Otras gestiones DRE", delta_color="off")
+    badge_pg = (
+        f"<div style='display: inline-block; margin-top: 6px; padding: 2px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; background-color: rgba(245, 158, 11, 0.14); color: #D97706; white-space: nowrap;'>↑ {n_pg_dre:,} DRE + {n_pg_ua:,} UA</div>"
+        if len(df_pend_gasto) > 0 else
+        f"<div style='display: inline-block; margin-top: 6px; padding: 2px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; background-color: rgba(128, 128, 128, 0.12); opacity: 0.85; white-space: nowrap;'>{n_pg_dre:,} DRE + {n_pg_ua:,} UA</div>"
+    )    
+    st.markdown(f"""
+    <div style="display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 14px 0; align-items: stretch;">
+        <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 16px; padding: 12px 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+            <div style="font-size: 0.82rem; opacity: 0.85; margin-bottom: 4px; white-space: nowrap;">📥 Total Universo</div>
+            <div style="font-size: 1.35rem; font-weight: 800; white-space: nowrap;">{len(df_tot_univ):,}</div>
+            <div style="display: inline-block; margin-top: 6px; padding: 2px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; background-color: rgba(128,128,128,0.12); opacity: 0.85; white-space: nowrap;">{tot_dre:,} DRE + {tot_ua:,} UA</div>
+        </div>
+        <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #10B981; border-radius: 16px; padding: 12px 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+            <div style="font-size: 0.82rem; opacity: 0.85; margin-bottom: 4px; white-space: nowrap;">✅ Imputados</div>
+            <div style="font-size: 1.35rem; font-weight: 800; white-space: nowrap;">{len(df_imputados):,}</div>
+            <div style="display: inline-block; margin-top: 6px; padding: 2px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; background-color: rgba(16,185,129,0.12); color: #059669; white-space: nowrap;">{n_imp_dre:,} DRE + {n_imp_ua:,} UA</div>
+        </div>
+        <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #F59E0B; border-radius: 16px; padding: 12px 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+            <div style="font-size: 0.82rem; opacity: 0.85; margin-bottom: 4px; white-space: nowrap;">🆕 Por Imputar</div>
+            <div style="font-size: 1.35rem; font-weight: 800; white-space: nowrap;">{len(df_pend_gasto):,}</div>
+            {badge_pg}
+        </div>
+        <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #EF4444; border-radius: 16px; padding: 12px 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+            <div style="font-size: 0.82rem; opacity: 0.85; margin-bottom: 4px; white-space: nowrap;">🚫 Anulados</div>
+            <div style="font-size: 1.35rem; font-weight: 800; white-space: nowrap;">{len(df_anul_siged):,}</div>
+            <div style="display: inline-block; margin-top: 6px; padding: 2px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; background-color: rgba(239,68,68,0.12); color: #DC2626; white-space: nowrap;">En hoja ANULADOS</div>
+        </div>
+        <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #6366F1; border-radius: 16px; padding: 12px 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
+            <div style="font-size: 0.82rem; opacity: 0.85; margin-bottom: 4px; white-space: nowrap;">📅 Otros / Técnico</div>
+            <div style="font-size: 1.35rem; font-weight: 800; white-space: nowrap;">{len(df_otros_siged):,}</div>
+            <div style="display: inline-block; margin-top: 6px; padding: 2px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; background-color: rgba(99,102,241,0.12); color: #4F46E5; white-space: nowrap;">Otras gestiones DRE</div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
 
     def construir_opciones_mes(df_base):
         if df_base.empty or "Fecha_Creacion_DT" not in df_base.columns:
