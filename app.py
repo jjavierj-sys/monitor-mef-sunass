@@ -238,7 +238,8 @@ def clasificar_tipo_gestion(row):
     areas_cont = ["upp", "gg", "oppm", "sdem", "srt", "dre", "ua"]
     kws_cont = [
         "contratacion", "contratación", "servicio de elaboración", "servicio de seguimiento",
-        "servicio para", "servicio especializado", "locacion", "locación", "tdr", "requerimiento"
+        "servicio para", "servicio especializado", "locacion", "locación", "tdr", "requerimiento",
+        "condiciones contractuales"
     ]
     excl_cont = [
         "airhsp", "de listado", "personal", "firma", "plan maestro", "requerimiento de informacion",
@@ -328,7 +329,9 @@ def clasificar_tipo_gestion(row):
         return "12. RRHH", subtipo
     if "oti" in areaH or "oti" in areaE or any(k in txt for k in ["plataforma", "sistema", "vpn", "siged", "dashboard", "bases de datos", "clustering"]):
         return "13. TECNOLOGÍA", subtipo
-    if any(k in txt_norm for k in ["atencion de viatic", "constancia de prestacion", "condiciones contractuales"]):
+    if "constancia de prestacion" in txt_norm:
+        return "05. POST CONTRATACIÓN", subtipo
+    if "atencion de viatic" in txt_norm:
         return "13. GESTIÓN ADMINISTRATIVA", subtipo
     if any(k in txt_norm for k in ["control posterior", "control interno", "contraloria", "oci", "implementacion de recomendaciones"]):
         return "13. CONTROL INTERNO / OCI", subtipo
