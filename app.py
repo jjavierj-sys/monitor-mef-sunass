@@ -3010,6 +3010,7 @@ with tab_mod_siged:
             html_d = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_d.hide(axis='index').to_html()}</div>"
             st.markdown(html_d, unsafe_allow_html=True)
 
+    
     with t_gestion:
         def limpiar_busq_gestion():
             st.session_state.f_txt_gestion = ""
@@ -3025,19 +3026,23 @@ with tab_mod_siged:
         with tg_limp:
             st.button("🧹 Limpiar", on_click=limpiar_busq_gestion, use_container_width=True, key="btn_limp_tg")
 
-        # Enriquecer universo único de SIGED con datos de trazabilidad de Imputados (sin duplicar Número de registro)
         df_tg_univ = df_siged.drop_duplicates(subset=["Número de registro"]).copy()
         if not df_imputados.empty:
             mapa_imp_tg = df_imputados.drop_duplicates(subset=["Número de registro"]).set_index("Número de registro")[
-                ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Expedientes_Relacionados"]
+                ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Estado_GASTO", "💰 Importe Clave", "Expedientes_Relacionados"]
             ].to_dict(orient="index")
-            for col_imp_extra in ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Expedientes_Relacionados"]:
+            for col_imp_extra in ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Estado_GASTO", "💰 Importe Clave", "Expedientes_Relacionados"]:
                 df_tg_univ[col_imp_extra] = df_tg_univ["Número de registro"].map(
                     lambda x, c=col_imp_extra: mapa_imp_tg.get(x, {}).get(c, "")
                 )
         else:
-            for col_imp_extra in ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Expedientes_Relacionados"]:
+            for col_imp_extra in ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Estado_GASTO", "💰 Importe Clave", "Expedientes_Relacionados"]:
                 df_tg_univ[col_imp_extra] = ""
+
+        mapa_sug_pg = {}
+        if not df_pend_gasto.empty and "Sugerencia_GASTO" in df_pend_gasto.columns:
+            mapa_sug_pg = df_pend_gasto.drop_duplicates(subset=["Número de registro"]).set_index("Número de registro")["Sugerencia_GASTO"].to_dict()
+        df_tg_univ["_Sug_PG"] = df_tg_univ["Número de registro"].map(lambda x: mapa_sug_pg.get(x, ""))
 
         hay_filtro_tg = bool(q_tg and q_tg.strip())
         if hay_filtro_tg:
@@ -3074,20 +3079,72 @@ with tab_mod_siged:
 
             if not df_tg_filt.empty:
                 df_tg_filt["_Donde"] = df_tg_filt.apply(clasificar_donde_coincide, axis=1)
-                st.caption(f"📊 Estadística para *«{q_tg.strip()}»*: **{len(df_tg_filt):,}** expedientes únicos encontrados (sin duplicados).")
+                st.caption(f"📊 Estadística y Brief Documental para *«{q_tg.strip()}»*: **{len(df_tg_filt):,}** expedientes únicos encontrados (sin duplicados).")
             else:
                 st.warning(f"No se encontraron expedientes que coincidan con «{q_tg.strip()}».")
         else:
             df_tg_filt = df_tg_univ.copy()
-
         if not df_tg_filt.empty:
             df_tg_filt["_Es_Imp"] = df_tg_filt["Número de registro"].isin(exps_gasto_set).astype(int)
             df_tg_filt["_Es_SinImp"] = (~df_tg_filt["Número de registro"].isin(exps_gasto_set)).astype(int)
 
             if hay_filtro_tg:
-                def resumir_coincidencias_grupo(sub_df):
-                    conteos = sub_df["_Donde"].value_counts()
-                    return " | ".join([f"{k}: {v:,}" for k, v in conteos.items()])
+                def _esc_html(s):
+                    return str(s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+                def _formatear_item_brief(r):
+                    cod = _esc_html(r.get("Número de registro", ""))
+                    fec = r["Fecha_Creacion_DT"].strftime("%d/%m/%Y") if pd.notna(r.get("Fecha_Creacion_DT")) else str(r.get("Fecha de creación", "")).strip()
+                    fec = _esc_html(fec if fec else "Sin fecha")
+                    asunto = _esc_html(str(r.get("Asunto", "")).strip())
+                    u_area = str(r.get("Ubicación Área", "")).strip()
+                    u_pers = str(r.get("Ubicación Persona", "")).strip()
+                    tenedor = _esc_html(f"{u_area} - {u_pers}".strip(" -") if (u_area or u_pers) else "Sin ubicación")
+                    donde = _esc_html(str(r.get("_Donde", "")).strip())
+
+                    trazas = []
+                    if r.get("_Es_Imp") == 1:
+                        etp = str(r.get("Etapa_GASTO", "")).strip()
+                        est_g = str(r.get("Estado_GASTO", "")).strip()
+                        imp_c = str(r.get("💰 Importe Clave", "")).strip()
+                        siaf_c = str(r.get("SIAF", "")).strip()
+                        os_c = str(r.get("OS", "")).strip()
+                        rels_c = str(r.get("Expedientes_Relacionados", "")).strip()
+                        partes_g = [x for x in [etp, est_g, imp_c, f"SIAF {siaf_c}" if siaf_c else "", os_c] if x]
+                        if partes_g:
+                            trazas.append("GASTO: " + " | ".join(partes_g))
+                        if rels_c and rels_c != "Sin otros expedientes en fila":
+                            trazas.append(f"Vínculos: {rels_c}")
+                    else:
+                        sug = str(r.get("_Sug_PG", "")).strip()
+                        if sug and sug != "🆕 Nuevo registro para GASTO":
+                            trazas.append(sug)
+
+                    obs_s = str(r.get("Observación", "")).strip()
+                    if obs_s and obs_s.lower() not in ["nan", "none", "-"]:
+                        trazas.append(f"Obs SIGED: {obs_s}")
+
+                    traza_txt = f" | <b>Trazabilidad:</b> {_esc_html(' ; '.join(trazas))}" if trazas else ""
+                    return (
+                        f"<div style='margin: 3px 0 5px 8px; line-height: 1.38;'>"
+                        f"• <b>{cod}</b> ({fec} | <i>{asunto}</i> | <b>Lo tiene hoy:</b> {tenedor} | <b>Coincide en:</b> {donde}{traza_txt})"
+                        f"</div>"
+                    )
+
+                def construir_brief_grupo(sub_df):
+                    sub_ord = sub_df.sort_values(by=["Fecha_Creacion_DT", "Número de registro"], ascending=[False, False], na_position="last")
+                    imp_df = sub_ord[sub_ord["_Es_Imp"] == 1]
+                    sin_df = sub_ord[sub_ord["_Es_SinImp"] == 1]
+
+                    bloques = []
+                    if not imp_df.empty:
+                        items_imp = "".join(_formatear_item_brief(r) for _, r in imp_df.iterrows())
+                        bloques.append(f"<div style='color: #065F46; font-weight: 700; margin-bottom: 2px;'>✅ Imputados ({len(imp_df):,}):</div>{items_imp}")
+                    if not sin_df.empty:
+                        items_sin = "".join(_formatear_item_brief(r) for _, r in sin_df.iterrows())
+                        margen_top = "margin-top: 8px;" if bloques else ""
+                        bloques.append(f"<div style='color: #92400E; font-weight: 700; {margen_top} margin-bottom: 2px;'>🆕 Sin imputar ({len(sin_df):,}):</div>{items_sin}")
+                    return "".join(bloques)
 
                 res_tg = df_tg_filt.groupby("TIPO_GESTION", as_index=False).agg(
                     Total_SIGED=("Número de registro", "count"),
@@ -3096,18 +3153,19 @@ with tab_mod_siged:
                 ).sort_values("Total_SIGED", ascending=False)
 
                 mapa_det_tg = {
-                    tg: resumir_coincidencias_grupo(sub)
+                    tg: construir_brief_grupo(sub)
                     for tg, sub in df_tg_filt.groupby("TIPO_GESTION")
                 }
-                res_tg["Detalle de Coincidencias (Sin duplicar SIGED)"] = res_tg["TIPO_GESTION"].map(mapa_det_tg)
+                res_tg["Detalle de Coincidencias (Brief Documental)"] = res_tg["TIPO_GESTION"].map(mapa_det_tg)
 
-                resumen_global_donde = resumir_coincidencias_grupo(df_tg_filt)
+                conteos_glob = df_tg_filt["_Donde"].value_counts()
+                resumen_global_donde = "<b>Resumen global de coincidencias:</b> " + " | ".join([f"{k}: {v:,}" for k, v in conteos_glob.items()])
                 tot_tg = pd.DataFrame([{
                     "TIPO_GESTION": "TOTAL GENERAL",
                     "Total_SIGED": int(res_tg["Total_SIGED"].sum()),
                     "Imputados": int(res_tg["Imputados"].sum()),
                     "Sin_Imputar": int(res_tg["Sin_Imputar"].sum()),
-                    "Detalle de Coincidencias (Sin duplicar SIGED)": resumen_global_donde
+                    "Detalle de Coincidencias (Brief Documental)": resumen_global_donde
                 }])
             else:
                 res_tg = df_tg_filt.groupby("TIPO_GESTION", as_index=False).agg(
@@ -3137,15 +3195,16 @@ with tab_mod_siged:
                 .format({"Total_SIGED": "{:,}", "Imputados": "{:,}", "Sin_Imputar": "{:,}"})
                 .apply(estilo_fila_tg, axis=1)
                 .set_table_styles([
-                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.83rem")]},
+                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
                     {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 12px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)")]},
-                    {"selector": "th:nth-child(1), td:nth-child(1)", "props": [("text-align", "left !important"), ("font-weight", "600"), ("white-space", "nowrap")]},
-                    {"selector": "th:nth-child(2), th:nth-child(3), th:nth-child(4), td:nth-child(2), td:nth-child(3), td:nth-child(4)", "props": [("text-align", "right !important"), ("font-weight", "600"), ("white-space", "nowrap")]},
-                    {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("text-align", "left !important"), ("white-space", "normal !important"), ("min-width", "240px")]},
-                    {"selector": "td", "props": [("padding", "7px 12px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                    {"selector": "th:nth-child(1), td:nth-child(1)", "props": [("text-align", "left !important"), ("font-weight", "600"), ("white-space", "nowrap"), ("vertical-align", "top")]},
+                    {"selector": "th:nth-child(2), th:nth-child(3), th:nth-child(4), td:nth-child(2), td:nth-child(3), td:nth-child(4)", "props": [("text-align", "right !important"), ("font-weight", "600"), ("white-space", "nowrap"), ("vertical-align", "top")]},
+                    {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("text-align", "left !important"), ("white-space", "normal !important"), ("word-break", "normal"), ("min-width", "380px"), ("vertical-align", "top")]},
+                    {"selector": "td", "props": [("padding", "8px 12px"), ("border-bottom", "1px solid rgba(128,128,128,0.14)")]}
                 ])
             )
             st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_tg.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
 
 
     # =========================================================================
