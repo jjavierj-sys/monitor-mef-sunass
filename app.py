@@ -3790,6 +3790,79 @@ with tab_mod_siged:
                 ])
             )
             st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 14px;'>{styler_cuadre.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+            # Desglose explicativo de los meses con diferencia (GASTO vs MEF)
+            meses_con_dif = [r["Mes"] for r in filas_cuadre if abs(r["Dif. (GASTO - MEF)"]) >= 0.01]
+            if meses_con_dif:
+                st.markdown("##### 🔍 Explicación de Diferencias vs MEF (Partidas abiertas en GASTO)")
+                c_md1, c_md2 = st.columns([1.1, 2.9])
+                with c_md1:
+                    mes_aud_sel = st.selectbox("Mes con diferencia a auditar", ["Todos los meses con diferencia"] + meses_con_dif, key="cuadre_mes_aud")
+                meses_eval = meses_con_dif if mes_aud_sel == "Todos los meses con diferencia" else [mes_aud_sel]
+
+                filas_exp_dif = []
+                for _, rx in df_cg.iterrows():
+                    est_d_x = str(rx.get("GASTO", "")).strip().upper()
+                    est_r_x = str(rx.get("RENDICIÓN", "")).strip().upper()
+                    imp_d_x = float(rx.get("Importe.Devengue", 0.0))
+                    imp_r_x = float(rx.get("Importe.Rendición", 0.0))
+                    mes_d_x = rx["_Mes_Dev_Nom"]
+                    mes_r_x = rx["_Mes_Proc_Nom"]
+
+                    # Caso A: Devengue proyectado aún en POR DEVENGAR en ese mes
+                    if mes_d_x in meses_eval and est_d_x != "DEVENGADO" and abs(imp_d_x) > 0.005:
+                        filas_exp_dif.append({
+                            "Mes": mes_d_x,
+                            "Tipo Pendiente": "🟡 Devengue Por Confirmar",
+                            "Dirección": rx["Dirección"],
+                            "Fuente": rx["Fuente"],
+                            "SIAF": rx["SIAF"],
+                            "OS / Doc": rx["OS"] or rx.get("SIGA", ""),
+                            "Persona / Proveedor": rx["Persona"],
+                            "Genérica": rx["Genérica"],
+                            "Exp. SIGED": rx["Exp.Devengado"] or rx["Exp.Solicitud"],
+                            "Fecha Proy.": str(rx.get("Fecha.Devengue", "")).strip(),
+                            "Monto S/": imp_d_x
+                        })
+
+                    # Caso B: Rendición aún en POR PAGAR (T6 pendiente) en ese mes
+                    if mes_r_x in meses_eval and ("PAGAD" not in est_r_x) and abs(imp_r_x) > 0.005:
+                        filas_exp_dif.append({
+                            "Mes": mes_r_x,
+                            "Tipo Pendiente": "🔴 Rendición T6 Por Pagar",
+                            "Dirección": rx["Dirección"],
+                            "Fuente": rx["Fuente"],
+                            "SIAF": rx["SIAF"],
+                            "OS / Doc": rx["OS"] or rx.get("SIGA", ""),
+                            "Persona / Proveedor": rx["Persona"],
+                            "Genérica": rx["Genérica"],
+                            "Exp. SIGED": rx["Exp.Rendición"] or rx["Exp.Devengado"],
+                            "Fecha Proy.": str(rx.get("Fecha.Proceso", "")).strip(),
+                            "Monto S/": imp_r_x
+                        })
+
+                if filas_exp_dif:
+                    df_ed = pd.DataFrame(filas_exp_dif)
+                    tot_ed = {c: "" for c in df_ed.columns}
+                    tot_ed["Mes"] = "TOTAL PARTIDAS ABIERTAS"
+                    tot_ed["Monto S/"] = df_ed["Monto S/"].sum()
+                    df_ed_show = pd.concat([df_ed, pd.DataFrame([tot_ed])], ignore_index=True)
+
+                    styler_ed = (
+                        df_ed_show.style
+                        .format({"Monto S/": "{:+,.2f}"})
+                        .apply(lambda r: ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(r) if r["Mes"] == "TOTAL PARTIDAS ABIERTAS" else [""] * len(r), axis=1)
+                        .map(lambda v: "color: #DC2626; font-weight: 700;" if float(v) < -0.005 else "color: #D97706; font-weight: 700;", subset=["Monto S/"])
+                        .set_table_styles([
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                            {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("white-space", "nowrap")]},
+                            {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                            {"selector": "td:nth-child(7)", "props": [("white-space", "normal !important"), ("min-width", "160px"), ("max-width", "260px")]}
+                        ])
+                    )
+                    with c_md2:
+                        st.caption(f"Mostrando **{len(df_ed)}** partidas en estado proyectado dentro de **{', '.join(meses_eval)}** que pueden explicar la diferencia con MEF:")
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 14px;'>{styler_ed.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
             # Alertas de inconsistencias en GASTO que impiden el cuadre
             incons_list = []
