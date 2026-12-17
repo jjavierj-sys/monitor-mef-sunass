@@ -3007,7 +3007,36 @@ with tab_mod_siged:
         with tg_limp:
             st.button("🧹 Limpiar", on_click=limpiar_busq_gestion, use_container_width=True, key="btn_limp_tg")
 
-        df_tg_univ = df_siged.drop_duplicates(subset=["Número de registro"]).copy()
+        df_tg_dre = df_siged.drop_duplicates(subset=["Número de registro"]).copy()
+        exps_en_dre = set(df_tg_dre["Número de registro"])
+
+        # Incorporar los expedientes de UA (Imputados + Por Imputar) que no están en DRE/SDEM/SRT para cuadrar el Total Universo (5,824)
+        lotes_ua_tg = []
+        if not df_imputados.empty:
+            df_imp_ua_extra = df_imputados[~df_imputados["Número de registro"].isin(exps_en_dre)].drop_duplicates(subset=["Número de registro"]).copy()
+            if not df_imp_ua_extra.empty:
+                def _clasif_ua_row(r):
+                    tg_orig = str(r.get("TIPO_GESTION", "")).strip()
+                    if tg_orig and tg_orig not in ["IMPUTADO EN GASTO", "81. TÉCNICO RESIDUAL", ""]:
+                        return tg_orig if "(UA)" in tg_orig else f"{tg_orig} (UA)"
+                    tg_calc, _ = clasificar_tipo_gestion(r)
+                    if tg_calc == "01. PASAJES" or "pasaje" in str(r.get("Genérica_GASTO", "")).lower() or "vuelo" in str(r.get("Genérica_GASTO", "")).lower():
+                        return "01. PASAJES (DEVENGUE UA)"
+                    return f"{tg_calc} (UA)"
+                df_imp_ua_extra["TIPO_GESTION"] = df_imp_ua_extra.apply(_clasif_ua_row, axis=1)
+                lotes_ua_tg.append(df_imp_ua_extra)
+                exps_en_dre.update(df_imp_ua_extra["Número de registro"])
+
+        if not df_pend_gasto.empty:
+            df_pg_ua_extra = df_pend_gasto[~df_pend_gasto["Número de registro"].isin(exps_en_dre)].drop_duplicates(subset=["Número de registro"]).copy()
+            if not df_pg_ua_extra.empty:
+                df_pg_ua_extra["TIPO_GESTION"] = df_pg_ua_extra["TIPO_GESTION"].apply(
+                    lambda x: x if "(UA)" in str(x) else f"{x} (UA)"
+                )
+                lotes_ua_tg.append(df_pg_ua_extra)
+
+        df_tg_univ = pd.concat([df_tg_dre] + lotes_ua_tg, ignore_index=True).drop_duplicates(subset=["Número de registro"])
+
         if not df_imputados.empty:
             mapa_imp_tg = df_imputados.drop_duplicates(subset=["Número de registro"]).set_index("Número de registro")[
                 ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Estado_GASTO", "💰 Importe Clave", "Expedientes_Relacionados"]
