@@ -2756,15 +2756,16 @@ with tab_mod_siged:
                     mapa_mot_a = df_a_extra.drop_duplicates("_cod_a").set_index("_cod_a")["Motivo_ANULADOS"].to_dict()
                     df_an_v["Motivo / Nota (ANULADOS)"] = df_an_v["Número de registro"].map(mapa_mot_a).fillna("")
 
-            a1, a2, a3, a4 = st.columns([0.9, 1.15, 1.4, 0.6])
+            a1, a2 = st.columns([1.0, 1.3])
             with a1:
                 sel_area_a = st.selectbox("Área", ["Todas"] + sorted([x for x in df_an_v["Área"].dropna().unique() if str(x).strip()]), key="f_area_anul")
             with a2:
                 sel_tg_a = st.selectbox("Concepto / Gestión", ["Todos"] + sorted([x for x in df_an_v["TIPO_GESTION"].dropna().unique() if str(x).strip()]), key="f_tg_anul")
-            with a3:
-                txt_busq_a = st.text_input("Buscar en Anulados", placeholder="🔎 Expediente, asunto, ubicación o motivo...", key="f_txt_anul")
-            with a4:
-                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+
+            ab_txt, ab_limp = st.columns([5.2, 0.85])
+            with ab_txt:
+                txt_busq_a = st.text_input("Buscar en Anulados", placeholder="🔎 Buscar en Anulados: expediente, asunto, ubicación o motivo...", key="f_txt_anul", label_visibility="collapsed")
+            with ab_limp:
                 if st.button("🧹 Limpiar", key="btn_limp_anul", use_container_width=True):
                     for k in ["f_area_anul", "f_tg_anul", "f_txt_anul"]:
                         st.session_state.pop(k, None)
@@ -2778,6 +2779,7 @@ with tab_mod_siged:
                 t_a = txt_busq_a.strip().lower()
                 blob_a = df_an_v.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
                 df_an_v = df_an_v[blob_a.str.contains(re.escape(t_a), na=False)]
+
 
             df_an_v = df_an_v.sort_values(by=["Fecha_Creacion_DT", "Número de registro"], ascending=[False, False], na_position="last")
             df_an_v["Fecha de creación"] = df_an_v["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna(df_an_v.get("Fecha de creación", "").fillna("").astype(str))
@@ -2830,7 +2832,7 @@ with tab_mod_siged:
             if fec != "Todas las fechas" and len(fec) == 10:
                 st.session_state.f_mes_g = fec[3:]
 
-        b1, b2, b3, b4, b5 = st.columns([1.3, 0.9, 0.9, 1.0, 0.8])
+        b1, b2, b3, b4 = st.columns([1.35, 0.95, 0.95, 1.05])
         with b1:
             f_rubro = st.selectbox("Concepto / Trámite", ["Todos de GASTO"] + rubros_gasto, key="f_rubro_g")
         with b2:
@@ -2840,9 +2842,18 @@ with tab_mod_siged:
             sel_fec_g = st.selectbox("Fecha", opciones_dia_g, key="f_fec_g", on_change=on_change_dia_g)
         with b4:
             sel_orig_g = st.selectbox("Área / Flujo", opciones_origen, key="f_orig_g")
-        with b5:
-            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+
+        gb_txt, gb_limp = st.columns([5.2, 0.85])
+        with gb_txt:
+            filtro_txt_g = st.text_input(
+                "Buscar en Por Imputar",
+                placeholder="🔎 Buscar en Por Imputar: ej. 'SIAF 5296', '2026-I01...', nombre o palabra del asunto...",
+                key="f_txt_g",
+                label_visibility="collapsed"
+            )
+        with gb_limp:
             st.button("🧹 Limpiar", on_click=limpiar_bandeja_gasto, use_container_width=True, key="btn_limp_g")
+
 
         df_b = df_pend_gasto.copy()
         df_b["_orden_tg"] = pd.to_numeric(df_b["TIPO_GESTION"].astype(str).str.extract(r"^(\d+)")[0], errors="coerce").fillna(9999)
@@ -2853,12 +2864,6 @@ with tab_mod_siged:
         df_b = aplicar_filtro_mes_dia(df_b, sel_mes_g, sel_fec_g)
         df_b = aplicar_filtro_origen(df_b, sel_orig_g)
 
-        filtro_txt_g = st.text_input(
-            "Buscar en Por Imputar",
-            placeholder="🔎 Buscar en Por Imputar: ej. 'SIAF 5296', '2026-I01...', nombre o palabra del asunto...",
-            key="f_txt_g",
-            label_visibility="collapsed"
-        )
         CAMPOS_PG_LABELS = {
             "Número de registro": "Expediente",
             "TIPO_GESTION": "Rubro",
@@ -2939,7 +2944,7 @@ with tab_mod_siged:
             if fec != "Todas las fechas" and len(fec) == 10:
                 st.session_state.f_mes_o = fec[3:]
 
-        f1, f2, f3, f4, f5 = st.columns([1.3, 0.9, 0.9, 1.0, 0.8])
+        f1, f2, f3, f4 = st.columns([1.35, 0.95, 0.95, 1.05])
         with f1:
             f_tipo_otro = st.selectbox("Concepto / TIPO_GESTION", tipos_disp, key="f_tipo_o")
         with f2:
@@ -2949,9 +2954,18 @@ with tab_mod_siged:
             sel_fec_o = st.selectbox("Fecha", opciones_dia_o, key="f_fec_o", on_change=on_change_dia_o)
         with f4:
             sel_orig_o = st.selectbox("Área / Flujo", opciones_origen, key="f_orig_o")
-        with f5:
-            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+
+        ob_txt, ob_limp = st.columns([5.2, 0.85])
+        with ob_txt:
+            filtro_txt_o = st.text_input(
+                "Buscar en Otros / Diario",
+                placeholder="🔎 Buscar en Otros / Diario: ej. '2026-E01...', 'PAC', 'VACACIONES', 'SEDAPAL', ubicación o asunto...",
+                key="f_txt_o",
+                label_visibility="collapsed"
+            )
+        with ob_limp:
             st.button("🧹 Limpiar", on_click=limpiar_explorador_otros, use_container_width=True, key="btn_limp_o")
+
 
         df_d = df_otros_siged.copy()
         if f_tipo_otro != "Todos los demás":
@@ -2959,12 +2973,7 @@ with tab_mod_siged:
         df_d = aplicar_filtro_mes_dia(df_d, sel_mes_o, sel_fec_o)
         df_d = aplicar_filtro_origen(df_d, sel_orig_o)
 
-        filtro_txt_o = st.text_input(
-            "Buscar en Otros / Diario",
-            placeholder="🔎 Buscar en Otros / Diario: ej. '2026-E01...', 'PAC', 'VACACIONES', 'SEDAPAL', ubicación o asunto...",
-            key="f_txt_o",
-            label_visibility="collapsed"
-        )
+
         CAMPOS_OT_LABELS = {
             "Número de registro": "Expediente",
             "TIPO_GESTION": "Concepto",
@@ -3265,7 +3274,7 @@ with tab_mod_siged:
 
             df_h8["_Mes_Ini8"] = dt_ini8.dt.strftime("%m/%Y").fillna("Sin fecha")
 
-            h8_1, h8_2, h8_3, h8_4, h8_5, h8_6, h8_7 = st.columns([0.8, 0.85, 0.75, 1.0, 1.15, 1.0, 0.5])
+            h8_1, h8_2, h8_3, h8_4, h8_5, h8_6 = st.columns([0.85, 0.9, 0.8, 1.05, 1.2, 1.05])
             with h8_1:
                 sel_mesini_8 = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_h8["_Mes_Ini8"].unique() if x != "Sin fecha"], reverse=True), key="h8_mesini")
             with h8_2:
@@ -3283,10 +3292,18 @@ with tab_mod_siged:
                 ], key="h8_sit")
             with h8_6:
                 sel_per_8 = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_h8["Persona"].unique() if x]), key="h8_per")
-            with h8_7:
-                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+
+            vb_txt, vb_limp = st.columns([5.2, 0.85])
+            with vb_txt:
+                txt_busq_8 = st.text_input(
+                    "Buscar en Vuelos",
+                    placeholder="🔎 Buscar en Vuelos: SIAF, SIGA, OS, expediente, persona o actividad...",
+                    key="h8_txt",
+                    label_visibility="collapsed"
+                )
+            with vb_limp:
                 if st.button("🧹 Limpiar", key="btn_limp_h8", use_container_width=True):
-                    for k in ["h8_mesini", "h8_mesdev", "h8_dir", "h8_est", "h8_sit", "h8_per"]:
+                    for k in ["h8_mesini", "h8_mesdev", "h8_dir", "h8_est", "h8_sit", "h8_per", "h8_txt"]:
                         st.session_state.pop(k, None)
                     st.rerun()
 
@@ -3306,6 +3323,11 @@ with tab_mod_siged:
                 df_h8 = df_h8[df_h8["Situación / Ajuste"].str.startswith("🔍")]
             if sel_per_8 != "Todas":
                 df_h8 = df_h8[df_h8["Persona"] == sel_per_8]
+            if txt_busq_8 and txt_busq_8.strip():
+                t_8 = txt_busq_8.strip().lower()
+                blob_8 = df_h8.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
+                df_h8 = df_h8[blob_8.str.contains(re.escape(t_8), na=False)]
+
 
             df_h8 = ordenar_tabla_operativa(df_h8, "Estado Vuelo", "_DT_Inicio")
 
@@ -3451,7 +3473,7 @@ with tab_mod_siged:
             df_v12["SIGED.Ubicación"] = ubic_viat_list
             df_v12["Importe S/"] = df_v12["Importe.Devengue"]
 
-            v1, v2, v3, v4, v5, v6, v7 = st.columns([0.8, 0.85, 0.75, 1.0, 1.15, 1.0, 0.5])
+            v1, v2, v3, v4, v5, v6 = st.columns([0.85, 0.9, 0.8, 1.05, 1.2, 1.05])
             with v1:
                 sel_mesini_v = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_v12["_Mes_Ini_V"].unique() if x != "Sin fecha"], reverse=True), key="vi_mesini")
             with v2:
@@ -3469,10 +3491,18 @@ with tab_mod_siged:
                 ], key="vi_sit")
             with v6:
                 sel_per_v = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_v12["Persona"].unique() if x]), key="vi_per")
-            with v7:
-                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+
+            vib_txt, vib_limp = st.columns([5.2, 0.85])
+            with vib_txt:
+                txt_busq_v = st.text_input(
+                    "Buscar en Viáticos",
+                    placeholder="🔎 Buscar en Viáticos: SIAF, PLLVN, expediente, comisionado o actividad...",
+                    key="vi_txt",
+                    label_visibility="collapsed"
+                )
+            with vib_limp:
                 if st.button("🧹 Limpiar", key="btn_limp_vi", use_container_width=True):
-                    for k in ["vi_mesini", "vi_mesdev", "vi_dir", "vi_est", "vi_sit", "vi_per"]:
+                    for k in ["vi_mesini", "vi_mesdev", "vi_dir", "vi_est", "vi_sit", "vi_per", "vi_txt"]:
                         st.session_state.pop(k, None)
                     st.rerun()
 
@@ -3492,6 +3522,11 @@ with tab_mod_siged:
                 df_v12 = df_v12[df_v12["Situación / Ajuste"].str.startswith("🔍")]
             if sel_per_v != "Todas":
                 df_v12 = df_v12[df_v12["Persona"] == sel_per_v]
+            if txt_busq_v and txt_busq_v.strip():
+                t_v = txt_busq_v.strip().lower()
+                blob_v = df_v12.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
+                df_v12 = df_v12[blob_v.str.contains(re.escape(t_v), na=False)]
+
 
             df_v12 = ordenar_tabla_operativa(df_v12, "Estado Viático", "_DT_Inicio")
 
@@ -3752,7 +3787,7 @@ with tab_mod_siged:
             df_r12["SIGED.Ubicación"] = df_r12.apply(obtener_ubic_r12, axis=1)
 
 
-            r12_1, r12_2, r12_3, r12_4, r12_5, r12_6, r12_7 = st.columns([0.8, 0.85, 0.75, 1.15, 1.05, 1.0, 0.5])
+            r12_1, r12_2, r12_3, r12_4, r12_5, r12_6 = st.columns([0.85, 0.9, 0.8, 1.2, 1.1, 1.05])
             with r12_1:
                 sel_mesini_r = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_r12["_Mes_Ini_R"].unique() if x != "Sin fecha"], reverse=True), key="re_mesini")
             with r12_2:
@@ -3780,14 +3815,21 @@ with tab_mod_siged:
                 ], key="re_sit")
             with r12_6:
                 sel_per_r = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_r12["Persona"].unique() if x]), key="re_per")
-            with r12_7:
-                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+
+            reb_txt, reb_limp = st.columns([5.2, 0.85])
+            with reb_txt:
+                txt_busq_r = st.text_input(
+                    "Buscar en Rendiciones",
+                    placeholder="🔎 Buscar en Rendiciones: SIAF, PLLVN, expediente, comisionado o actividad...",
+                    key="re_txt",
+                    label_visibility="collapsed"
+                )
+            with reb_limp:
                 if st.button("🧹 Limpiar", key="btn_limp_re", use_container_width=True):
-                    for k in ["re_mesini", "re_mesproc", "re_dir", "re_est", "re_sit", "re_per"]:
+                    for k in ["re_mesini", "re_mesproc", "re_dir", "re_est", "re_sit", "re_per", "re_txt"]:
                         st.session_state.pop(k, None)
                     st.rerun()
 
-            
             if sel_mesini_r != "Todos":
                 df_r12 = df_r12[df_r12["_Mes_Ini_R"] == sel_mesini_r]
             if sel_mesproc_r != "Todos":
@@ -3806,6 +3848,11 @@ with tab_mod_siged:
                 df_r12 = df_r12[df_r12["Situación / Ajuste"].str.startswith("🔍")]
             if sel_per_r != "Todas":
                 df_r12 = df_r12[df_r12["Persona"] == sel_per_r]
+            if txt_busq_r and txt_busq_r.strip():
+                t_r = txt_busq_r.strip().lower()
+                blob_r = df_r12.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
+                df_r12 = df_r12[blob_r.str.contains(re.escape(t_r), na=False)]
+
 
             def prioridad_orden_rend(row):
                 sit = str(row.get("Situación / Ajuste", ""))
@@ -3955,7 +4002,7 @@ with tab_mod_siged:
             df_og["SIGED.Ubicación"] = ubic_og_list
             df_og["Importe S/"] = df_og["Importe.Devengue"]
 
-            og1, og2, og3, og4, og5, og6 = st.columns([0.9, 0.8, 1.0, 1.15, 1.15, 0.55])
+            og1, og2, og3, og4, og5 = st.columns([0.95, 0.85, 1.05, 1.2, 1.2])
             with og1:
                 sel_mesdev_og = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_og["Mes.Devengue"].unique() if x and x != "Sin mes"], reverse=True), key=f"og_mesdev_{idx_g}")
             with og2:
@@ -3971,10 +4018,18 @@ with tab_mod_siged:
                 ], key=f"og_sit_{idx_g}")
             with og5:
                 sel_per_og = st.selectbox("Persona / Proveedor", ["Todas"] + sorted([x for x in df_og["Persona"].unique() if x]), key=f"og_per_{idx_g}")
-            with og6:
-                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+
+            ogb_txt, ogb_limp = st.columns([5.2, 0.85])
+            with ogb_txt:
+                txt_busq_og = st.text_input(
+                    f"Buscar en {nom_gen}",
+                    placeholder=f"🔎 Buscar en {nom_gen}: SIAF, SIGA, OS, expediente, proveedor o actividad...",
+                    key=f"og_txt_{idx_g}",
+                    label_visibility="collapsed"
+                )
+            with ogb_limp:
                 if st.button("🧹 Limpiar", key=f"btn_limp_og_{idx_g}", use_container_width=True):
-                    for k in [f"og_mesdev_{idx_g}", f"og_dir_{idx_g}", f"og_est_{idx_g}", f"og_sit_{idx_g}", f"og_per_{idx_g}"]:
+                    for k in [f"og_mesdev_{idx_g}", f"og_dir_{idx_g}", f"og_est_{idx_g}", f"og_sit_{idx_g}", f"og_per_{idx_g}", f"og_txt_{idx_g}"]:
                         st.session_state.pop(k, None)
                     st.rerun()
 
@@ -3992,6 +4047,11 @@ with tab_mod_siged:
                 df_og = df_og[df_og["Situación / Ajuste"].str.startswith("🔍")]
             if sel_per_og != "Todas":
                 df_og = df_og[df_og["Persona"] == sel_per_og]
+            if txt_busq_og and txt_busq_og.strip():
+                t_og = txt_busq_og.strip().lower()
+                blob_og = df_og.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
+                df_og = df_og[blob_og.str.contains(re.escape(t_og), na=False)]
+
 
             df_og = ordenar_tabla_operativa(df_og, "Estado", "_DT_Dev")
 
