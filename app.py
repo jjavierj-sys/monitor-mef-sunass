@@ -1087,13 +1087,172 @@ with tab_mod_mef:
         k4.metric("💰 Por Ejecutar", f"{saldo_tot:,.2f}")
 
     
-    tab_resumen, tab_movs, tab_mes, tab_td, tab_config_mef = st.tabs([
+    tab_busq_mef, tab_resumen, tab_movs, tab_mes, tab_td, tab_config_mef = st.tabs([
+        "🔎 Buscador Específica",
         "📌 Resumen",
         "⚡ Movimientos Hoy",
         "🗓️ Evolución Mensual",
         "📐 Matrices Históricas (TD)",
         "⚙️ Config"
     ])
+
+    with tab_busq_mef:
+        def limpiar_busq_mef():
+            st.session_state.buscador_esp_mef = ""
+
+        bm_txt, bm_limp = st.columns([5.2, 0.85])
+        with bm_txt:
+            q_mef = st.text_input(
+                "Buscador Global de Específica MEF",
+                placeholder="🔎 Buscar específica tipo Google: ej. '2.3.2.1.2.1', 'pasajes', 'viáticos', 'locación', 'consultoría'...",
+                key="buscador_esp_mef",
+                label_visibility="collapsed"
+            )
+        with bm_limp:
+            st.button("🧹 Limpiar", on_click=limpiar_busq_mef, use_container_width=True, key="btn_limp_bmef")
+
+        if not (q_mef and q_mef.strip()):
+            st.info("Escribe el código (`2.3.2.7.11.99`) o una palabra clave de la descripción (`viáticos`, `pasajes`, `tarifas`, `locación`) para ver en un solo lugar su **Corte Actual**, **Movimientos Hoy**, **Evolución Mensual** e **Historial de Variaciones**.")
+        else:
+            terms_m = [t.strip().lower() for t in q_mef.strip().split() if t.strip()]
+
+            def filtrar_por_esp_mef(df_in):
+                if df_in is None or df_in.empty or "EspecificaCompleta" not in df_in.columns:
+                    return pd.DataFrame()
+                s_esp = df_in["EspecificaCompleta"].fillna("").astype(str).str.lower()
+                s_esp_sin_pts = s_esp.str.replace(".", "", regex=False)
+                m = pd.Series(True, index=df_in.index)
+                for tk in terms_m:
+                    tk_clean = tk.replace(".", "")
+                    m &= (s_esp.str.contains(re.escape(tk), na=False) | s_esp_sin_pts.str.contains(re.escape(tk_clean), na=False))
+                return df_in[m].copy()
+
+            df_m_corte = filtrar_por_esp_mef(df_view)
+            df_m_mens = filtrar_por_esp_mef(filtrar_generica(filtrar_unidad(df_mens.copy())))
+            if fuente_opt != "Todas" and not df_m_mens.empty:
+                df_m_mens = df_m_mens[df_m_mens["Fuente"] == fuente_opt]
+
+            df_m_hist = filtrar_por_esp_mef(filtrar_generica(filtrar_unidad(df_cons.copy())))
+            if fuente_opt != "Todas" and not df_m_hist.empty:
+                df_m_hist = df_m_hist[df_m_hist["Fuente"] == fuente_opt]
+            if not df_m_hist.empty:
+                df_m_hist = df_m_hist[df_m_hist["Fecha"] <= fecha_sel]
+
+            esps_halladas = sorted(df_m_corte["EspecificaCompleta"].unique().tolist()) if not df_m_corte.empty else (
+                sorted(df_m_hist["EspecificaCompleta"].unique().tolist()) if not df_m_hist.empty else []
+            )
+
+            if not esps_halladas:
+                st.warning(f"No se encontraron específicas que coincidan con «{q_mef.strip()}» bajo los filtros actuales ({unidad_opt} | {fuente_opt} | {gen_opt}).")
+            else:
+                st.caption(f"🔎 Coincidencias para *«{q_mef.strip()}»*: **{len(esps_halladas)}** específica(s) encontrada(s) en **{unidad_opt}**.")
+
+                # 1. BLOQUE CORTE ACTUAL
+                st.markdown(f"##### 1️⃣ Situación Actual al Corte ({fecha_sel})")
+                if df_m_corte.empty:
+                    st.info("Sin registros en el corte actual.")
+                else:
+                    cols_corte = ["PIM", "Certificacion", "Compromiso", "AtencionMensual", "Devengado", "Girado"]
+                    res_c = df_m_corte.groupby(["Unidad", "Fuente", "EspecificaCompleta"], as_index=False)[cols_corte].sum()
+                    res_c["Saldo (PIM-Dev)"] = res_c["PIM"] - res_c["Devengado"]
+                    res_c["%Ejec."] = res_c.apply(lambda r: (r["Devengado"] / r["PIM"] * 100) if r["PIM"] > 0 else 0.0, axis=1)
+                    tot_c = pd.DataFrame([{
+                        "Unidad": "TOTAL", "Fuente": "", "EspecificaCompleta": "",
+                        "PIM": res_c["PIM"].sum(), "Certificacion": res_c["Certificacion"].sum(),
+                        "Compromiso": res_c["Compromiso"].sum(), "AtencionMensual": res_c["AtencionMensual"].sum(),
+                        "Devengado": res_c["Devengado"].sum(), "Girado": res_c["Girado"].sum(),
+                        "Saldo (PIM-Dev)": res_c["Saldo (PIM-Dev)"].sum(),
+                        "%Ejec.": (res_c["Devengado"].sum() / res_c["PIM"].sum() * 100) if res_c["PIM"].sum() > 0 else 0.0
+                    }])
+                    res_c_show = pd.concat([res_c, tot_c], ignore_index=True).rename(columns={"EspecificaCompleta": "Específica"})
+                    styler_c = (
+                        res_c_show.style
+                        .format({c: "{:,.2f}" for c in ["PIM", "Certificacion", "Compromiso", "AtencionMensual", "Devengado", "Girado", "Saldo (PIM-Dev)"]})
+                        .format({"%Ejec.": "{:,.2f}%"})
+                        .apply(lambda r: ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800;"] * len(r) if r["Unidad"] == "TOTAL" else [""] * len(r), axis=1)
+                        .set_table_styles([
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)")]},
+                            {"selector": "th:nth-child(n+4), td:nth-child(n+4)", "props": [("text-align", "right !important"), ("white-space", "nowrap")]},
+                            {"selector": "td", "props": [("padding", "6px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                        ])
+                    )
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 12px;'>{styler_c.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
+                # 2. BLOQUE MOVIMIENTOS HOY
+                st.markdown(f"##### 2️⃣ Movimientos Detectados en el Corte ({fecha_sel})")
+                movs_b = []
+                etapas_b = [("PIM", "PIM", "Dif_PIM"), ("Certificación", "Certificacion", "Dif_Certificacion"), ("Compromiso", "Compromiso", "Dif_Compromiso"), ("At. Mensual", "AtencionMensual", "Dif_AtencionMensual"), ("Devengado", "Devengado", "Dif_Devengado"), ("Girado", "Girado", "Dif_Girado")]
+                for _, rw in df_m_corte.iterrows():
+                    for nom_e, c_act, c_dif in etapas_b:
+                        if abs(rw[c_dif]) >= 0.01:
+                            movs_b.append({"Unidad": rw["Unidad"], "Fuente": rw["Fuente"], "Específica": rw["EspecificaCompleta"], "Rubro": nom_e, "Acumulado": rw[c_act], "Variación": rw[c_dif]})
+                if not movs_b:
+                    st.info("Sin variaciones registradas en esta fecha para la específica buscada.")
+                else:
+                    df_mb = pd.DataFrame(movs_b)
+                    styler_mb = (
+                        df_mb.style
+                        .format({"Acumulado": "{:,.2f}", "Variación": "{:+,.2f}"})
+                        .map(lambda v: "color: #2563EB; font-weight: bold;" if v > 0 else "color: #EF4444; font-weight: bold;", subset=["Variación"])
+                        .set_table_styles([
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 10px")]},
+                            {"selector": "th:nth-child(n+5), td:nth-child(n+5)", "props": [("text-align", "right !important")]},
+                            {"selector": "td", "props": [("padding", "6px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                        ])
+                    )
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 12px;'>{styler_mb.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
+                # 3. BLOQUE EVOLUCIÓN MENSUAL
+                st.markdown("##### 3️⃣ Evolución Mensual (Enero – Diciembre)")
+                if df_m_mens.empty:
+                    st.info("Sin datos mensuales registrados para esta específica.")
+                else:
+                    orden_meses = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"]
+                    piv_bm = df_m_mens.pivot_table(index=["Unidad", "Fuente", "EspecificaCompleta"], columns="Mes", values="Devengado", aggfunc="sum", fill_value=0.0)
+                    cols_mo = [m for m in orden_meses if m in piv_bm.columns]
+                    piv_bm = piv_bm[cols_mo]
+                    piv_bm["Total Devengado"] = piv_bm.sum(axis=1)
+                    piv_bm = piv_bm.reset_index().rename(columns={"EspecificaCompleta": "Específica"})
+                    styler_bm = (
+                        piv_bm.style
+                        .format({c: "{:,.2f}" for c in cols_mo + ["Total Devengado"]})
+                        .set_table_styles([
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.81rem")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("white-space", "nowrap")]},
+                            {"selector": "th:nth-child(n+4), td:nth-child(n+4)", "props": [("text-align", "right !important"), ("white-space", "nowrap")]},
+                            {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                        ])
+                    )
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 12px;'>{styler_bm.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
+                # 4. BLOQUE HISTORIAL DE VARIACIONES (MATRICES HISTÓRICAS)
+                st.markdown("##### 4️⃣ Historial de Variaciones (Fechas con Cambios en Matrices Históricas)")
+                if not df_m_hist.empty:
+                    cols_difs_h = ["Dif_PIM", "Dif_Certificacion", "Dif_Compromiso", "Dif_AtencionMensual", "Dif_Devengado", "Dif_Girado"]
+                    df_h_camb = df_m_hist[df_m_hist[cols_difs_h].abs().sum(axis=1) >= 0.01].copy()
+                    if df_h_camb.empty:
+                        st.info("Sin variaciones históricas acumuladas para esta específica.")
+                    else:
+                        df_h_camb = df_h_camb.sort_values(by=["Fecha", "Unidad", "Fuente"], ascending=[False, True, True])
+                        cols_h_show = ["Fecha", "Unidad", "Fuente", "EspecificaCompleta"] + cols_difs_h
+                        df_h_tab = df_h_camb[cols_h_show].rename(columns={
+                            "EspecificaCompleta": "Específica", "Dif_PIM": "Var. PIM", "Dif_Certificacion": "Var. Cert.",
+                            "Dif_Compromiso": "Var. Comp.", "Dif_AtencionMensual": "Var. CM",
+                            "Dif_Devengado": "Var. Dev.", "Dif_Girado": "Var. Gir."
+                        })
+                        styler_bh = (
+                            df_h_tab.style
+                            .format({c: "{:+,.2f}" for c in ["Var. PIM", "Var. Cert.", "Var. Comp.", "Var. CM", "Var. Dev.", "Var. Gir."]})
+                            .set_table_styles([
+                                {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.81rem")]},
+                                {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("white-space", "nowrap")]},
+                                {"selector": "th:nth-child(n+5), td:nth-child(n+5)", "props": [("text-align", "right !important"), ("white-space", "nowrap")]},
+                                {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                            ])
+                        )
+                        st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_bh.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
 
 
