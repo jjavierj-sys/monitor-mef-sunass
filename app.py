@@ -3528,6 +3528,137 @@ with tab_mod_siged:
             )
             st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_tg.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
+
+    # =========================================================================
+    # FUNCIONES AUXILIARES DE FECHA, DIRECCIÓN Y TRAZABILIDAD (HOJA 8 Y HOJA 12)
+    # =========================================================================
+    def limpiar_puntos_texto(df, cols):
+        df = df.copy()
+        for c in cols:
+            if c in df.columns:
+                df[c] = df[c].astype(str).apply(
+                    lambda s: re.sub(r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])", " ", s)
+                )
+        return df
+
+    RENOMBRAR_CABECERAS_WEB = {
+        "Fecha.Inicio": "Fecha Inicio",
+        "Fecha.Fin": "Fecha Fin",
+        "Exp.Solicitud": "Exp. Solicitud",
+        "Exp.Devengado": "Exp. Devengado",
+        "Exp.Rendición": "Exp. Rendición",
+        "Fecha.Devengue": "Fecha Devengue",
+        "Fecha.Proceso": "Fecha Proceso",
+        "Fech.PagoMEF": "Fecha Pago MEF",
+        "Estado.De.Retorno.Al.PIM": "Retorno PIM",
+        "SIGED.Ubicación": "Ubicación SIGED",
+        "Monto.USD": "Monto USD"
+    }
+
+    def formatear_cabeceras_ejecutivas(df):
+        return df.rename(columns={k: v for k, v in RENOMBRAR_CABECERAS_WEB.items() if k in df.columns})
+
+    def calcular_dias_habiles_desde(dt_fin):
+        if pd.isna(dt_fin):
+            return None
+        hoy_lima = pd.Timestamp.now(tz="America/Lima").date()
+        f_fin = dt_fin.date()
+        if hoy_lima <= f_fin:
+            return 0
+        return int(np.busday_count(f_fin, hoy_lima))
+
+    def ordenar_tabla_operativa(df, col_estado, col_fecha):
+        def _prio(row):
+            sit = str(row.get("Situación / Ajuste", ""))
+            est = str(row.get(col_estado, ""))
+            if sit.startswith("🚨") or est.startswith("🚨"):
+                return 0
+            if sit.startswith("⚠️"):
+                return 1
+            if sit.startswith("🔍"):
+                return 2
+            if "SOLICITADO" in est:
+                return 3
+            if "PROGRAMADO" in est:
+                return 4
+            return 5
+
+        df = df.copy()
+        df["_Prio_Op"] = df.apply(_prio, axis=1)
+        df = df.sort_values(
+            by=["_Prio_Op", col_fecha, "SIAF"],
+            ascending=[True, False, False],
+            na_position="last"
+        ).drop(columns=["_Prio_Op"])
+        return df
+
+
+    
+    def parsear_fecha_excel_str(serie):
+        return serie.apply(
+            lambda x: pd.to_datetime(x, unit="D", origin="1899-12-30")
+            if isinstance(x, (int, float)) and x > 20000
+            else pd.to_datetime(str(x).strip(), dayfirst=True, errors="coerce")
+        )
+
+    def formatear_mes_anio_gasto(serie_mes, serie_fecha_respaldo=None):
+        def _conv(val, fec_dt):
+            anio_str = str(fec_dt.year) if pd.notna(fec_dt) else str(datetime.now().year)
+            s = str(val).strip()
+            if s.endswith(".0"):
+                s = s[:-2]
+            if s.isdigit() and 1 <= int(s) <= 12:
+                return f"{int(s):02d}/{anio_str}"
+            if pd.notna(fec_dt):
+                return fec_dt.strftime("%m/%Y")
+            return s if s and s.lower() not in ["nan", "none", "sin mes"] else "Sin mes"
+
+        if serie_fecha_respaldo is not None:
+            return pd.Series([_conv(v, f) for v, f in zip(serie_mes, serie_fecha_respaldo)], index=serie_mes.index)
+        return serie_mes.apply(lambda v: _conv(v, pd.NaT))
+
+    
+    mapa_info_siged_all = {}
+    if not df_siged.empty and "Número de registro" in df_siged.columns:
+        for _, rs in df_siged.iterrows():
+            cod_s = str(rs.get("Número de registro", "")).strip().upper()
+            mapa_info_siged_all[cod_s] = {
+                "Area": str(rs.get("Área", "")).strip().upper(),
+                "Obs": str(rs.get("Observación", "")).strip(),
+                "Ubic": f"{rs.get('Ubicación Área', '')} ({rs.get('Ubicación Persona', '')})".strip(" ()")
+            }
+
+    df_ua_full = leer_hoja_segura("UA_Vuelos")
+    mapa_ua_full = {}
+    if not df_ua_full.empty and "Número de registro" in df_ua_full.columns:
+        for _, rua in df_ua_full.iterrows():
+            cod_u = str(rua.get("Número de registro", "")).strip().upper()
+            mapa_ua_full[cod_u] = {
+                "Asunto": str(rua.get("Asunto", "")).strip(),
+                "Ubic": f"{rua.get('Ubicación Área', '')} ({rua.get('Ubicación Persona', '')})".strip(" ()")
+            }
+
+    def resolver_direccion_fila(row, prioridad_cols):
+        # 1. Si algún expediente vinculado en SIGED tiene explícitamente SDEM o SRT, respetarlo
+        for col_e in prioridad_cols:
+            cod = str(row.get(col_e, "")).strip().upper()
+            if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Area"] in ["SDEM", "SRT"]:
+                return mapa_info_siged_all[cod]["Area"]
+        # 2. Regla presupuestal por Programa: APNOP = SDEM, PNSU = SRT
+        prog = str(row.get("Programa", "")).strip().upper()
+        if "APNOP" in prog:
+            return "SDEM"
+        if "PNSU" in prog or "082" in prog:
+            return "SRT"
+        # 3. Respaldo por área de creación en SIGED
+        for col_e in prioridad_cols:
+            cod = str(row.get(col_e, "")).strip().upper()
+            if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Area"] in ["DRE", "UA"]:
+                return mapa_info_siged_all[cod]["Area"]
+        return "DRE"
+
+
+    
     with t_cuadre:
         if df_gasto is None or df_gasto.empty:
             st.info("Carga o sincroniza la hoja GASTO para visualizar el Cuadre Mensual.")
@@ -3690,134 +3821,6 @@ with tab_mod_siged:
             else:
                 st.success("✅ Cero inconsistencias de fechas o signos en los registros filtrados de GASTO.")
 
-
-    # =========================================================================
-    # FUNCIONES AUXILIARES DE FECHA, DIRECCIÓN Y TRAZABILIDAD (HOJA 8 Y HOJA 12)
-    # =========================================================================
-    def limpiar_puntos_texto(df, cols):
-        df = df.copy()
-        for c in cols:
-            if c in df.columns:
-                df[c] = df[c].astype(str).apply(
-                    lambda s: re.sub(r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])", " ", s)
-                )
-        return df
-
-    RENOMBRAR_CABECERAS_WEB = {
-        "Fecha.Inicio": "Fecha Inicio",
-        "Fecha.Fin": "Fecha Fin",
-        "Exp.Solicitud": "Exp. Solicitud",
-        "Exp.Devengado": "Exp. Devengado",
-        "Exp.Rendición": "Exp. Rendición",
-        "Fecha.Devengue": "Fecha Devengue",
-        "Fecha.Proceso": "Fecha Proceso",
-        "Fech.PagoMEF": "Fecha Pago MEF",
-        "Estado.De.Retorno.Al.PIM": "Retorno PIM",
-        "SIGED.Ubicación": "Ubicación SIGED",
-        "Monto.USD": "Monto USD"
-    }
-
-    def formatear_cabeceras_ejecutivas(df):
-        return df.rename(columns={k: v for k, v in RENOMBRAR_CABECERAS_WEB.items() if k in df.columns})
-
-    def calcular_dias_habiles_desde(dt_fin):
-        if pd.isna(dt_fin):
-            return None
-        hoy_lima = pd.Timestamp.now(tz="America/Lima").date()
-        f_fin = dt_fin.date()
-        if hoy_lima <= f_fin:
-            return 0
-        return int(np.busday_count(f_fin, hoy_lima))
-
-    def ordenar_tabla_operativa(df, col_estado, col_fecha):
-        def _prio(row):
-            sit = str(row.get("Situación / Ajuste", ""))
-            est = str(row.get(col_estado, ""))
-            if sit.startswith("🚨") or est.startswith("🚨"):
-                return 0
-            if sit.startswith("⚠️"):
-                return 1
-            if sit.startswith("🔍"):
-                return 2
-            if "SOLICITADO" in est:
-                return 3
-            if "PROGRAMADO" in est:
-                return 4
-            return 5
-
-        df = df.copy()
-        df["_Prio_Op"] = df.apply(_prio, axis=1)
-        df = df.sort_values(
-            by=["_Prio_Op", col_fecha, "SIAF"],
-            ascending=[True, False, False],
-            na_position="last"
-        ).drop(columns=["_Prio_Op"])
-        return df
-
-
-    
-    def parsear_fecha_excel_str(serie):
-        return serie.apply(
-            lambda x: pd.to_datetime(x, unit="D", origin="1899-12-30")
-            if isinstance(x, (int, float)) and x > 20000
-            else pd.to_datetime(str(x).strip(), dayfirst=True, errors="coerce")
-        )
-
-    def formatear_mes_anio_gasto(serie_mes, serie_fecha_respaldo=None):
-        def _conv(val, fec_dt):
-            anio_str = str(fec_dt.year) if pd.notna(fec_dt) else str(datetime.now().year)
-            s = str(val).strip()
-            if s.endswith(".0"):
-                s = s[:-2]
-            if s.isdigit() and 1 <= int(s) <= 12:
-                return f"{int(s):02d}/{anio_str}"
-            if pd.notna(fec_dt):
-                return fec_dt.strftime("%m/%Y")
-            return s if s and s.lower() not in ["nan", "none", "sin mes"] else "Sin mes"
-
-        if serie_fecha_respaldo is not None:
-            return pd.Series([_conv(v, f) for v, f in zip(serie_mes, serie_fecha_respaldo)], index=serie_mes.index)
-        return serie_mes.apply(lambda v: _conv(v, pd.NaT))
-
-    
-    mapa_info_siged_all = {}
-    if not df_siged.empty and "Número de registro" in df_siged.columns:
-        for _, rs in df_siged.iterrows():
-            cod_s = str(rs.get("Número de registro", "")).strip().upper()
-            mapa_info_siged_all[cod_s] = {
-                "Area": str(rs.get("Área", "")).strip().upper(),
-                "Obs": str(rs.get("Observación", "")).strip(),
-                "Ubic": f"{rs.get('Ubicación Área', '')} ({rs.get('Ubicación Persona', '')})".strip(" ()")
-            }
-
-    df_ua_full = leer_hoja_segura("UA_Vuelos")
-    mapa_ua_full = {}
-    if not df_ua_full.empty and "Número de registro" in df_ua_full.columns:
-        for _, rua in df_ua_full.iterrows():
-            cod_u = str(rua.get("Número de registro", "")).strip().upper()
-            mapa_ua_full[cod_u] = {
-                "Asunto": str(rua.get("Asunto", "")).strip(),
-                "Ubic": f"{rua.get('Ubicación Área', '')} ({rua.get('Ubicación Persona', '')})".strip(" ()")
-            }
-
-    def resolver_direccion_fila(row, prioridad_cols):
-        # 1. Si algún expediente vinculado en SIGED tiene explícitamente SDEM o SRT, respetarlo
-        for col_e in prioridad_cols:
-            cod = str(row.get(col_e, "")).strip().upper()
-            if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Area"] in ["SDEM", "SRT"]:
-                return mapa_info_siged_all[cod]["Area"]
-        # 2. Regla presupuestal por Programa: APNOP = SDEM, PNSU = SRT
-        prog = str(row.get("Programa", "")).strip().upper()
-        if "APNOP" in prog:
-            return "SDEM"
-        if "PNSU" in prog or "082" in prog:
-            return "SRT"
-        # 3. Respaldo por área de creación en SIGED
-        for col_e in prioridad_cols:
-            cod = str(row.get(col_e, "")).strip().upper()
-            if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Area"] in ["DRE", "UA"]:
-                return mapa_info_siged_all[cod]["Area"]
-        return "DRE"
 
 
     # =========================================================================
