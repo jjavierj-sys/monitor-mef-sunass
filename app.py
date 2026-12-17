@@ -2204,20 +2204,26 @@ with tab_mod_siged:
 
 
         COLS_CLAVE_DEV = ["Exp.Devengado", "Exp.Dev.De.Ref.1", "Exp.Dev.De.Ref.2"]
+        COLS_SOL_RESPALDO = ["Exp.Solicitud", "Exp.Revisión.TDR", "Exp.Trámite.Presupuestal"]
         COLS_CLAVE_REND = ["Exp.Rendición", "Exp.Rend.De.Ref.1"]
 
         def num_gasto(fila_g, col_m):
             val = pd.to_numeric(fila_g.get(col_m, 0), errors="coerce")
             return 0.0 if pd.isna(val) else float(val)
 
-        # Índice inverso de expedientes imputados en GASTO
+        def _fmt_f_gasto(v_raw):
+            if isinstance(v_raw, (int, float)) and v_raw > 20000:
+                return pd.to_datetime(v_raw, unit="D", origin="1899-12-30").strftime("%d/%m/%Y")
+            dt_v = pd.to_datetime(str(v_raw or "").strip(), dayfirst=True, errors="coerce")
+            return dt_v.strftime("%d/%m/%Y") if pd.notna(dt_v) else ""
+
         exps_g_set = set()
         indice_imputados = {}
 
         if not df_gasto_loc.empty:
             cols_presentes = [c for c in cols_exp_gasto if c in df_gasto_loc.columns]
             for idx_g, rg in df_gasto_loc.iterrows():
-                exps_en_fila = []  # lista de (col, exp, etapa)
+                exps_en_fila = []
                 for col in cols_presentes:
                     val = str(rg.get(col, "")).strip().upper()
                     if val.startswith("202"):
@@ -2228,15 +2234,32 @@ with tab_mod_siged:
                 if not exps_en_fila:
                     continue
 
-                # Identificar como máximo 1 columna clave de Devengado y 1 de Rendición en la fila
+                # 1. SIGED Clave de Devengue: Exp.Devengado (o Ref), y si no existe -> Exp.Solicitud/TDR/Presup
                 col_clave_dev = next((c for c in COLS_CLAVE_DEV if any(c == col for col, _, _ in exps_en_fila)), None)
-                col_clave_rend = next((c for c in COLS_CLAVE_REND if any(c == col for col, _, _ in exps_en_fila)), None)
+                if not col_clave_dev:
+                    col_clave_dev = next((c for c in COLS_SOL_RESPALDO if any(c == col for col, _, _ in exps_en_fila)), None)
 
-                m_dev = num_gasto(rg, "Monto.Dev.")
-                m_pdev = num_gasto(rg, "Monto.Por.Devengar")
-                m_prend = num_gasto(rg, "Monto.Por.Rendir")
-                m_devol = num_gasto(rg, "Monto.Devuelto")
+                # 2. SIGED Clave de Rendición: Exp.Rendición (o Ref), y si no existe -> Exp.Devengado
+                col_clave_rend = next((c for c in COLS_CLAVE_REND if any(c == col for col, _, _ in exps_en_fila)), None)
+                if not col_clave_rend:
+                    col_clave_rend = next((c for c in COLS_CLAVE_DEV if any(c == col for col, _, _ in exps_en_fila)), None)
+
+                # Columnas resumen de Devengue en GASTO
+                est_dev_res = str(rg.get("GASTO", "")).strip()
+                fec_dev_res = _fmt_f_gasto(rg.get("Fecha.Devengue", ""))
+                imp_dev_res = num_gasto(rg, "Importe.Devengue")
+                if abs(imp_dev_res) <= 0.001:
+                    imp_dev_res = num_gasto(rg, "Monto.Dev.") + num_gasto(rg, "Monto.Por.Devengar")
                 m_usd = num_gasto(rg, "Monto.USD")
+
+                # Columnas resumen de Rendición en GASTO
+                est_rend_res = str(rg.get("RENDICIÓN", "")).strip()
+                fec_proc_res = _fmt_f_gasto(rg.get("Fecha.Proceso", ""))
+                imp_rend_res = num_gasto(rg, "Importe.Rendición")
+                tiene_rend_activa = (
+                    abs(imp_rend_res) > 0.001 or
+                    any(k in est_rend_res.upper() for k in ["PAGAD", "POR PAGAR", "PENDIENTE"])
+                )
 
                 siaf_val = str(rg.get("SIAF", "")).strip()
                 if siaf_val.endswith(".0"):
@@ -2244,7 +2267,6 @@ with tab_mod_siged:
                 os_val = str(rg.get("OS", "")).strip()
                 pers_val = str(rg.get("Persona", "")).strip()
                 gen_val = str(rg.get("Genérica", "")).strip()
-                estado_g = str(rg.get("GASTO", "")).strip()
                 detalle_val = str(rg.get("Detalle", rg.get("Concepto", rg.get("Descripción", "")))).strip()
 
                 for col_act, exp_act, etapa_act in exps_en_fila:
@@ -2254,21 +2276,35 @@ with tab_mod_siged:
                     ]))
 
                     es_clave_dev = (col_act == col_clave_dev)
-                    es_clave_rend = (col_act == col_clave_rend)
+                    es_clave_rend = (col_act == col_clave_rend) and tiene_rend_activa
+
+                    # Armar etiqueta de Estado con Fecha Real o Proyectada según corresponda
+                    partes_est_f = []
+                    if es_clave_dev and est_dev_res:
+                        if "POR DEVENGAR" in est_dev_res.upper():
+                            partes_est_f.append(f"{est_dev_res} (proy. {fec_dev_res})" if fec_dev_res else est_dev_res)
+                        else:
+                            partes_est_f.append(f"{est_dev_res} ({fec_dev_res})" if fec_dev_res else est_dev_res)
+                    if es_clave_rend and est_rend_res:
+                        if "POR PAGAR" in est_rend_res.upper() or "PENDIENTE" in est_rend_res.upper():
+                            partes_est_f.append(f"{est_rend_res} (proy. {fec_proc_res})" if fec_proc_res else est_rend_res)
+                        else:
+                            partes_est_f.append(f"{est_rend_res} ({fec_proc_res})" if fec_proc_res else est_rend_res)
+                    if not partes_est_f and est_dev_res:
+                        partes_est_f.append(f"{est_dev_res} ({fec_dev_res})" if fec_dev_res else est_dev_res)
 
                     indice_imputados.setdefault(exp_act, []).append({
                         "Etapa": etapa_act,
-                        "Dev_PEN": m_dev if es_clave_dev else 0.0,
-                        "PorDev_PEN": m_pdev if es_clave_dev else 0.0,
+                        "Imp_Dev_PEN": imp_dev_res if es_clave_dev else 0.0,
+                        "Imp_Rend_PEN": imp_rend_res if es_clave_rend else 0.0,
                         "Dev_USD": m_usd if es_clave_dev else 0.0,
-                        "PorRendir_PEN": m_prend if es_clave_rend else 0.0,
-                        "Devuelto_PEN": m_devol if es_clave_rend else 0.0,
-                        "Es_Clave": es_clave_dev or es_clave_rend,
+                        "Es_Clave_Dev": es_clave_dev,
+                        "Es_Clave_Rend": es_clave_rend,
                         "SIAF": siaf_val,
                         "OS": os_val,
                         "Persona": pers_val,
                         "Genérica": gen_val,
-                        "Estado_GASTO": estado_g,
+                        "Estado_GASTO": " | ".join(dict.fromkeys(partes_est_f)),
                         "Detalle_GASTO": detalle_val,
                         "Relacionados": " | ".join(otros_fila) if otros_fila else "Único en fila"
                     })
@@ -2285,24 +2321,18 @@ with tab_mod_siged:
             rels_unicos = " ; ".join(dict.fromkeys(r["Relacionados"] for r in regs_g if r["Relacionados"] != "Único en fila"))
             detalles_g = " | ".join(dict.fromkeys(r["Detalle_GASTO"] for r in regs_g if r["Detalle_GASTO"]))
 
-            # Consolidar montos solo si fue SIGED clave (sin duplicar entre etapas)
-            tot_dev = sum(r["Dev_PEN"] for r in regs_g)
-            tot_pdev = sum(r["PorDev_PEN"] for r in regs_g)
+            tot_imp_dev = sum(r["Imp_Dev_PEN"] for r in regs_g)
+            tot_imp_rend = sum(r["Imp_Rend_PEN"] for r in regs_g)
             tot_usd = sum(r["Dev_USD"] for r in regs_g)
-            tot_prend = sum(r["PorRendir_PEN"] for r in regs_g)
-            tot_devol = sum(r["Devuelto_PEN"] for r in regs_g)
+            tiene_rend_clave = any(r.get("Es_Clave_Rend") for r in regs_g)
 
             partes_imp = []
-            if tot_dev > 0:
-                partes_imp.append(f"Dev: S/ {tot_dev:,.2f}")
-            if tot_pdev > 0:
-                partes_imp.append(f"Por Dev: S/ {tot_pdev:,.2f}")
-            if tot_usd > 0:
+            if abs(tot_imp_dev) > 0.001:
+                partes_imp.append(f"Devengue: S/ {tot_imp_dev:,.2f}")
+            if abs(tot_imp_rend) > 0.001 or tiene_rend_clave:
+                partes_imp.append(f"Rendición: S/ {tot_imp_rend:,.2f}")
+            if abs(tot_usd) > 0.001:
                 partes_imp.append(f"USD {tot_usd:,.2f}")
-            if tot_prend > 0:
-                partes_imp.append(f"Por Rendir: S/ {tot_prend:,.2f}")
-            if tot_devol > 0:
-                partes_imp.append(f"Devuelto: S/ {tot_devol:,.2f}")
             importe_clave_txt = " | ".join(partes_imp)
 
             filas_imp.append({
@@ -2323,6 +2353,7 @@ with tab_mod_siged:
                 "Ubicación Persona": info_s.get("Ubicación Persona", ""),
                 "Expedientes_Relacionados": rels_unicos if rels_unicos else "Sin otros expedientes en fila"
             })
+
 
         
 
@@ -2967,15 +2998,26 @@ with tab_mod_siged:
 
             def estilo_estado_gasto(val):
                 v = str(val).upper()
-                if "DEVENGADO" in v and "POR" not in v:
+                if "RENDICIONES POR PAGAR" in v:
+                    return "color: #DC2626; font-weight: 700;"
+                if "RENDICIONES PAGADAS" in v or ("DEVENGADO" in v and "POR" not in v):
                     return "color: #059669; font-weight: 700;"
                 if "POR DEVENGAR" in v or "PENDIENTE" in v:
                     return "color: #D97706; font-weight: 700;"
                 return "font-weight: 600;"
 
+            def estilo_importe_clave(val):
+                v = str(val)
+                if "Rendición:" in v and "Devengue:" not in v:
+                    return "color: #DC2626; font-weight: 800; white-space: nowrap !important;"
+                if "Rendición:" in v and "Devengue:" in v:
+                    return "color: #B91C1C; font-weight: 800; white-space: nowrap !important;"
+                return "color: #0F172A; font-weight: 700; white-space: nowrap !important;"
+
             styler_imp = (
                 df_imp_view[cols_imp_show].style
                 .map(estilo_estado_gasto, subset=["Estado_GASTO"] if "Estado_GASTO" in cols_imp_show else [])
+                .map(estilo_importe_clave, subset=["💰 Importe Clave"] if "💰 Importe Clave" in cols_imp_show else [])
                 .set_table_styles([
                     {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem"), ("table-layout", "auto")]},
                     {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
