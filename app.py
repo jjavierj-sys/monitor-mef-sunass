@@ -41,9 +41,16 @@ st.markdown("""
         border-radius: 16px;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
     }
+ 
     div[data-testid="stMetricValue"] {
         font-size: 1.3rem !important;
         font-weight: 800 !important;
+    }
+    
+    div.stButton > button {
+        white-space: nowrap !important;
+        padding-left: 10px !important;
+        padding-right: 10px !important;
     }
 
     table {
@@ -2624,7 +2631,7 @@ with tab_mod_siged:
                         .set_table_styles([
                             {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem"), ("table-layout", "auto")]},
                             {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
-                            {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "break-word")]},
+                            {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "normal")]},
                             {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
                             {"selector": "td:nth-child(8)", "props": [("min-width", "200px"), ("max-width", "340px")]},
                             {"selector": "td:last-child", "props": [("min-width", "210px"), ("max-width", "360px")]}
@@ -2647,17 +2654,23 @@ with tab_mod_siged:
                 st.session_state.f_est_imp = "Todos los estados"
                 st.session_state.f_txt_imp = ""
 
-            i1, i2, i3, i4, i5 = st.columns([1.15, 0.95, 0.95, 1.35, 0.7])
+            i1, i2, i3 = st.columns([1.2, 1.0, 1.0])
             with i1:
                 sel_etapa_i = st.selectbox("Etapa en GASTO", etapas_disp, key="f_etapa_imp")
             with i2:
                 sel_gen_i = st.selectbox("Genérica / Rubro GASTO", gens_disp, key="f_gen_imp")
             with i3:
                 sel_est_i = st.selectbox("Estado GASTO", estados_disp, key="f_est_imp")
-            with i4:
-                filtro_txt_i = st.text_input("Filtrar imputados (SIAF, SIGED, Persona, OS...)", key="f_txt_imp")
-            with i5:
-                st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+
+            ib_txt, ib_limp = st.columns([5.2, 0.85])
+            with ib_txt:
+                filtro_txt_i = st.text_input(
+                    "Buscar en Imputados",
+                    placeholder="🔎 Buscar en Imputados: ej. 'SIAF 3540', '2026-E01...', 'OS 930', persona o asunto...",
+                    key="f_txt_imp",
+                    label_visibility="collapsed"
+                )
+            with ib_limp:
                 st.button("🧹 Limpiar", on_click=limpiar_imputados, use_container_width=True, key="btn_limp_imp")
                 
 
@@ -2716,7 +2729,7 @@ with tab_mod_siged:
                 .set_table_styles([
                     {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem"), ("table-layout", "auto")]},
                     {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
-                    {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "break-word")]},
+                    {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "normal")]},
                     {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
                     {"selector": "td:nth-child(4)", "props": [("white-space", "nowrap !important"), ("font-weight", "700"), ("color", "#0F172A")]},
                     {"selector": "td:nth-child(5), td:nth-child(6)", "props": [("white-space", "nowrap !important")]},
@@ -3002,7 +3015,34 @@ with tab_mod_siged:
         res_tg = res_tg.merge(imp_tg, on="TIPO_GESTION", how="left").merge(pend_tg, on="TIPO_GESTION", how="left").fillna(0)
         res_tg["Imputados"] = res_tg["Imputados"].astype(int)
         res_tg["Sin_Imputar"] = res_tg["Sin_Imputar"].astype(int)
-        st.dataframe(res_tg, use_container_width=True, hide_index=True)
+
+        tot_tg = pd.DataFrame([{
+            "TIPO_GESTION": "TOTAL GENERAL",
+            "Total_SIGED": res_tg["Total_SIGED"].sum(),
+            "Imputados": res_tg["Imputados"].sum(),
+            "Sin_Imputar": res_tg["Sin_Imputar"].sum()
+        }])
+        res_tg_show = pd.concat([res_tg, tot_tg], ignore_index=True)
+
+        def estilo_fila_tg(row):
+            if str(row["TIPO_GESTION"]) == "TOTAL GENERAL":
+                return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+            return [""] * len(row)
+
+        styler_tg = (
+            res_tg_show.style
+            .format({"Total_SIGED": "{:,}", "Imputados": "{:,}", "Sin_Imputar": "{:,}"})
+            .apply(estilo_fila_tg, axis=1)
+            .set_table_styles([
+                {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.83rem")]},
+                {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 12px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)")]},
+                {"selector": "th:nth-child(1), td:nth-child(1)", "props": [("text-align", "left !important"), ("font-weight", "600")]},
+                {"selector": "th:nth-child(n+2), td:nth-child(n+2)", "props": [("text-align", "right !important"), ("font-weight", "600")]},
+                {"selector": "td", "props": [("padding", "7px 12px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+            ])
+        )
+        st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_tg.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
         
 
     # =========================================================================
