@@ -3193,7 +3193,19 @@ with tab_mod_siged:
 
             res_tg["Imputados"] = res_tg["Imputados"].astype(int)
             res_tg["Sin_Imputar"] = res_tg["Sin_Imputar"].astype(int)
+            res_tg["_orden_num"] = pd.to_numeric(
+                res_tg["TIPO_GESTION"].astype(str).str.extract(r"^(\d+)")[0],
+                errors="coerce"
+            ).fillna(9999)
+            res_tg = res_tg.sort_values(
+                by=["_orden_num", "TIPO_GESTION"],
+                ascending=[True, True]
+            ).drop(columns=["_orden_num"])
+            res_tg["TIPO_GESTION"] = res_tg["TIPO_GESTION"].astype(str).str.replace(r"^(\d+)\.\s*", r"\1 | ", regex=True)
+            res_tg["Imputados"] = res_tg["Imputados"].astype(int)
+            res_tg["Sin_Imputar"] = res_tg["Sin_Imputar"].astype(int)
             res_tg_show = pd.concat([res_tg, tot_tg], ignore_index=True)
+
 
             def estilo_fila_tg(row):
                 if str(row["TIPO_GESTION"]) == "TOTAL GENERAL":
