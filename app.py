@@ -2821,14 +2821,15 @@ with tab_mod_siged:
         "🚫 Anulados",
         "📅 Otros / Diario",
         "📊 Por Tipo de Gestión",
+        "⚖️ Cuadre Mensual",
         "✈️ Vuelos (USD/PEN)",
         "🧳 Viáticos",
         "🧾 Rendiciones"
     ] + [f"📁 {g}" for g in otras_genericas]
 
     tabs_siged_all = st.tabs(titulos_tabs_siged)
-    t_buscador, t_imputados, t_bandeja, t_anulados, t_diario, t_gestion, t_vuelos, t_viaticos, t_rendiciones = tabs_siged_all[:9]
-    tabs_otras_genericas = list(zip(otras_genericas, tabs_siged_all[9:]))
+    t_buscador, t_imputados, t_bandeja, t_anulados, t_diario, t_gestion, t_cuadre, t_vuelos, t_viaticos, t_rendiciones = tabs_siged_all[:10]
+    tabs_otras_genericas = list(zip(otras_genericas, tabs_siged_all[10:]))
 
 
 
@@ -3527,6 +3528,167 @@ with tab_mod_siged:
             )
             st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_tg.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
+    with t_cuadre:
+        if df_gasto is None or df_gasto.empty:
+            st.info("Carga o sincroniza la hoja GASTO para visualizar el Cuadre Mensual.")
+        else:
+            df_cg = df_gasto.copy()
+            for cn in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar", "Importe.Rendición", "Monto.Devuelto", "Monto.Pag.T6"]:
+                if cn not in df_cg.columns:
+                    df_cg[cn] = 0.0
+                df_cg[cn] = pd.to_numeric(df_cg[cn], errors="coerce").fillna(0.0)
+
+            mask_d0 = df_cg["Importe.Devengue"].abs() <= 0.001
+            df_cg.loc[mask_d0, "Importe.Devengue"] = df_cg.loc[mask_d0, "Monto.Dev."] + df_cg.loc[mask_d0, "Monto.Por.Devengar"]
+
+            for ct in ["Programa", "Fuente", "GASTO", "RENDICIÓN", "Mes.Devengue", "Mes.Proceso", "Genérica", "Persona", "SIAF", "OS", "Exp.Solicitud", "Exp.Devengado", "Exp.Rendición"]:
+                if ct not in df_cg.columns:
+                    df_cg[ct] = ""
+                df_cg[ct] = df_cg[ct].fillna("").astype(str).str.strip()
+
+            df_cg["Dirección"] = df_cg.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp.Solicitud"]), axis=1)
+
+            c_q1, c_q2, c_q3 = st.columns([1.0, 1.0, 1.2])
+            with c_q1:
+                sel_dir_q = st.selectbox("Dirección", ["Todas", "SRT", "SDEM", "DRE"], key="cuadre_dir")
+            with c_q2:
+                sel_fue_q = st.selectbox("Fuente", ["Todas", "RO", "RDR"], key="cuadre_fue")
+            with c_q3:
+                gens_q = ["Todas"] + sorted([g for g in df_cg["Genérica"].unique() if g and g.lower() not in ["nan", "none"]])
+                sel_gen_q = st.selectbox("Genérica / Rubro", gens_q, key="cuadre_gen")
+
+            if sel_dir_q != "Todas":
+                df_cg = df_cg[df_cg["Dirección"] == sel_dir_q]
+            if sel_fue_q != "Todas":
+                df_cg = df_cg[df_cg["Fuente"].str.upper() == sel_fue_q]
+            if sel_gen_q != "Todas":
+                df_cg = df_cg[df_cg["Genérica"] == sel_gen_q]
+
+            orden_meses_nom = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"]
+            mapa_num_mes = {f"{i:02d}": nom for i, nom in enumerate(orden_meses_nom, 1)}
+            mapa_num_mes.update({str(i): nom for i, nom in enumerate(orden_meses_nom, 1)})
+            mapa_num_mes.update({nom.lower(): nom for nom in orden_meses_nom})
+
+            def _normalizar_mes_nombre(val_m, val_f):
+                s = str(val_m or "").strip()
+                if s.endswith(".0"):
+                    s = s[:-2]
+                if "/" in s:
+                    p0 = s.split("/")[0].strip()
+                    if p0 in mapa_num_mes:
+                        return mapa_num_mes[p0]
+                if s.lower() in mapa_num_mes:
+                    return mapa_num_mes[s.lower()]
+                dt_f = parsear_fecha_excel_str(pd.Series([val_f])).iloc[0]
+                if pd.notna(dt_f):
+                    return orden_meses_nom[dt_f.month - 1]
+                return "Sin mes"
+
+            df_cg["_Mes_Dev_Nom"] = [_normalizar_mes_nombre(m, f) for m, f in zip(df_cg["Mes.Devengue"], df_cg.get("Fecha.Devengue", pd.Series("", index=df_cg.index)))]
+            df_cg["_Mes_Proc_Nom"] = [_normalizar_mes_nombre(m, f) for m, f in zip(df_cg["Mes.Proceso"], df_cg.get("Fecha.Proceso", pd.Series("", index=df_cg.index)))]
+
+            # Base MEF Mensual (2.3) para comparar ejecución real mes a mes
+            df_mef_c = df_mens.copy() if not df_mens.empty else pd.DataFrame()
+            if not df_mef_c.empty:
+                df_mef_c = df_mef_c[df_mef_c["Generica"].astype(str).str.startswith("2.3")]
+                if sel_dir_q in ["SRT", "SDEM"]:
+                    df_mef_c = df_mef_c[df_mef_c["Unidad"] == sel_dir_q]
+                if sel_fue_q != "Todas":
+                    df_mef_c = df_mef_c[df_mef_c["Fuente"] == sel_fue_q]
+
+            filas_cuadre = []
+            for mes_n in orden_meses_nom:
+                sub_d = df_cg[df_cg["_Mes_Dev_Nom"] == mes_n]
+                sub_r = df_cg[df_cg["_Mes_Proc_Nom"] == mes_n]
+
+                dev_ejec = sub_d[sub_d["GASTO"].str.upper() == "DEVENGADO"]["Importe.Devengue"].sum()
+                dev_proy = sub_d[sub_d["GASTO"].str.upper() != "DEVENGADO"]["Importe.Devengue"].sum()
+
+                rend_pag = sub_r[sub_r["RENDICIÓN"].str.upper().str.contains("PAGAD", na=False)]["Importe.Rendición"].sum()
+                rend_por_pag = sub_r[~sub_r["RENDICIÓN"].str.upper().str.contains("PAGAD", na=False)]["Importe.Rendición"].sum()
+
+                neto_ejec_gasto = dev_ejec + rend_pag
+                proy_total_gasto = neto_ejec_gasto + dev_proy + rend_por_pag
+                mef_dev_mes = df_mef_c[df_mef_c["Mes"] == mes_n]["Devengado"].sum() if not df_mef_c.empty else 0.0
+                dif_mef = neto_ejec_gasto - mef_dev_mes
+
+                filas_cuadre.append({
+                    "Mes": mes_n,
+                    "Devengado (GASTO)": dev_ejec,
+                    "Por Devengar (Proy.)": dev_proy,
+                    "Rend. Pagadas (T6)": rend_pag,
+                    "Rend. Por Pagar (Proy.)": rend_por_pag,
+                    "Neto Ejecutado GASTO": neto_ejec_gasto,
+                    "Proyectado Cierre GASTO": proy_total_gasto,
+                    "Devengado MEF (2.3)": mef_dev_mes,
+                    "Dif. (GASTO - MEF)": dif_mef
+                })
+
+            df_tab_c = pd.DataFrame(filas_cuadre)
+            tot_c_row = {"Mes": "TOTAL ANUAL"}
+            for col_num_c in df_tab_c.columns[1:]:
+                tot_c_row[col_num_c] = df_tab_c[col_num_c].sum()
+            df_tab_c = pd.concat([df_tab_c, pd.DataFrame([tot_c_row])], ignore_index=True)
+
+            def _fmt_c_cero(v, signo=False):
+                val = float(v)
+                if abs(val) < 0.005:
+                    return ""
+                return f"{val:+,.2f}" if signo else f"{val:,.2f}"
+
+            def _estilo_fila_cuadre(row):
+                if str(row["Mes"]) == "TOTAL ANUAL":
+                    return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                return [""] * len(row)
+
+            cols_mon_c = ["Devengado (GASTO)", "Por Devengar (Proy.)", "Rend. Pagadas (T6)", "Rend. Por Pagar (Proy.)", "Neto Ejecutado GASTO", "Proyectado Cierre GASTO", "Devengado MEF (2.3)"]
+            fmt_cuadre = {c: (lambda x: _fmt_c_cero(x, False)) for c in cols_mon_c}
+            fmt_cuadre["Dif. (GASTO - MEF)"] = lambda x: _fmt_c_cero(x, True)
+
+            styler_cuadre = (
+                df_tab_c.style
+                .format(fmt_cuadre)
+                .map(lambda v: "color: #DC2626; font-weight: 700;" if float(v) < -0.005 else "", subset=["Rend. Pagadas (T6)", "Rend. Por Pagar (Proy.)"])
+                .map(lambda v: "color: #DC2626; font-weight: 800;" if abs(float(v)) >= 0.01 else "color: #059669;", subset=["Dif. (GASTO - MEF)"])
+                .apply(_estilo_fila_cuadre, axis=1)
+                .set_table_styles([
+                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                    {"selector": "th:nth-child(n+2), td:nth-child(n+2)", "props": [("text-align", "right !important"), ("white-space", "nowrap"), ("font-weight", "600")]},
+                    {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                ])
+            )
+            st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 14px;'>{styler_cuadre.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
+            # Alertas de inconsistencias en GASTO que impiden el cuadre
+            incons_list = []
+            for idx_i, ri in df_cg.iterrows():
+                alertas_fila = []
+                imp_d = float(ri["Importe.Devengue"])
+                imp_r = float(ri["Importe.Rendición"])
+                if abs(imp_d) > 0.005 and ri["_Mes_Dev_Nom"] == "Sin mes":
+                    alertas_fila.append("Tiene Importe.Devengue pero falta Mes/Fecha.Devengue")
+                if abs(imp_r) > 0.005 and ri["_Mes_Proc_Nom"] == "Sin mes":
+                    alertas_fila.append("Tiene Importe.Rendición pero falta Mes/Fecha.Proceso")
+                if imp_r > 0.005:
+                    alertas_fila.append(f"Importe.Rendición positivo ({imp_r:,.2f}) — debe ser negativo")
+                if alertas_fila:
+                    incons_list.append({
+                        "SIAF": ri["SIAF"],
+                        "OS": ri["OS"],
+                        "Persona": ri["Persona"],
+                        "Genérica": ri["Genérica"],
+                        "Exp. Devengado": ri["Exp.Devengado"],
+                        "Exp. Rendición": ri["Exp.Rendición"],
+                        "Alerta de Cuadre": " | ".join(alertas_fila)
+                    })
+
+            if incons_list:
+                st.warning(f"⚠️ Se detectaron **{len(incons_list)}** filas en GASTO con datos incompletos que afectan el cuadre mensual:")
+                df_inc_show = pd.DataFrame(incons_list)
+                st.dataframe(df_inc_show, use_container_width=True, hide_index=True)
+            else:
+                st.success("✅ Cero inconsistencias de fechas o signos en los registros filtrados de GASTO.")
 
 
     # =========================================================================
