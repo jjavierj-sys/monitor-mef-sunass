@@ -1147,8 +1147,28 @@ with tab_mod_mef:
             else:
                 st.caption(f"🔎 Coincidencias para *«{q_mef.strip()}»*: **{len(esps_halladas)}** específica(s) encontrada(s) en **{unidad_opt}**.")
 
+                def _fmt_num_limpio(v, signo=False, suf=""):
+                    try:
+                        val = float(v)
+                    except Exception:
+                        return ""
+                    if abs(val) < 0.005:
+                        return ""
+                    return f"{val:+,.2f}{suf}" if signo else f"{val:,.2f}{suf}"
+
+                def _color_var_css(v):
+                    try:
+                        val = float(v)
+                    except Exception:
+                        return ""
+                    if val > 0.005:
+                        return "color: #1D4ED8; font-weight: 700;"
+                    if val < -0.005:
+                        return "color: #DC2626; font-weight: 700;"
+                    return ""
+
                 # 1. BLOQUE CORTE ACTUAL
-                st.markdown(f"##### 1️⃣ Situación Actual al Corte ({fecha_sel})")
+                st.markdown(f"<div style='font-weight:700; font-size:0.95rem; margin: 6px 0 6px 0;'>1️⃣ Situación Actual al Corte ({fecha_sel})</div>", unsafe_allow_html=True)
                 if df_m_corte.empty:
                     st.info("Sin registros en el corte actual.")
                 else:
@@ -1164,23 +1184,25 @@ with tab_mod_mef:
                         "Saldo (PIM-Dev)": res_c["Saldo (PIM-Dev)"].sum(),
                         "%Ejec.": (res_c["Devengado"].sum() / res_c["PIM"].sum() * 100) if res_c["PIM"].sum() > 0 else 0.0
                     }])
-                    res_c_show = pd.concat([res_c, tot_c], ignore_index=True).rename(columns={"EspecificaCompleta": "Específica"})
+                    res_c_show = pd.concat([res_c, tot_c], ignore_index=True).rename(columns={"EspecificaCompleta": "Específica", "AtencionMensual": "At. Mensual"})
+                    fmt_c1 = {c: (lambda x: _fmt_num_limpio(x)) for c in ["PIM", "Certificacion", "Compromiso", "At. Mensual", "Devengado", "Girado", "Saldo (PIM-Dev)"]}
+                    fmt_c1["%Ejec."] = lambda x: _fmt_num_limpio(x, False, "%")
                     styler_c = (
                         res_c_show.style
-                        .format({c: "{:,.2f}" for c in ["PIM", "Certificacion", "Compromiso", "AtencionMensual", "Devengado", "Girado", "Saldo (PIM-Dev)"]})
-                        .format({"%Ejec.": "{:,.2f}%"})
-                        .apply(lambda r: ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800;"] * len(r) if r["Unidad"] == "TOTAL" else [""] * len(r), axis=1)
+                        .format(fmt_c1)
+                        .map(lambda _: "color: #1D4ED8; font-weight: 700;", subset=["%Ejec."])
+                        .apply(lambda r: ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(r) if r["Unidad"] == "TOTAL" else [""] * len(r), axis=1)
                         .set_table_styles([
                             {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
-                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)")]},
-                            {"selector": "th:nth-child(n+4), td:nth-child(n+4)", "props": [("text-align", "right !important"), ("white-space", "nowrap")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                            {"selector": "th:nth-child(n+4), td:nth-child(n+4)", "props": [("text-align", "right !important"), ("white-space", "nowrap"), ("font-weight", "600")]},
                             {"selector": "td", "props": [("padding", "6px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
                         ])
                     )
-                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 12px;'>{styler_c.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 10px;'>{styler_c.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
                 # 2. BLOQUE MOVIMIENTOS HOY
-                st.markdown(f"##### 2️⃣ Movimientos Detectados en el Corte ({fecha_sel})")
+                st.markdown(f"<div style='font-weight:700; font-size:0.95rem; margin: 8px 0 6px 0;'>2️⃣ Movimientos Detectados en el Corte ({fecha_sel})</div>", unsafe_allow_html=True)
                 movs_b = []
                 etapas_b = [("PIM", "PIM", "Dif_PIM"), ("Certificación", "Certificacion", "Dif_Certificacion"), ("Compromiso", "Compromiso", "Dif_Compromiso"), ("At. Mensual", "AtencionMensual", "Dif_AtencionMensual"), ("Devengado", "Devengado", "Dif_Devengado"), ("Girado", "Girado", "Dif_Girado")]
                 for _, rw in df_m_corte.iterrows():
@@ -1194,18 +1216,18 @@ with tab_mod_mef:
                     styler_mb = (
                         df_mb.style
                         .format({"Acumulado": "{:,.2f}", "Variación": "{:+,.2f}"})
-                        .map(lambda v: "color: #2563EB; font-weight: bold;" if v > 0 else "color: #EF4444; font-weight: bold;", subset=["Variación"])
+                        .map(_color_var_css, subset=["Variación"])
                         .set_table_styles([
                             {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
-                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 10px")]},
-                            {"selector": "th:nth-child(n+5), td:nth-child(n+5)", "props": [("text-align", "right !important")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)")]},
+                            {"selector": "th:nth-child(n+5), td:nth-child(n+5)", "props": [("text-align", "right !important"), ("white-space", "nowrap"), ("font-weight", "600")]},
                             {"selector": "td", "props": [("padding", "6px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
                         ])
                     )
-                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 12px;'>{styler_mb.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 10px;'>{styler_mb.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
                 # 3. BLOQUE EVOLUCIÓN MENSUAL
-                st.markdown("##### 3️⃣ Evolución Mensual (Enero – Diciembre)")
+                st.markdown("<div style='font-weight:700; font-size:0.95rem; margin: 8px 0 6px 0;'>3️⃣ Evolución Mensual (Devengado Enero – Diciembre)</div>", unsafe_allow_html=True)
                 if df_m_mens.empty:
                     st.info("Sin datos mensuales registrados para esta específica.")
                 else:
@@ -1215,20 +1237,26 @@ with tab_mod_mef:
                     piv_bm = piv_bm[cols_mo]
                     piv_bm["Total Devengado"] = piv_bm.sum(axis=1)
                     piv_bm = piv_bm.reset_index().rename(columns={"EspecificaCompleta": "Específica"})
+                    fila_tot_m = {"Unidad": "TOTAL", "Fuente": "", "Específica": ""}
+                    for c_m in cols_mo + ["Total Devengado"]:
+                        fila_tot_m[c_m] = piv_bm[c_m].sum()
+                    piv_bm_show = pd.concat([piv_bm, pd.DataFrame([fila_tot_m])], ignore_index=True)
+
                     styler_bm = (
-                        piv_bm.style
-                        .format({c: "{:,.2f}" for c in cols_mo + ["Total Devengado"]})
+                        piv_bm_show.style
+                        .format({c: (lambda x: _fmt_num_limpio(x)) for c in cols_mo + ["Total Devengado"]})
+                        .apply(lambda r: ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(r) if r["Unidad"] == "TOTAL" else [""] * len(r), axis=1)
                         .set_table_styles([
                             {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.81rem")]},
-                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("white-space", "nowrap")]},
-                            {"selector": "th:nth-child(n+4), td:nth-child(n+4)", "props": [("text-align", "right !important"), ("white-space", "nowrap")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                            {"selector": "th:nth-child(n+4), td:nth-child(n+4)", "props": [("text-align", "right !important"), ("white-space", "nowrap"), ("font-weight", "600")]},
                             {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
                         ])
                     )
-                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 12px;'>{styler_bm.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 10px;'>{styler_bm.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
                 # 4. BLOQUE HISTORIAL DE VARIACIONES (MATRICES HISTÓRICAS)
-                st.markdown("##### 4️⃣ Historial de Variaciones (Fechas con Cambios en Matrices Históricas)")
+                st.markdown("<div style='font-weight:700; font-size:0.95rem; margin: 8px 0 6px 0;'>4️⃣ Historial de Variaciones (Fechas con Cambios en Matrices Históricas)</div>", unsafe_allow_html=True)
                 if not df_m_hist.empty:
                     cols_difs_h = ["Dif_PIM", "Dif_Certificacion", "Dif_Compromiso", "Dif_AtencionMensual", "Dif_Devengado", "Dif_Girado"]
                     df_h_camb = df_m_hist[df_m_hist[cols_difs_h].abs().sum(axis=1) >= 0.01].copy()
@@ -1242,12 +1270,14 @@ with tab_mod_mef:
                             "Dif_Compromiso": "Var. Comp.", "Dif_AtencionMensual": "Var. CM",
                             "Dif_Devengado": "Var. Dev.", "Dif_Girado": "Var. Gir."
                         })
+                        cols_var_h = ["Var. PIM", "Var. Cert.", "Var. Comp.", "Var. CM", "Var. Dev.", "Var. Gir."]
                         styler_bh = (
                             df_h_tab.style
-                            .format({c: "{:+,.2f}" for c in ["Var. PIM", "Var. Cert.", "Var. Comp.", "Var. CM", "Var. Dev.", "Var. Gir."]})
+                            .format({c: (lambda x: _fmt_num_limpio(x, True)) for c in cols_var_h})
+                            .map(_color_var_css, subset=cols_var_h)
                             .set_table_styles([
                                 {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.81rem")]},
-                                {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("white-space", "nowrap")]},
+                                {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
                                 {"selector": "th:nth-child(n+5), td:nth-child(n+5)", "props": [("text-align", "right !important"), ("white-space", "nowrap")]},
                                 {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
                             ])
