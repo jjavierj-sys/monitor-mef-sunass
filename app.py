@@ -2459,7 +2459,116 @@ with tab_mod_siged:
     # =================================================================
     # BUSCADOR INTELIGENTE TIPO GOOGLE (EXPEDIENTE, SIAF, OS, ASUNTO)
     # =================================================================
+    def _norm_busq_txt(s):
+        import unicodedata
+        s_low = str(s or "").lower()
+        s_sin_tilde = "".join(c for c in unicodedata.normalize("NFD", s_low) if unicodedata.category(c) != "Mn")
+        return " ".join(s_sin_tilde.split())
 
+    def buscar_universal_google(df_base, query_raw, mapa_grupos):
+        """Motor universal de 4 etapas: normalización sin tildes, operadores ('\"\"', OR/O, -excluir), stopwords y ranking."""
+        if df_base.empty or not (query_raw and query_raw.strip()):
+            return df_base, False, ""
+
+        q_clean = " ".join(query_raw.strip().split())
+        q_norm = _norm_busq_txt(q_clean)
+        stopwords = {"de", "la", "el", "los", "las", "del", "al", "por", "para", "en", "y", "a", "un", "una", "con", "su", "sus"}
+
+        # Construir texto normalizado por grupo de campos
+        textos_grupo = {}
+        for etiq, cols in mapa_grupos.items():
+            cols_ok = [c for c in cols if c in df_base.columns]
+            if cols_ok:
+                s_g = pd.Series(
+                    [_norm_busq_txt(" ".join(str(x) for x in vals)) for vals in df_base[cols_ok].fillna("").values],
+                    index=df_base.index
+                )
+                if "SIAF" in cols_ok:
+                    s_g = s_g + " siaf " + df_base["SIAF"].fillna("").astype(str).apply(_norm_busq_txt)
+                if "OS" in cols_ok:
+                    s_g = s_g + " os " + df_base["OS"].fillna("").astype(str).apply(_norm_busq_txt)
+                textos_grupo[etiq] = s_g
+
+        if not textos_grupo:
+            return df_base, False, ""
+
+        blob_total = pd.Series("", index=df_base.index)
+        for s_g in textos_grupo.values():
+            blob_total = blob_total + " | " + s_g
+
+        # 1. Extraer exclusiones (-palabra) y frases entre comillas ("...")
+        exclusiones = [_norm_busq_txt(m) for m in re.findall(r"(?:^|\s)-([^\s\"']+)", q_clean)]
+        q_sin_excl = re.sub(r"(?:^|\s)-[^\s\"']+", " ", q_clean).strip()
+        frases_comillas = [_norm_busq_txt(m) for m in re.findall(r'"([^"]+)"', q_sin_excl) if m.strip()]
+        resto_q = re.sub(r'"[^"]+"', " ", q_sin_excl).strip()
+
+        # 2. Evaluar máscara booleana (OR / O / | vs AND implícito)
+        usa_or = bool(re.search(r"(?:^|\s)(?:O|OR|\|)(?:\s|$)", resto_q))
+        if usa_or:
+            ramas_raw = [r.strip() for r in re.split(r"\s+(?:O|OR|\|)\s+", resto_q) if r.strip()]
+            ramas_tokens = []
+            for r_str in ramas_raw:
+                tks = [t for t in _norm_busq_txt(r_str).split() if t not in stopwords] or _norm_busq_txt(r_str).split()
+                if tks:
+                    ramas_tokens.append(tks)
+            mask_inc = pd.Series(False, index=df_base.index)
+            for tks in ramas_tokens:
+                m_r = pd.Series(True, index=df_base.index)
+                for tk in tks:
+                    m_r &= blob_total.str.contains(re.escape(tk), na=False)
+                mask_inc |= m_r
+            modo_desc = "combinación O (OR)"
+        else:
+            tks_and = [t for t in _norm_busq_txt(resto_q).split() if t not in stopwords]
+            if not tks_and and resto_q:
+                tks_and = _norm_busq_txt(resto_q).split()
+            ramas_tokens = [tks_and] if tks_and else []
+            mask_inc = pd.Series(True, index=df_base.index)
+            for tk in tks_and:
+                mask_inc &= blob_total.str.contains(re.escape(tk), na=False)
+            modo_desc = "frase exacta" if (frases_comillas and not tks_and) else "búsqueda inteligente"
+
+        for fr in frases_comillas:
+            mask_inc &= blob_total.str.contains(re.escape(fr), na=False)
+        for ex in exclusiones:
+            if ex:
+                mask_inc &= ~blob_total.str.contains(re.escape(ex), na=False)
+
+        df_res = df_base[mask_inc].copy()
+        if df_res.empty:
+            return df_res, True, modo_desc
+
+        # 3. Identificar en qué campo exacto coincidió + Puntaje de relevancia (Ranking)
+        frase_objetivo = frases_comillas[0] if frases_comillas else (" ".join(ramas_tokens[0]) if ramas_tokens else q_norm)
+        coincide_en = []
+        scores = []
+
+        for idx in df_res.index:
+            hits = []
+            sc = 0
+            for etiq, s_g in textos_grupo.items():
+                val_g = s_g.loc[idx]
+                ok_comillas = all(fr in val_g for fr in frases_comillas)
+                ok_ramas = True if not ramas_tokens else any(all(tk in val_g for tk in tks) for tks in ramas_tokens)
+                if ok_comillas and ok_ramas and (frases_comillas or ramas_tokens):
+                    hits.append(etiq)
+                    peso_campo = 30 if etiq in ("Expediente", "Asunto") else 10
+                    sc += peso_campo
+                    if frase_objetivo and frase_objetivo in val_g:
+                        sc += 50  # Bonus alto si la frase aparece junta en orden exacto
+            coincide_en.append(" y ".join(hits) if hits else "Cruce entre campos")
+            scores.append(sc)
+
+        df_res["_Donde"] = coincide_en
+        df_res["_Score_Busq"] = scores
+        df_res = df_res.sort_values(
+            by=["_Score_Busq", "Fecha_Creacion_DT", "Número de registro"] if "Fecha_Creacion_DT" in df_res.columns else ["_Score_Busq", "Número de registro"],
+            ascending=[False, False, False],
+            na_position="last"
+        ).drop(columns=["_Score_Busq"])
+        return df_res, True, modo_desc
+
+    
     def detectar_campo_coincidencia(df_res, terminos, mapa_campos):
         if df_res.empty or not terminos:
             return pd.Series("", index=df_res.index)
@@ -2712,8 +2821,6 @@ with tab_mod_siged:
             st.info("Escribe un número de expediente (`2026-I01...`), código SIAF (`SIAF 3459`), Orden de Servicio (`OS 853`), nombre de persona o palabra clave del asunto para buscar en todo el universo SIGED + GASTO.")
         else:
             registrar_evento_forense(f"Buscó SIGED: '{query_google.strip()[:30]}'")
-            terminos = [t.strip().lower() for t in query_google.strip().split() if t.strip()]
-
             df_u_imp = df_imputados.copy() if not df_imputados.empty else pd.DataFrame()
             if not df_u_imp.empty:
                 df_u_imp["Estado_Cruce"] = "✅ IMPUTADO (" + df_u_imp["Etapa_GASTO"].astype(str) + ")"
@@ -2742,54 +2849,27 @@ with tab_mod_siged:
             df_universo = pd.concat([df_u_imp, df_u_pg, df_u_ot], ignore_index=True)
 
             if not df_universo.empty:
-                cols_busqueda = [
-                    "Número de registro", "Asunto", "Observación", "SIAF", "OS",
-                    "Persona_GASTO", "Etapa_GASTO", "TIPO_GESTION", "Ubicación Área",
-                    "Ubicación Persona", "Expedientes_Relacionados", "Administrado"
-                ]
-                cols_busqueda = [c for c in cols_busqueda if c in df_universo.columns]
-                texto_indexado = pd.Series(
-                    [" ".join(vals) for vals in df_universo[cols_busqueda].fillna("").astype(str).values],
-                    index=df_universo.index
-                ).str.lower()
-                if "SIAF" in df_universo.columns:
-                    texto_indexado = texto_indexado + " siaf " + df_universo["SIAF"].fillna("").astype(str).str.lower()
-                if "OS" in df_universo.columns:
-                    texto_indexado = texto_indexado + " os " + df_universo["OS"].fillna("").astype(str).str.lower()
-
-                mask_g = pd.Series(True, index=df_universo.index)
-                for term in terminos:
-                    mask_g &= texto_indexado.str.contains(re.escape(term), na=False)
-
-                res_google = df_universo[mask_g].copy()
-                if "Fecha_Creacion_DT" in res_google.columns:
-                    res_google = res_google.sort_values(
-                        by=["Fecha_Creacion_DT", "Número de registro"],
-                        ascending=[False, False],
-                        na_position="last"
-                    )
+                grupos_busq_g = {
+                    "Expediente": ["Número de registro"],
+                    "Asunto": ["Asunto"],
+                    "Propietario / Ubicación": ["Ubicación Persona", "Ubicación Área"],
+                    "Observación": ["Observación"],
+                    "Administrado": ["Administrado"],
+                    "Trazabilidad GASTO": ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Expedientes_Relacionados"]
+                }
+                res_google, _, modo_g = buscar_universal_google(df_universo, query_google, grupos_busq_g)
+                if not res_google.empty:
                     res_google["Fecha de creación"] = res_google["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna(
                         res_google.get("Fecha de creación", "").fillna("").astype(str)
-                    )
+                    ) if "Fecha_Creacion_DT" in res_google.columns else res_google.get("Fecha de creación", "")
+                    res_google["🔍 Coincidencia"] = res_google["_Donde"]
 
-                st.caption(f"🔎 Resultados para *«{query_google.strip()}»*: **{len(res_google):,}** coincidencias")
+                st.caption(f"🔎 Resultados ({modo_g}) para *«{query_google.strip()}»*: **{len(res_google):,}** coincidencias (ordenadas por relevancia)")
 
                 if res_google.empty:
-                    st.warning("No se encontraron expedientes, SIAF ni asuntos que coincidan con todos los términos buscados.")
+                    st.warning("No se encontraron expedientes, SIAF ni asuntos que coincidan con la búsqueda.")
                 else:
-                    CAMPOS_BUSQ_LABELS = {
-                        "Número de registro": "Expediente",
-                        "SIAF": "SIAF",
-                        "OS": "OS",
-                        "Persona_GASTO": "Proveedor/Comisionado",
-                        "Ubicación Persona": "Ubicación Persona",
-                        "Ubicación Área": "Ubicación Área",
-                        "Asunto": "Asunto",
-                        "Observación": "Observación",
-                        "Expedientes_Relacionados": "Relacionado",
-                        "Administrado": "Administrado"
-                    }
-                    res_google["🔍 Coincidencia"] = detectar_campo_coincidencia(res_google, terminos, CAMPOS_BUSQ_LABELS)
+
                     cols_g_show = [
                         "Número de registro", "Fecha de creación", "Estado_Cruce", "🔍 Coincidencia",
                         "SIAF", "OS", "Persona_GASTO", "Asunto",
@@ -3245,7 +3325,6 @@ with tab_mod_siged:
 
         hay_filtro_tg = bool(q_tg and q_tg.strip())
         if hay_filtro_tg:
-            terms_tg = [t.strip().lower() for t in q_tg.strip().split() if t.strip()]
             grupos_campos_tg = {
                 "Expediente": ["Número de registro"],
                 "Asunto": ["Asunto"],
@@ -3254,35 +3333,14 @@ with tab_mod_siged:
                 "Administrado": ["Administrado"],
                 "Trazabilidad GASTO": ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Expedientes_Relacionados"]
             }
-            cols_all_tg = [c for cols in grupos_campos_tg.values() for c in cols if c in df_tg_univ.columns]
-            blob_tg = pd.Series(
-                [" ".join(vals) for vals in df_tg_univ[cols_all_tg].fillna("").astype(str).values],
-                index=df_tg_univ.index
-            ).str.lower()
-            blob_tg = blob_tg + " siaf " + df_tg_univ["SIAF"].fillna("").astype(str).str.lower() + " os " + df_tg_univ["OS"].fillna("").astype(str).str.lower()
-
-            mask_tg = pd.Series(True, index=df_tg_univ.index)
-            for tk in terms_tg:
-                mask_tg &= blob_tg.str.contains(re.escape(tk), na=False)
-
-            df_tg_filt = df_tg_univ[mask_tg].copy()
-
-            def clasificar_donde_coincide(fila):
-                hits = []
-                for etiq_g, cols_g in grupos_campos_tg.items():
-                    cols_ok = [c for c in cols_g if c in fila.index]
-                    txt_g = " ".join(str(fila.get(c, "")) for c in cols_ok).lower()
-                    if any(tk in txt_g for tk in terms_tg):
-                        hits.append(etiq_g)
-                return " y ".join(hits) if hits else "General"
-
+            df_tg_filt, _, modo_tg = buscar_universal_google(df_tg_univ, q_tg, grupos_campos_tg)
             if not df_tg_filt.empty:
-                df_tg_filt["_Donde"] = df_tg_filt.apply(clasificar_donde_coincide, axis=1)
-                st.caption(f"📊 Estadística y Brief Documental para *«{q_tg.strip()}»*: **{len(df_tg_filt):,}** expedientes únicos encontrados (sin duplicados).")
+                st.caption(f"📊 Estadística y Brief Documental ({modo_tg}) para *«{q_tg.strip()}»*: **{len(df_tg_filt):,}** expedientes únicos encontrados (ordenados por relevancia).")
             else:
                 st.warning(f"No se encontraron expedientes que coincidan con «{q_tg.strip()}».")
         else:
             df_tg_filt = df_tg_univ.copy()
+
         if not df_tg_filt.empty:
             df_tg_filt["_Es_Imp"] = df_tg_filt["Número de registro"].isin(exps_gasto_set).astype(int)
             df_tg_filt["_Es_SinImp"] = (~df_tg_filt["Número de registro"].isin(exps_gasto_set)).astype(int)
