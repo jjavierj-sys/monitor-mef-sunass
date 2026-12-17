@@ -1100,7 +1100,7 @@ with tab_mod_mef:
         def limpiar_busq_mef():
             st.session_state.buscador_esp_mef = ""
 
-        bm_txt, bm_limp = st.columns([5.2, 0.85])
+        bm_txt, bm_limp = st.columns([5.5, 0.55])
         with bm_txt:
             q_mef = st.text_input(
                 "Buscador Global de Específica MEF",
