@@ -2001,9 +2001,13 @@ with tab_mod_siged:
                         df_ua_ext["_Persona_Match_GASTO"] = df_ua_ext["Administrado"].apply(_match_admin_gasto)
                         df_ua_ent = df_ua_ext[df_ua_ext["_Persona_Match_GASTO"] != ""].copy()
                         if not df_ua_ent.empty:
-                            df_ua_ent["TIPO_GESTION"] = "04. ENTREGABLE"
+                            clasif_ua = df_ua_ent.apply(clasificar_tipo_gestion, axis=1)
+                            df_ua_ent["TIPO_GESTION"] = [c[0] for c in clasif_ua]
+                            df_ua_ent["SUBTIPO_TÉCNICO"] = [c[1] for c in clasif_ua]
+                            df_ua_ent.loc[df_ua_ent["TIPO_GESTION"] == "81. TÉCNICO RESIDUAL", "TIPO_GESTION"] = "04. ENTREGABLE"
                             df_ua_ent["Fecha_Creacion_DT"] = parsear_fec_loc(df_ua_ent["Fecha de creación"])
                             df_siged_loc = pd.concat([df_siged_loc, df_ua_ent], ignore_index=True)
+
 
         
         mapa_siged = df_siged_loc.set_index("Número de registro").to_dict(orient="index")
