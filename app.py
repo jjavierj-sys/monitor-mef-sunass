@@ -4696,29 +4696,40 @@ with tab_mod_siged:
                     else:
                         est_rend = "📋 1. Proyectada (Viático Programado)"
 
-                dias_hab = calcular_dias_habiles_desde(row.get("_DT_Fin"))
+                dt_ini_fila = row.get("_DT_Inicio")
+                dt_fin_fila = row.get("_DT_Fin")
+                hoy_lima_d = pd.Timestamp.now(tz="America/Lima").date()
+                dias_hab = calcular_dias_habiles_desde(dt_fin_fila)
                 viaje_culminado = (dias_hab is not None and dias_hab > 0)
 
                 if inconsistencia:
                     alerta = inconsistencia
                 elif hallados_unicos:
                     alerta = f"⚠️ Falta registrar Exp.Rendición en GASTO ({' | '.join(hallados_unicos[:2])})"
-                elif not tiene_exp_ren and (viatico_devengado or viaje_culminado):
+                elif not tiene_exp_ren and (viatico_devengado or viaje_culminado or (pd.notna(dt_ini_fila) and hoy_lima_d >= dt_ini_fila.date())):
                     nota_no_dev = " [⚠️ Viático aún fig. Por Devengar en GASTO]" if not viatico_devengado else ""
-                    if dias_hab is None:
+                    if pd.isna(dt_fin_fila):
                         alerta = f"🔍 Hacer seguimiento: Pendiente de rendición (sin Fecha Fin){nota_no_dev}"
-                    elif dias_hab == 0:
-                        alerta = "🗓️ En comisión / por viajar (plazo de 5 días inicia al retorno)"
-                    elif dias_hab in (4, 5):
-                        aviso_dia = "¡Vence HOY (Día 5 de 5 hábiles)!" if dias_hab == 5 else "¡Vence mañana (Día 4 de 5 hábiles)!"
-                        alerta = f"⚠️ Por vencer rendición: {aviso_dia}{nota_no_dev}"
-                    elif dias_hab > 5:
-                        alerta = f"🚨 Plazo vencido: {dias_hab} días hábiles sin rendir (máx. 5){nota_no_dev}"
                     else:
-                        restan = 5 - dias_hab
-                        alerta = f"🔍 Hacer seguimiento: Día {dias_hab} de 5 hábiles (quedan {restan} d. hábiles){nota_no_dev}"
+                        f_fin_d = dt_fin_fila.date()
+                        f_ini_d = dt_ini_fila.date() if pd.notna(dt_ini_fila) else f_fin_d
+                        if hoy_lima_d < f_ini_d:
+                            alerta = f"📅 Viaje programado (inicia el {f_ini_d.strftime('%d/%m/%Y')})"
+                        elif f_ini_d <= hoy_lima_d < f_fin_d:
+                            alerta = f"✈️ En comisión (del {f_ini_d.strftime('%d/%m')} al {f_fin_d.strftime('%d/%m/%Y')} — plazo inicia al retorno)"
+                        elif hoy_lima_d == f_fin_d:
+                            alerta = f"🛬 Retorna HOY ({f_fin_d.strftime('%d/%m/%Y')} — plazo de 5 d. hábiles inicia mañana)"
+                        elif dias_hab in (4, 5):
+                            aviso_dia = "¡Vence HOY (Día 5 de 5 hábiles)!" if dias_hab == 5 else "¡Vence mañana (Día 4 de 5 hábiles)!"
+                            alerta = f"⚠️ Por vencer rendición: {aviso_dia}{nota_no_dev}"
+                        elif dias_hab > 5:
+                            alerta = f"🚨 Plazo vencido: {dias_hab} días hábiles sin rendir (máx. 5){nota_no_dev}"
+                        else:
+                            restan = 5 - dias_hab
+                            alerta = f"🔍 Hacer seguimiento: Día {dias_hab} de 5 hábiles (quedan {restan} d. hábiles){nota_no_dev}"
                 else:
                     alerta = "✅ OK"
+
 
                 return pd.Series([est_rend, alerta, imp_final])
 
