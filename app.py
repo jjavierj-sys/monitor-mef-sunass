@@ -3796,6 +3796,158 @@ with tab_mod_siged:
                 ])
             )
             st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 14px;'>{styler_cuadre.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+            # =================================================================
+            # CRUCE AUTOMÁTICO SIAF POR SIAF: POWER BI OLAP vs GASTO
+            # =================================================================
+            df_pbi = leer_hoja_segura("SIAF_PowerBI")
+            if not df_pbi.empty and "expediente" in df_pbi.columns:
+                df_p = df_pbi.copy()
+                df_p["SIAF_Norm"] = df_p["expediente"].fillna("").astype(str).str.strip().str.replace(r"\.0$", "", regex=True).str.lstrip("0")
+                df_p = df_p[df_p["SIAF_Norm"] != ""].copy()
+
+                for c_num_p in ["Suma de Compromiso", "Suma de Devengado"]:
+                    if c_num_p not in df_p.columns:
+                        df_p[c_num_p] = 0.0
+                    df_p[c_num_p] = pd.to_numeric(df_p[c_num_p], errors="coerce").fillna(0.0)
+
+                def _dir_pbi(u_val):
+                    u_up = str(u_val or "").upper()
+                    if "APNOP" in u_up:
+                        return "SDEM"
+                    if "PP-082" in u_up or "082" in u_up:
+                        return "SRT"
+                    return "DRE"
+
+                df_p["Dirección_PBI"] = df_p["Unidad"].apply(_dir_pbi) if "Unidad" in df_p.columns else "DRE"
+                if sel_dir_q in ["SRT", "SDEM"]:
+                    df_p = df_p[df_p["Dirección_PBI"] == sel_dir_q]
+
+                dt_pbi = parsear_fecha_excel_str(df_p["fechaProceso"]) if "fechaProceso" in df_p.columns else pd.Series(pd.NaT, index=df_p.index)
+                df_p["_DT_PBI"] = dt_pbi
+                df_p["_Fec_PBI"] = dt_pbi.dt.strftime("%d/%m/%Y").fillna("")
+
+                # Agrupar Power BI por SIAF
+                grp_pbi = df_p.groupby("SIAF_Norm", as_index=False).agg(
+                    Unidad_PBI=("Dirección_PBI", "first"),
+                    Sec_PBI=("sec", "first") if "sec" in df_p.columns else ("Dirección_PBI", "first"),
+                    Ult_Fecha_PBI=("_Fec_PBI", "max"),
+                    Glosa_PBI=("Glosa", "first") if "Glosa" in df_p.columns else ("SIAF_Norm", "first"),
+                    Dev_Pos_PBI=("Suma de Devengado", lambda s: float(s[s > 0].sum())),
+                    Dev_Neg_PBI=("Suma de Devengado", lambda s: float(s[s < 0].sum())),
+                    Neto_Dev_PBI=("Suma de Devengado", "sum")
+                )
+
+                # Agrupar GASTO por SIAF (en el universo completo de df_gasto para evitar falsos "no hallados")
+                df_g_all = df_gasto.copy()
+                for cn_g in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar", "Importe.Rendición"]:
+                    if cn_g not in df_g_all.columns:
+                        df_g_all[cn_g] = 0.0
+                    df_g_all[cn_g] = pd.to_numeric(df_g_all[cn_g], errors="coerce").fillna(0.0)
+                m_g0 = df_g_all["Importe.Devengue"].abs() <= 0.001
+                df_g_all.loc[m_g0, "Importe.Devengue"] = df_g_all.loc[m_g0, "Monto.Dev."] + df_g_all.loc[m_g0, "Monto.Por.Devengar"]
+
+                df_g_all["SIAF_Norm"] = df_g_all["SIAF"].fillna("").astype(str).str.strip().str.replace(r"\.0$", "", regex=True).str.lstrip("0")
+                df_g_siaf = df_g_all[df_g_all["SIAF_Norm"] != ""].copy()
+
+                mapa_g_siaf = {}
+                for siaf_k, sub_gs in df_g_siaf.groupby("SIAF_Norm"):
+                    dev_ej_g = float(sub_gs[sub_gs["GASTO"].fillna("").astype(str).str.upper() == "DEVENGADO"]["Importe.Devengue"].sum())
+                    dev_pd_g = float(sub_gs[sub_gs["GASTO"].fillna("").astype(str).str.upper() != "DEVENGADO"]["Importe.Devengue"].sum())
+                    rend_pg_g = float(sub_gs[sub_gs["RENDICIÓN"].fillna("").astype(str).str.upper().str.contains("PAGAD", na=False)]["Importe.Rendición"].sum())
+                    rend_pp_g = float(sub_gs[~sub_gs["RENDICIÓN"].fillna("").astype(str).str.upper().str.contains("PAGAD", na=False)]["Importe.Rendición"].sum())
+                    mapa_g_siaf[siaf_k] = {
+                        "Persona": " / ".join(dict.fromkeys(x for x in sub_gs["Persona"].fillna("").astype(str).str.strip() if x)),
+                        "Generica": " / ".join(dict.fromkeys(x for x in sub_gs["Genérica"].fillna("").astype(str).str.strip() if x)),
+                        "OS": ", ".join(dict.fromkeys(x for x in sub_gs["OS"].fillna("").astype(str).str.strip() if x)),
+                        "Exp_Dev": ", ".join(dict.fromkeys(x for x in sub_gs["Exp.Devengado"].fillna("").astype(str).str.strip() if x)),
+                        "Exp_Sol": ", ".join(dict.fromkeys(x for x in sub_gs["Exp.Solicitud"].fillna("").astype(str).str.strip() if x)),
+                        "Exp_Ren": ", ".join(dict.fromkeys(x for x in sub_gs["Exp.Rendición"].fillna("").astype(str).str.strip() if x)),
+                        "Dev_Ej": dev_ej_g,
+                        "Dev_Pd": dev_pd_g,
+                        "Rend_Pg": rend_pg_g,
+                        "Rend_Pp": rend_pp_g,
+                        "Neto_G": dev_ej_g + rend_pg_g
+                    }
+
+                hallazgos_siaf = []
+                siafs_vistos_pbi = set()
+                for _, rp in grp_pbi.iterrows():
+                    sk = rp["SIAF_Norm"]
+                    siafs_vistos_pbi.add(sk)
+                    info_g = mapa_g_siaf.get(sk)
+                    neto_pbi = float(rp["Neto_Dev_PBI"])
+                    dev_pos_pbi = float(rp["Dev_Pos_PBI"])
+                    dev_neg_pbi = float(rp["Dev_Neg_PBI"])
+
+                    if info_g is None:
+                        if abs(neto_pbi) >= 0.01:
+                            hallazgos_siaf.append({
+                                "Diagnóstico": "🚨 SIAF en Power BI no hallado en GASTO",
+                                "Dirección": rp["Unidad_PBI"],
+                                "SIAF": sk,
+                                "Fecha PBI": rp["Ult_Fecha_PBI"],
+                                "Persona / Glosa": str(rp["Glosa_PBI"])[:45],
+                                "Genérica / OS": "",
+                                "Exp. SIGED": "",
+                                "Dev. Power BI": neto_pbi,
+                                "Neto GASTO": 0.0,
+                                "Diferencia": neto_pbi
+                            })
+                        continue
+
+                    dif_s = round(neto_pbi - info_g["Neto_G"], 2)
+                    if abs(dif_s) >= 0.01:
+                        if dev_pos_pbi > info_g["Dev_Ej"] + 0.01 and info_g["Dev_Pd"] > 0.01:
+                            diag = "🟡 Actualizar DEVENGADO en GASTO (sigue Por Devengar)"
+                        elif dev_neg_pbi < info_g["Rend_Pg"] - 0.01 and info_g["Rend_Pp"] < -0.01:
+                            diag = "🔴 Actualizar T6.Pagado en GASTO (sigue T6.Pendiente)"
+                        elif dev_neg_pbi < info_g["Rend_Pg"] - 0.01:
+                            diag = "🔴 Devolución T6 en Power BI sin registrar en GASTO"
+                        else:
+                            diag = "⚠️ Diferencia de monto entre Power BI y GASTO"
+
+                        exp_vis_s = info_g["Exp_Ren"] if "T6" in diag and info_g["Exp_Ren"] else (info_g["Exp_Dev"] or info_g["Exp_Sol"])
+                        hallazgos_siaf.append({
+                            "Diagnóstico": diag,
+                            "Dirección": rp["Unidad_PBI"],
+                            "SIAF": sk,
+                            "Fecha PBI": rp["Ult_Fecha_PBI"],
+                            "Persona / Glosa": info_g["Persona"] or str(rp["Glosa_PBI"])[:45],
+                            "Genérica / OS": f"{info_g['Generica']} ({info_g['OS']})".strip(" ()"),
+                            "Exp. SIGED": exp_vis_s,
+                            "Dev. Power BI": neto_pbi,
+                            "Neto GASTO": info_g["Neto_G"],
+                            "Diferencia": dif_s
+                        })
+
+                st.markdown("##### 🔗 Conciliación Automática SIAF por SIAF (Power BI OLAP vs Hoja GASTO)")
+                if not hallazgos_siaf:
+                    st.success("✅ ¡Conciliación perfecta al 100%! Todos los SIAF de Power BI cuadran al céntimo con tu hoja GASTO.")
+                else:
+                    df_hs = pd.DataFrame(hallazgos_siaf).sort_values(by=["Diagnóstico", "SIAF"])
+                    tot_hs = {c: "" for c in df_hs.columns}
+                    tot_hs["Diagnóstico"] = f"TOTAL DIFERENCIAS ({len(df_hs)} SIAF)"
+                    tot_hs["Dev. Power BI"] = df_hs["Dev. Power BI"].sum()
+                    tot_hs["Neto GASTO"] = df_hs["Neto GASTO"].sum()
+                    tot_hs["Diferencia"] = df_hs["Diferencia"].sum()
+                    df_hs_show = pd.concat([df_hs, pd.DataFrame([tot_hs])], ignore_index=True)
+
+                    st.warning(f"🎯 Se detectaron exactamente **{len(df_hs)} SIAF** que explican la diferencia contra Power BI (Neto: **S/ {df_hs['Diferencia'].sum():+,.2f}**):")
+                    styler_hs = (
+                        df_hs_show.style
+                        .format({"Dev. Power BI": "{:,.2f}", "Neto GASTO": "{:,.2f}", "Diferencia": "{:+,.2f}"})
+                        .apply(lambda r: ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(r) if str(r["Diagnóstico"]).startswith("TOTAL") else [""] * len(r), axis=1)
+                        .map(lambda v: "color: #DC2626; font-weight: 800;" if float(v) < -0.005 else "color: #1D4ED8; font-weight: 800;", subset=["Diferencia"])
+                        .set_table_styles([
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                            {"selector": "th:nth-last-child(-n+3), td:nth-last-child(-n+3)", "props": [("text-align", "right !important"), ("white-space", "nowrap")]},
+                            {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                            {"selector": "td:nth-child(1), td:nth-child(5)", "props": [("white-space", "normal !important"), ("min-width", "180px"), ("max-width", "270px")]}
+                        ])
+                    )
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 14px;'>{styler_hs.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
             # Desglose agrupado por etapa y estado documental para explicar diferencias vs MEF
             meses_con_dif = [r["Mes"] for r in filas_cuadre if abs(r["Dif. (GASTO - MEF)"]) >= 0.01]
             if meses_con_dif:
