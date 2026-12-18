@@ -228,7 +228,10 @@ def clasificar_tipo_gestion(row):
 
     esPasaje = any(k in txt for k in ["pasaje", "pasajes", "boleto", "boletos"])
     esViatico = any(k in txt for k in ["viatico", "viático", "viatic", "viátic", "viaje"]) and not ("atencion de viatic" in txt_norm)
-    esRendicion = any(k in txt for k in ["rendicion", "rendición", "informe de viáticos"])
+    esRendicion = (
+        any(k in txt for k in ["rendicion", "rendición", "informe de viáticos"])
+        or bool(re.search(r"\bsiaf\s+\d{4}\b", txt))
+    )
     esInforme = "informe" in txt
     esDeCuentas = "de cuentas" in txt
     esUT = "ut" in areaE
