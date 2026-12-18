@@ -2829,12 +2829,14 @@ with tab_mod_siged:
         "⚖️ Cuadre Mensual",
         "✈️ Vuelos (USD/PEN)",
         "🧳 Viáticos",
-        "🧾 Rendiciones"
+        "🧾 Rendiciones",
+        "🛡️ Bitácora Observaciones"
     ] + [f"📁 {g}" for g in otras_genericas]
 
     tabs_siged_all = st.tabs(titulos_tabs_siged)
-    t_buscador, t_imputados, t_bandeja, t_anulados, t_diario, t_gestion, t_cuadre, t_vuelos, t_viaticos, t_rendiciones = tabs_siged_all[:10]
-    tabs_otras_genericas = list(zip(otras_genericas, tabs_siged_all[10:]))
+    t_buscador, t_imputados, t_bandeja, t_anulados, t_diario, t_gestion, t_cuadre, t_vuelos, t_viaticos, t_rendiciones, t_bitacora_obs = tabs_siged_all[:11]
+    tabs_otras_genericas = list(zip(otras_genericas, tabs_siged_all[11:]))
+
 
 
 
@@ -4370,8 +4372,18 @@ with tab_mod_siged:
 
             df_pg_v02 = df_pend_gasto[df_pend_gasto["TIPO_GESTION"].astype(str).str.startswith("02.")].copy() if not df_pend_gasto.empty else pd.DataFrame()
 
-            est_viat_list, alerta_viat_list, ubic_viat_list = [], [], []
-            for _, r in df_v12.iterrows():
+            col_f_tram_v = next((c for c in df_v12.columns if any(k in c.lower() for k in ["fecha.tram", "fecha.trám", "fecha.sol", "fech.sol", "fech.tram"])), None)
+            dt_tram_v = parsear_fecha_excel_str(df_v12[col_f_tram_v]) if col_f_tram_v else pd.Series(pd.NaT, index=df_v12.index)
+            df_v12["_DT_Tram"] = dt_tram_v
+
+            mapa_fcrea_siged = {}
+            if not df_siged.empty and "Número de registro" in df_siged.columns and "Fecha_Creacion_DT" in df_siged.columns:
+                mapa_fcrea_siged = df_siged.drop_duplicates("Número de registro").set_index("Número de registro")["Fecha_Creacion_DT"].to_dict()
+
+            hoy_lima_v = pd.Timestamp.now(tz="America/Lima").date()
+            est_viat_list, alerta_viat_list, ubic_viat_list, obs_dir_viat_list = [], [], [], []
+
+            for idx_v, r in df_v12.iterrows():
                 col_gasto_est = str(r.get("GASTO", "")).strip().upper()
                 dev_r = str(r.get("Exp.Devengado", "")).strip().upper()
                 sol_r = str(r.get("Exp.Solicitud", "")).strip().upper()
@@ -4380,10 +4392,33 @@ with tab_mod_siged:
                 m_dev = float(r.get("Monto.Dev.", 0.0))
                 m_pdev = float(r.get("Monto.Por.Devengar", 0.0))
                 tiene_exp_dev = dev_r.startswith("202")
+                tiene_exp_sol = sol_r.startswith("202")
 
                 cod_ub = dev_r if tiene_exp_dev else sol_r
                 u_txt = mapa_info_siged_all.get(cod_ub, {}).get("Ubic") or mapa_ua_full.get(cod_ub, {}).get("Ubic") or r["Dirección"]
                 ubic_viat_list.append(u_txt)
+
+                # Directiva GAF-ARF-DI002 Num. 7.1.1.2 (10 días hábiles de anticipación)
+                dt_ini_row = dt_ini_v.loc[idx_v]
+                dt_sol_real = mapa_fcrea_siged.get(sol_r) or mapa_fcrea_siged.get(dev_r) or dt_tram_v.loc[idx_v]
+                alerta_num7112 = ""
+                if pd.notna(dt_ini_row):
+                    f_ini_d = dt_ini_row.date()
+                    if pd.notna(dt_sol_real):
+                        f_sol_d = dt_sol_real.date()
+                        dias_ant = int(np.busday_count(f_sol_d, f_ini_d)) if f_ini_d >= f_sol_d else -int(np.busday_count(f_ini_d, f_sol_d))
+                        if dias_ant < 10:
+                            alerta_num7112 = f"⚠️ Incumple Num. 7.1.1.2 Dir. GAF-ARF-DI002: Solicitado con {dias_ant} d. hábiles (el {f_sol_d.strftime('%d/%m/%Y')}, mín. 10)"
+                    elif not tiene_exp_dev and not tiene_exp_sol:
+                        dias_rest_sol = int(np.busday_count(hoy_lima_v, f_ini_d)) if f_ini_d >= hoy_lima_v else -int(np.busday_count(f_ini_d, hoy_lima_v))
+                        if dias_rest_sol < 0:
+                            alerta_num7112 = f"🚨 Incumple Num. 7.1.1.2 Dir. GAF-ARF-DI002: Viaje ya inició ({f_ini_d.strftime('%d/%m/%Y')}) sin solicitud registrada"
+                        elif dias_rest_sol < 10:
+                            alerta_num7112 = f"🚨 URGENTE Num. 7.1.1.2 Dir. GAF-ARF-DI002: Quedan {dias_rest_sol} d. hábiles para viaje ({f_ini_d.strftime('%d/%m/%Y')}) sin solicitud (mín. 10)"
+                        elif dias_rest_sol <= 12:
+                            alerta_num7112 = f"⏰ Preventivo Num. 7.1.1.2: Quedan {dias_rest_sol} d. hábiles para iniciar trámite (mín. 10)"
+
+                obs_dir_viat_list.append(alerta_num7112)
 
                 pend_02 = []
                 if not tiene_exp_dev and not df_pg_v02.empty:
@@ -4399,29 +4434,37 @@ with tab_mod_siged:
                 if col_gasto_est == "DEVENGADO" or m_dev > 0.005:
                     est_viat_list.append("🟢 DEVENGADO")
                     if m_pdev > 0.005 or col_gasto_est != "DEVENGADO" or m_dev <= 0.005:
-                        alerta_viat_list.append(f"🚨 Descuadre: revisar GASTO vs Por Devengar (S/ {m_pdev:,.2f})")
+                        base_al = f"🚨 Descuadre: revisar GASTO vs Por Devengar (S/ {m_pdev:,.2f})"
                     elif not tiene_exp_dev:
                         txt_dev_act = dev_r if dev_r else "vacío"
-                        alerta_viat_list.append(f"⚠️ Falta Exp. Devengado en GASTO (actual: {txt_dev_act})")
+                        base_al = f"⚠️ Falta Exp. Devengado en GASTO (actual: {txt_dev_act})"
                     else:
-                        alerta_viat_list.append("✅ OK en GASTO")
-
+                        base_al = "✅ OK en GASTO"
                 elif tiene_exp_dev:
                     est_viat_list.append("🟡 SOLICITADO")
                     if re.search(r"\bUT\b|TESORER", u_txt.upper()):
-                        alerta_viat_list.append(f"⚠️ Alerta UT: Ya en UT, actualizar Monto.Dev. en GASTO (S/ {m_pdev:,.2f})")
+                        base_al = f"⚠️ Alerta UT: Ya en UT, actualizar Monto.Dev. en GASTO (S/ {m_pdev:,.2f})"
                     else:
-                        alerta_viat_list.append(f"🔍 Hacer seguimiento: Tiene expediente por devengar (S/ {m_pdev:,.2f})")
+                        base_al = f"🔍 Hacer seguimiento: Tiene expediente por devengar (S/ {m_pdev:,.2f})"
                 else:
                     est_viat_list.append("⚪ PROGRAMADO")
                     if pend_02:
-                        alerta_viat_list.append(f"⚠️ Falta registrar Exp. Devengado ({pend_02[0]})")
+                        base_al = f"⚠️ Falta registrar Exp. Devengado ({pend_02[0]})"
                     else:
-                        alerta_viat_list.append("📅 Programado (en curso / sin expediente)")
+                        base_al = "📅 Programado (en curso / sin expediente)"
+
+                if alerta_num7112 and base_al == "✅ OK en GASTO":
+                    alerta_viat_list.append(alerta_num7112)
+                elif alerta_num7112:
+                    alerta_viat_list.append(f"{base_al} | {alerta_num7112}")
+                else:
+                    alerta_viat_list.append(base_al)
 
             df_v12["Estado Viático"] = est_viat_list
             df_v12["Situación / Ajuste"] = alerta_viat_list
+            df_v12["_Obs_Dir_Viat"] = obs_dir_viat_list
             df_v12["SIGED.Ubicación"] = ubic_viat_list
+
             df_v12["Importe S/"] = df_v12["Importe.Devengue"]
 
             v1, v2, v3, v4, v5, v6 = st.columns([0.85, 0.9, 0.8, 1.05, 1.2, 1.05])
@@ -4586,11 +4629,13 @@ with tab_mod_siged:
 
             dt_ini_r = parsear_fecha_excel_str(df_r12["Fecha.Inicio"]) if "Fecha.Inicio" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
             dt_fin_r = parsear_fecha_excel_str(df_r12["Fecha.Fin"]) if "Fecha.Fin" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
+            dt_dev_r = parsear_fecha_excel_str(df_r12["Fecha.Devengue"]) if "Fecha.Devengue" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
             dt_proc_r = parsear_fecha_excel_str(df_r12["Fecha.Proceso"]) if "Fecha.Proceso" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
             dt_mef_r = parsear_fecha_excel_str(df_r12["Fech.PagoMEF"]) if "Fech.PagoMEF" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
 
             df_r12["_DT_Inicio"] = dt_ini_r
             df_r12["_DT_Fin"] = dt_fin_r
+            df_r12["_DT_Dev"] = dt_dev_r
             df_r12["Fecha.Inicio"] = dt_ini_r.dt.strftime("%d/%m/%Y").fillna("")
             df_r12["Fecha.Fin"] = dt_fin_r.dt.strftime("%d/%m/%Y").fillna("")
             df_r12["Fecha.Proceso"] = dt_proc_r.dt.strftime("%d/%m/%Y").fillna("")
@@ -4698,9 +4743,22 @@ with tab_mod_siged:
 
                 dt_ini_fila = row.get("_DT_Inicio")
                 dt_fin_fila = row.get("_DT_Fin")
+                dt_dev_fila = row.get("_DT_Dev")
                 hoy_lima_d = pd.Timestamp.now(tz="America/Lima").date()
                 dias_hab = calcular_dias_habiles_desde(dt_fin_fila)
                 viaje_culminado = (dias_hab is not None and dias_hab > 0)
+
+                obs_critica = ""
+                nota_dev_fecha = ""
+                if viatico_devengado and pd.notna(dt_dev_fila):
+                    f_dev_d = dt_dev_fila.date()
+                    nota_dev_fecha = f" | Devengado el {f_dev_d.strftime('%d/%m/%Y')}"
+                    if pd.notna(dt_fin_fila) and f_dev_d == dt_fin_fila.date():
+                        obs_critica = f"🚨 OBSERVACIÓN CRÍTICA: Viático devengado el último día de la comisión ({f_dev_d.strftime('%d/%m/%Y')})"
+                    elif pd.notna(dt_fin_fila) and f_dev_d > dt_fin_fila.date():
+                        obs_critica = f"🚨 OBSERVACIÓN CRÍTICA: Viático devengado post-comisión ({f_dev_d.strftime('%d/%m/%Y')} > fin {dt_fin_fila.strftime('%d/%m/%Y')})"
+                    elif pd.notna(dt_ini_fila) and dt_ini_fila.date() <= f_dev_d < dt_fin_fila.date():
+                        obs_critica = f"⚠️ OBSERVACIÓN: Viático devengado con comisión ya iniciada (dev. {f_dev_d.strftime('%d/%m/%Y')} vs ini. {dt_ini_fila.strftime('%d/%m/%Y')})"
 
                 if inconsistencia:
                     alerta = inconsistencia
@@ -4709,29 +4767,32 @@ with tab_mod_siged:
                 elif not tiene_exp_ren and (viatico_devengado or viaje_culminado or (pd.notna(dt_ini_fila) and hoy_lima_d >= dt_ini_fila.date())):
                     nota_no_dev = " [⚠️ Viático aún fig. Por Devengar en GASTO]" if not viatico_devengado else ""
                     if pd.isna(dt_fin_fila):
-                        alerta = f"🔍 Hacer seguimiento: Pendiente de rendición (sin Fecha Fin){nota_no_dev}"
+                        alerta = f"🔍 Hacer seguimiento: Pendiente de rendición (sin Fecha Fin){nota_dev_fecha}{nota_no_dev}"
                     else:
                         f_fin_d = dt_fin_fila.date()
                         f_ini_d = dt_ini_fila.date() if pd.notna(dt_ini_fila) else f_fin_d
                         if hoy_lima_d < f_ini_d:
-                            alerta = f"📅 Viaje programado (inicia el {f_ini_d.strftime('%d/%m/%Y')})"
+                            alerta = f"📅 Viaje programado (inicia el {f_ini_d.strftime('%d/%m/%Y')}){nota_dev_fecha}"
                         elif f_ini_d <= hoy_lima_d < f_fin_d:
-                            alerta = f"✈️ En comisión (del {f_ini_d.strftime('%d/%m')} al {f_fin_d.strftime('%d/%m/%Y')} — plazo inicia al retorno)"
+                            alerta = f"✈️ En comisión (del {f_ini_d.strftime('%d/%m')} al {f_fin_d.strftime('%d/%m/%Y')} — plazo de 5 d. hábiles para rendir inicia al retorno){nota_dev_fecha}"
                         elif hoy_lima_d == f_fin_d:
-                            alerta = f"🛬 Retorna HOY ({f_fin_d.strftime('%d/%m/%Y')} — plazo de 5 d. hábiles inicia mañana)"
+                            alerta = f"🛬 Retorna HOY ({f_fin_d.strftime('%d/%m/%Y')} — plazo de 5 d. hábiles para rendir viáticos inicia mañana){nota_dev_fecha}"
                         elif dias_hab in (4, 5):
                             aviso_dia = "¡Vence HOY (Día 5 de 5 hábiles)!" if dias_hab == 5 else "¡Vence mañana (Día 4 de 5 hábiles)!"
-                            alerta = f"⚠️ Por vencer rendición: {aviso_dia}{nota_no_dev}"
+                            alerta = f"⚠️ Por vencer rendición: {aviso_dia}{nota_dev_fecha}{nota_no_dev}"
                         elif dias_hab > 5:
-                            alerta = f"🚨 Plazo vencido: {dias_hab} días hábiles sin rendir (máx. 5){nota_no_dev}"
+                            alerta = f"🚨 Plazo vencido: {dias_hab} días hábiles sin rendir (máx. 5){nota_dev_fecha}{nota_no_dev}"
                         else:
                             restan = 5 - dias_hab
-                            alerta = f"🔍 Hacer seguimiento: Día {dias_hab} de 5 hábiles (quedan {restan} d. hábiles){nota_no_dev}"
-                else:
-                    alerta = "✅ OK"
+                            alerta = f"🔍 Hacer seguimiento: Día {dias_hab} de 5 hábiles (quedan {restan} d. hábiles){nota_dev_fecha}{nota_no_dev}"
 
+                    if obs_critica:
+                        alerta = f"{obs_critica} | {alerta}"
+                else:
+                    alerta = f"{obs_critica} | ✅ Rendición registrada" if obs_critica else "✅ OK"
 
                 return pd.Series([est_rend, alerta, imp_final])
+
 
 
 
@@ -4884,6 +4945,170 @@ with tab_mod_siged:
                 st.caption(f"Mostrando **{len(df_r12):,}** registros detallados de Rendiciones (ordenados por Fecha de Inicio descendente)")
                 st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_re.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
+    # =========================================================================
+    # PESTAÑA: 🛡️ Bitácora Observaciones (Casos Críticos, Directiva y Mejora)
+    # =========================================================================
+    with t_bitacora_obs:
+        st.markdown("##### 🛡️ Bitácora de Casos Críticos, Directiva GAF-ARF-DI002 y Oportunidades de Mejora")
+        st.caption("Control preventivo y auditoría automática de plazos normativos en viáticos y rendiciones.")
+
+        hallazgos_bit = []
+
+        if not df_gasto.empty and "df_r12" in locals() and not df_r12.empty:
+            for _, rr in df_r12.iterrows():
+                sit_r = str(rr.get("Situación / Ajuste", "")).strip()
+                est_r = str(rr.get("Estado Rendición", "")).strip()
+                dir_r = str(rr.get("Dirección", "")).strip()
+                per_r = str(rr.get("Persona", "")).strip()
+                siaf_b = str(rr.get("SIAF", "")).strip()
+                exp_b = str(rr.get("Exp.Rendición", "") or rr.get("Exp.Devengado", "") or rr.get("Exp.Solicitud", "")).strip()
+                imp_b = float(rr.get("Importe S/", 0.0))
+                f_ini_b = str(rr.get("Fecha.Inicio", "")).strip()
+                f_fin_b = str(rr.get("Fecha.Fin", "")).strip()
+                rango_v = f"{f_ini_b} al {f_fin_b}".strip(" al")
+
+                if "OBSERVACIÓN CRÍTICA" in sit_r:
+                    hallazgos_bit.append({
+                        "Severidad": "🚨 CRÍTICO",
+                        "Categoría de Control": "Num. 7.1.3.4 — Devengue Tardío / Último Día Comisión",
+                        "Dirección": dir_r,
+                        "SIAF": siaf_b,
+                        "Exp. SIGED": exp_b,
+                        "Comisionado / Proveedor": per_r,
+                        "Periodo / Fecha": rango_v,
+                        "Detalle de la Observación": sit_r,
+                        "Oportunidad de Mejora y Control": "Tramitar la solicitud con mínimo 10 días hábiles de anticipación (Num. 7.1.1.2) para que el devengue y abono ocurran antes del inicio de viaje.",
+                        "Importe S/": imp_b
+                    })
+                elif "OBSERVACIÓN:" in sit_r:
+                    hallazgos_bit.append({
+                        "Severidad": "⚠️ OBSERVABLE",
+                        "Categoría de Control": "Num. 7.1.3.5 — Devengue con Comisión Iniciada",
+                        "Dirección": dir_r,
+                        "SIAF": siaf_b,
+                        "Exp. SIGED": exp_b,
+                        "Comisionado / Proveedor": per_r,
+                        "Periodo / Fecha": rango_v,
+                        "Detalle de la Observación": sit_r,
+                        "Oportunidad de Mejora y Control": "Coordinar con OA/UT la atención oportuna del abono antes de la salida del comisionado.",
+                        "Importe S/": imp_b
+                    })
+
+                if "Plazo vencido" in sit_r:
+                    hallazgos_bit.append({
+                        "Severidad": "🚨 CRÍTICO",
+                        "Categoría de Control": "Num. 7.1.4.1 — Rendición Fuera de Plazo (>5 d. hábiles)",
+                        "Dirección": dir_r,
+                        "SIAF": siaf_b,
+                        "Exp. SIGED": exp_b,
+                        "Comisionado / Proveedor": per_r,
+                        "Periodo / Fecha": rango_v,
+                        "Detalle de la Observación": sit_r,
+                        "Oportunidad de Mejora y Control": "Alertar al comisionado al día 3 hábil post-retorno (Num. 6.5: impide nuevas comisiones con rendiciones pendientes).",
+                        "Importe S/": imp_b
+                    })
+                elif "5. Pagada (Retorno PIM Pendiente)" in est_r:
+                    hallazgos_bit.append({
+                        "Severidad": "🔵 SEGUIMIENTO",
+                        "Categoría de Control": "Control Presupuestal — Retorno al PIM Pendiente (T6)",
+                        "Dirección": dir_r,
+                        "SIAF": siaf_b,
+                        "Exp. SIGED": exp_b,
+                        "Comisionado / Proveedor": per_r,
+                        "Periodo / Fecha": str(rr.get("Fecha.Proceso", "")).strip(),
+                        "Detalle de la Observación": "Devolución T6 pagada en SIAF, pendiente de rebaja/retorno presupuestal al PIM.",
+                        "Oportunidad de Mejora y Control": "Gestionar ante OPPM la habilitación del saldo devuelto al PIM de la Dirección para reasignación.",
+                        "Importe S/": imp_b
+                    })
+
+        if not df_gasto.empty and "df_v12" in locals() and not df_v12.empty and "_Obs_Dir_Viat" in df_v12.columns:
+            for _, rv in df_v12.iterrows():
+                obs_v = str(rv.get("_Obs_Dir_Viat", "")).strip()
+                if not obs_v or obs_v.startswith("⏰"):
+                    continue
+                sev_v = "🚨 CRÍTICO" if obs_v.startswith("🚨") else "⚠️ OBSERVABLE"
+                hallazgos_bit.append({
+                    "Severidad": sev_v,
+                    "Categoría de Control": "Num. 7.1.1.2 — Solicitud < 10 d. hábiles anticipación",
+                    "Dirección": str(rv.get("Dirección", "")).strip(),
+                    "SIAF": str(rv.get("SIAF", "")).strip(),
+                    "Exp. SIGED": str(rv.get("Exp.Devengado", "") or rv.get("Exp.Solicitud", "")).strip(),
+                    "Comisionado / Proveedor": str(rv.get("Persona", "")).strip(),
+                    "Periodo / Fecha": f"{rv.get('Fecha.Inicio', '')} al {rv.get('Fecha.Fin', '')}".strip(" al"),
+                    "Detalle de la Observación": obs_v,
+                    "Oportunidad de Mejora y Control": "Cumplir el Num. 7.1.1.2 de la Directiva GAF-ARF-DI002 presentando el pedido de viáticos a OAF con al menos 10 días hábiles de anticipación (o autorización de urgencia Num. 8.7).",
+                    "Importe S/": float(rv.get("Importe S/", 0.0))
+                })
+
+        if not hallazgos_bit:
+            st.success("🌟 ¡Excelente gestión! No se registran casos críticos ni observaciones abiertas en la bitácora.")
+        else:
+            df_bit = pd.DataFrame(hallazgos_bit)
+
+            b_c1, b_c2, b_c3 = st.columns([1.0, 1.3, 1.3])
+            with b_c1:
+                sel_dir_bit = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_bit["Dirección"].unique() if x]), key="bit_dir")
+            with b_c2:
+                sel_cat_bit = st.selectbox("Categoría de Control", ["Todas"] + sorted(df_bit["Categoría de Control"].unique().tolist()), key="bit_cat")
+            with b_c3:
+                sel_sev_bit = st.selectbox("Severidad", ["Todas", "🚨 CRÍTICO", "⚠️ OBSERVABLE", "🔵 SEGUIMIENTO"], key="bit_sev")
+
+            if sel_dir_bit != "Todas":
+                df_bit = df_bit[df_bit["Dirección"] == sel_dir_bit]
+            if sel_cat_bit != "Todas":
+                df_bit = df_bit[df_bit["Categoría de Control"] == sel_cat_bit]
+            if sel_sev_bit != "Todas":
+                df_bit = df_bit[df_bit["Severidad"] == sel_sev_bit]
+
+            n_crit = int((df_bit["Severidad"] == "🚨 CRÍTICO").sum())
+            n_obs = int((df_bit["Severidad"] == "⚠️ OBSERVABLE").sum())
+            n_seg = int((df_bit["Severidad"] == "🔵 SEGUIMIENTO").sum())
+
+            st.markdown(f"""
+            <div style="display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 12px 0;">
+                <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 14px; padding: 10px 14px;">
+                    <div style="font-size: 0.78rem; opacity: 0.8;">Total Hallazgos</div>
+                    <div style="font-size: 1.25rem; font-weight: 800;">{len(df_bit):,}</div>
+                </div>
+                <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #EF4444; border-radius: 14px; padding: 10px 14px;">
+                    <div style="font-size: 0.78rem; opacity: 0.8;">🚨 Casos Críticos</div>
+                    <div style="font-size: 1.25rem; font-weight: 800; color: #DC2626;">{n_crit:,}</div>
+                </div>
+                <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #F59E0B; border-radius: 14px; padding: 10px 14px;">
+                    <div style="font-size: 0.78rem; opacity: 0.8;">⚠️ Observables</div>
+                    <div style="font-size: 1.25rem; font-weight: 800; color: #D97706;">{n_obs:,}</div>
+                </div>
+                <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #2563EB; border-radius: 14px; padding: 10px 14px;">
+                    <div style="font-size: 0.78rem; opacity: 0.8;">🔵 Retorno PIM / Seg.</div>
+                    <div style="font-size: 1.25rem; font-weight: 800; color: #1D4ED8;">{n_seg:,}</div>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+
+            def _estilo_bit(row):
+                sv = str(row["Severidad"])
+                if sv.startswith("🚨"):
+                    return ["background-color: #FEF2F2;"] * len(row)
+                if sv.startswith("⚠️"):
+                    return ["background-color: #FFFBEB;"] * len(row)
+                return [""] * len(row)
+
+            styler_bit = (
+                df_bit.style
+                .format({"Importe S/": "{:,.2f}"})
+                .apply(_estilo_bit, axis=1)
+                .set_table_styles([
+                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
+                    {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
+                    {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "nowrap")]},
+                    {"selector": "td:nth-child(6), td:nth-child(8), td:nth-child(9)", "props": [("white-space", "normal !important"), ("min-width", "170px"), ("max-width", "270px")]}
+                ])
+            )
+            st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_bit.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
+    
+    
     # =========================================================================
     # PESTAÑAS DINÁMICAS POR GENÉRICA (RESTO DE RUBROS EN GASTO)
     # =========================================================================
