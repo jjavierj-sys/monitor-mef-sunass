@@ -5101,7 +5101,7 @@ if mod_activo == "📂 SIGED & Gasto":
                             if fd_d == ff_d:
                                 hallazgos_bit.append({
                                     "Concepto": "🧳 Viáticos",
-                                    "Severidad": "🚨 CRÍTICO",
+                                    "Severidad": "⛔ GRAVE",
                                     "Base Normativa": "Num. 4.8, 6.2 y 7.1.3.5 (Asignación previa al viaje)",
                                     "Dirección": dir_b,
                                     "SIAF": siaf_b,
@@ -5115,7 +5115,7 @@ if mod_activo == "📂 SIGED & Gasto":
                             elif fd_d > ff_d:
                                 hallazgos_bit.append({
                                     "Concepto": "🧳 Viáticos",
-                                    "Severidad": "🚨 CRÍTICO",
+                                    "Severidad": "⛔ GRAVE",
                                     "Base Normativa": "Num. 4.8, 6.2 y 8.6 (Devengue post-comisión)",
                                     "Dirección": dir_b,
                                     "SIAF": siaf_b,
@@ -5129,7 +5129,7 @@ if mod_activo == "📂 SIGED & Gasto":
                             elif fi_d <= fd_d < ff_d:
                                 hallazgos_bit.append({
                                     "Concepto": "🧳 Viáticos",
-                                    "Severidad": "⚠️ OBSERVABLE",
+                                    "Severidad": "🚨 CRÍTICO",
                                     "Base Normativa": "Num. 4.8, 6.2 y 6.10 (Devengue con viaje iniciado)",
                                     "Dirección": dir_b,
                                     "SIAF": siaf_b,
@@ -5140,6 +5140,7 @@ if mod_activo == "📂 SIGED & Gasto":
                                     "Oportunidad de Mejora": "Anticipar la gestión de CCP y giro ante UC/UT antes de la partida del comisionado.",
                                     "Importe S/": imp_viat_b
                                 })
+
                         if ren_b.startswith("202") and pd.notna(dfi):
                             dt_pr = mapa_fcrea_b.get(ren_b)
                             if pd.notna(dt_pr):
@@ -5197,7 +5198,19 @@ if mod_activo == "📂 SIGED & Gasto":
                 st.success("🌟 ¡Excelente gestión! No se registran observaciones normativas abiertas en la bitácora.")
             else:
                 df_bit = pd.DataFrame(hallazgos_bit)
-    
+                df_bit["_Fecha_Ord"] = pd.to_datetime(
+                    df_bit["Periodo / Hito"].astype(str).str.findall(r"\d{2}/\d{2}/\d{4}").str[-1],
+                    format="%d/%m/%Y",
+                    errors="coerce"
+                )
+                mapa_sev_ord = {"⛔ GRAVE": 0, "🚨 CRÍTICO": 1, "⚠️ OBSERVABLE": 2, "🔵 SEGUIMIENTO": 3}
+                df_bit["_Sev_Ord"] = df_bit["Severidad"].map(mapa_sev_ord).fillna(9)
+                df_bit = df_bit.sort_values(
+                    by=["_Fecha_Ord", "_Sev_Ord", "SIAF"],
+                    ascending=[False, True, False],
+                    na_position="last"
+                ).drop(columns=["_Fecha_Ord", "_Sev_Ord"]).reset_index(drop=True)
+
                 b_c1, b_c2, b_c3, b_c4 = st.columns([0.95, 0.9, 1.35, 1.05])
                 with b_c1:
                     sel_con_bit = st.selectbox("Concepto", ["Todos", "🧳 Viáticos", "🧾 Rendiciones"], key="bit_con")
@@ -5206,8 +5219,8 @@ if mod_activo == "📂 SIGED & Gasto":
                 with b_c3:
                     sel_cat_bit = st.selectbox("Base Normativa", ["Todas"] + sorted(df_bit["Base Normativa"].unique().tolist()), key="bit_cat")
                 with b_c4:
-                    sel_sev_bit = st.selectbox("Severidad", ["Todas", "🚨 CRÍTICO", "⚠️ OBSERVABLE", "🔵 SEGUIMIENTO"], key="bit_sev")
-    
+                    sel_sev_bit = st.selectbox("Severidad", ["Todas", "⛔ GRAVE", "🚨 CRÍTICO", "⚠️ OBSERVABLE", "🔵 SEGUIMIENTO"], key="bit_sev")
+
                 if sel_con_bit != "Todos":
                     df_bit = df_bit[df_bit["Concepto"] == sel_con_bit]
                 if sel_dir_bit != "Todas":
@@ -5216,16 +5229,22 @@ if mod_activo == "📂 SIGED & Gasto":
                     df_bit = df_bit[df_bit["Base Normativa"] == sel_cat_bit]
                 if sel_sev_bit != "Todas":
                     df_bit = df_bit[df_bit["Severidad"] == sel_sev_bit]
+
     
+                n_grave = int((df_bit["Severidad"] == "⛔ GRAVE").sum())
                 n_crit = int((df_bit["Severidad"] == "🚨 CRÍTICO").sum())
                 n_obs = int((df_bit["Severidad"] == "⚠️ OBSERVABLE").sum())
                 n_seg = int((df_bit["Severidad"] == "🔵 SEGUIMIENTO").sum())
-    
+
                 st.markdown(f"""
                 <div style="display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 12px 0;">
                     <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 14px; padding: 10px 14px;">
                         <div style="font-size: 0.78rem; opacity: 0.8;">Total Hallazgos</div>
                         <div style="font-size: 1.25rem; font-weight: 800;">{len(df_bit):,}</div>
+                    </div>
+                    <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #7F1D1D; border-radius: 14px; padding: 10px 14px;">
+                        <div style="font-size: 0.78rem; opacity: 0.8;">⛔ Graves</div>
+                        <div style="font-size: 1.25rem; font-weight: 800; color: #7F1D1D;">{n_grave:,}</div>
                     </div>
                     <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #EF4444; border-radius: 14px; padding: 10px 14px;">
                         <div style="font-size: 0.78rem; opacity: 0.8;">🚨 Casos Críticos</div>
@@ -5241,14 +5260,17 @@ if mod_activo == "📂 SIGED & Gasto":
                     </div>
                 </div>
                 """, unsafe_allow_html=True)
-    
+
                 def _estilo_bit(row):
                     sv = str(row["Severidad"])
+                    if sv.startswith("⛔"):
+                        return ["background-color: #FEE2E2; font-weight: 600;"] * len(row)
                     if sv.startswith("🚨"):
                         return ["background-color: #FEF2F2;"] * len(row)
                     if sv.startswith("⚠️"):
                         return ["background-color: #FFFBEB;"] * len(row)
                     return [""] * len(row)
+
     
                 styler_bit = (
                     df_bit.style
