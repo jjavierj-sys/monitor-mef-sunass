@@ -4390,6 +4390,183 @@ if mod_activo == "📂 SIGED & Gasto":
                     )
                     st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_e2.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
+                    st.markdown("##### ⚖️ Cuadre Mensual por Meta (APNOP Meta 61 y PP082 Meta 1) y Cruce Total por SIAF")
+
+                    nombres_mes_mef_e2 = {
+                        1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril", 5: "Mayo", 6: "Junio",
+                        7: "Julio", 8: "Agosto", 9: "Setiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre"
+                    }
+
+                    def _meta_desde_prog_e2(p_val):
+                        ps = str(p_val or "").strip().upper()
+                        if "APNOP" in ps or "61" in ps:
+                            return "61"
+                        if "PNSU" in ps or "082" in ps or ps == "1":
+                            return "1"
+                        return ""
+
+                    def _etq_meta_e2(m_cod):
+                        if m_cod == "61":
+                            return "APNOP (Meta 61)"
+                        if m_cod == "1":
+                            return "PP082 (Meta 1)"
+                        return f"Meta {m_cod}" if m_cod else "Sin Meta"
+
+                    df_e2_ctrl = df_ejec2[df_ejec2["ESTADO.GENERAL"].notna()].copy()
+                    df_e2_ctrl["_Meta"] = df_e2_ctrl.get("Programa", pd.Series("", index=df_e2_ctrl.index)).apply(_meta_desde_prog_e2)
+                    df_e2_ctrl["_SIAF_Key"] = (
+                        df_e2_ctrl.get("SIAF", pd.Series("", index=df_e2_ctrl.index))
+                        .fillna("").astype(str).str.strip()
+                        .str.replace(r"\.0$", "", regex=True).str.lstrip("0")
+                    )
+
+                    df_pbi_e2 = leer_hoja_segura("SIAF_PowerBI")
+                    if not df_pbi_e2.empty and "expediente" in df_pbi_e2.columns:
+                        df_p_e2 = df_pbi_e2.copy()
+                        df_p_e2["_SIAF_Key"] = (
+                            df_p_e2["expediente"].fillna("").astype(str).str.strip()
+                            .str.replace(r"\.0$", "", regex=True).str.lstrip("0")
+                        )
+                        df_p_e2 = df_p_e2[df_p_e2["_SIAF_Key"] != ""].copy()
+                        df_p_e2["Suma de Devengado"] = pd.to_numeric(df_p_e2.get("Suma de Devengado", 0.0), errors="coerce").fillna(0.0)
+                        dt_p_e2 = parsear_fecha_excel_str(df_p_e2["fechaProceso"]) if "fechaProceso" in df_p_e2.columns else pd.Series(pd.NaT, index=df_p_e2.index)
+                        df_p_e2["FECHA (mes)"] = dt_p_e2.dt.month.map(meses_abr_e2).fillna("(en blanco)")
+
+                        def _meta_pbi_e2(row):
+                            sec_s = str(row.get("sec", "")).strip().replace(".0", "")
+                            if sec_s in ("61", "1"):
+                                return sec_s
+                            return _meta_desde_prog_e2(row.get("Unidad", ""))
+
+                        df_p_e2["_Meta"] = df_p_e2.apply(_meta_pbi_e2, axis=1)
+                        df_p_e2 = df_p_e2[df_p_e2["_Meta"].isin(["61", "1"])].copy()
+                    else:
+                        df_p_e2 = pd.DataFrame(columns=["_Meta", "_SIAF_Key", "FECHA (mes)", "Suma de Devengado"])
+
+                    df_mef_e2 = df_mens[df_mens["Generica"].astype(str).str.startswith("2.3")].copy() if not df_mens.empty else pd.DataFrame()
+                    if not df_mef_e2.empty:
+                        inv_mef_e2 = {v: meses_abr_e2[k] for k, v in nombres_mes_mef_e2.items()}
+                        df_mef_e2["FECHA (mes)"] = df_mef_e2["Mes"].map(inv_mef_e2).fillna("(en blanco)")
+                        df_mef_e2["_Meta"] = df_mef_e2["Meta"].astype(str).str.strip()
+
+                    meses_eval_e2 = meses_disp_e2 if sel_mes_e2 == "Todos" else [sel_mes_e2]
+                    filas_res_meta = []
+                    for m_abr in meses_eval_e2:
+                        if m_abr == "(en blanco)":
+                            continue
+                        for m_cod in ["61", "1"]:
+                            e2_dev_m = float(df_e2_ctrl[(df_e2_ctrl["FECHA (mes)"] == m_abr) & (df_e2_ctrl["_Meta"] == m_cod) & (df_e2_ctrl["ESTADO.GENERAL"] == "DEVENGADO")]["IMPORTE"].sum())
+                            e2_pdev_m = float(df_e2_ctrl[(df_e2_ctrl["FECHA (mes)"] == m_abr) & (df_e2_ctrl["_Meta"] == m_cod) & (df_e2_ctrl["ESTADO.GENERAL"] == "POR DEVENGAR")]["IMPORTE"].sum())
+                            pbi_dev_m = float(df_p_e2[(df_p_e2["FECHA (mes)"] == m_abr) & (df_p_e2["_Meta"] == m_cod)]["Suma de Devengado"].sum())
+                            mef_dev_m = float(df_mef_e2[(df_mef_e2["FECHA (mes)"] == m_abr) & (df_mef_e2["_Meta"] == m_cod)]["Devengado"].sum()) if not df_mef_e2.empty else 0.0
+                            filas_res_meta.append({
+                                "Mes": m_abr,
+                                "Programa / Meta": _etq_meta_e2(m_cod),
+                                "Ejecucion2 DEVENGADO": e2_dev_m,
+                                "Ejecucion2 POR DEVENGAR": e2_pdev_m,
+                                "SIAF Sheet (PowerBI)": pbi_dev_m,
+                                "Dif. vs SIAF Sheet": e2_dev_m - pbi_dev_m,
+                                "MEF Mensual (2.3)": mef_dev_m,
+                                "Dif. vs MEF": e2_dev_m - mef_dev_m
+                            })
+
+                    if filas_res_meta:
+                        df_rm_e2 = pd.DataFrame(filas_res_meta)
+                        tot_rm_e2 = {"Mes": "TOTAL", "Programa / Meta": ""}
+                        for cn_r in df_rm_e2.columns[2:]:
+                            tot_rm_e2[cn_r] = float(df_rm_e2[cn_r].sum())
+                        df_rm_show = pd.concat([df_rm_e2, pd.DataFrame([tot_rm_e2])], ignore_index=True)
+
+                        styler_rm_e2 = (
+                            df_rm_show.style
+                            .format({c: "{:,.2f}" for c in ["Ejecucion2 DEVENGADO", "Ejecucion2 POR DEVENGAR", "SIAF Sheet (PowerBI)", "MEF Mensual (2.3)"]} | {"Dif. vs SIAF Sheet": "{:+,.2f}", "Dif. vs MEF": "{:+,.2f}"})
+                            .apply(lambda r: ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(r) if r["Mes"] == "TOTAL" else [""] * len(r), axis=1)
+                            .map(lambda v: "color: #DC2626; font-weight: 800;" if abs(float(v)) >= 0.01 else "color: #059669; font-weight: 700;", subset=["Dif. vs SIAF Sheet", "Dif. vs MEF"])
+                            .set_table_styles([
+                                {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                                {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                                {"selector": "th:nth-child(n+3), td:nth-child(n+3)", "props": [("text-align", "right !important"), ("white-space", "nowrap")]},
+                                {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                            ])
+                        )
+                        st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 12px;'>{styler_rm_e2.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+                    if not df_p_e2.empty:
+                        e2_scope = df_e2_ctrl[df_e2_ctrl["_Meta"].isin(["61", "1"]) & (df_e2_ctrl["_SIAF_Key"] != "")].copy()
+                        pbi_scope = df_p_e2.copy()
+                        if sel_mes_e2 != "Todos":
+                            e2_scope = e2_scope[e2_scope["FECHA (mes)"] == sel_mes_e2]
+                            pbi_scope = pbi_scope[pbi_scope["FECHA (mes)"] == sel_mes_e2]
+
+                        g_e2_s = e2_scope.groupby(["_Meta", "_SIAF_Key"], as_index=False).agg(
+                            E2_Dev=("IMPORTE", lambda s: float(s[e2_scope.loc[s.index, "ESTADO.GENERAL"] == "DEVENGADO"].sum())),
+                            E2_PorDev=("IMPORTE", lambda s: float(s[e2_scope.loc[s.index, "ESTADO.GENERAL"] == "POR DEVENGAR"].sum())),
+                            Rubros_E2=("Genérica", lambda s: " + ".join(dict.fromkeys(str(x).strip() for x in s if str(x).strip()))),
+                            Persona_E2=("Persona", lambda s: " / ".join(dict.fromkeys(str(x).strip() for x in s if str(x).strip())))
+                        )
+                        g_pbi_s = pbi_scope.groupby(["_Meta", "_SIAF_Key"], as_index=False).agg(
+                            PBI_Dev=("Suma de Devengado", "sum"),
+                            PBI_Neg=("Suma de Devengado", lambda s: float(s[s < 0].sum()))
+                        )
+                        anual_e2 = df_e2_ctrl[df_e2_ctrl["ESTADO.GENERAL"] == "DEVENGADO"].groupby(["_Meta", "_SIAF_Key"])["IMPORTE"].sum().to_dict()
+                        anual_pbi = df_p_e2.groupby(["_Meta", "_SIAF_Key"])["Suma de Devengado"].sum().to_dict()
+
+                        cruce_s = pd.merge(g_e2_s, g_pbi_s, on=["_Meta", "_SIAF_Key"], how="outer").fillna({
+                            "E2_Dev": 0.0, "E2_PorDev": 0.0, "PBI_Dev": 0.0, "PBI_Neg": 0.0, "Rubros_E2": "", "Persona_E2": ""
+                        })
+                        cruce_s["Dif_Mes"] = (cruce_s["E2_Dev"] - cruce_s["PBI_Dev"]).round(2)
+                        cruce_difs = cruce_s[cruce_s["Dif_Mes"].abs() >= 0.01].copy()
+
+                        if cruce_difs.empty:
+                            st.success(f"✅ Todos los SIAF de APNOP (Meta 61) y PP082 (Meta 1) cuadran al céntimo en **{sel_mes_e2}**.")
+                        else:
+                            def _explicar_dif_siaf(r):
+                                k = (r["_Meta"], r["_SIAF_Key"])
+                                dif_anual = round(float(anual_e2.get(k, 0.0)) - float(anual_pbi.get(k, 0.0)), 2)
+                                if sel_mes_e2 != "Todos" and abs(dif_anual) < 0.01:
+                                    return "📅 Desfase de mes (cuadra en el acumulado anual)"
+                                if r["E2_Dev"] == 0.0 and r["E2_PorDev"] == 0.0 and abs(r["PBI_Dev"]) >= 0.01:
+                                    return "🚨 Existe en SIAF Sheet pero no figura en Ejecucion2 en este mes"
+                                if abs(r["PBI_Dev"]) < 0.01 and abs(r["E2_Dev"]) >= 0.01:
+                                    return "⚠️ Figura DEVENGADO en Ejecucion2 pero no en SIAF Sheet en este mes"
+                                if r["E2_PorDev"] > 0.01:
+                                    return "🟡 Tiene saldo POR DEVENGAR en Ejecucion2 que ya devengó en SIAF"
+                                if r["PBI_Neg"] < -0.01:
+                                    return "🔴 Incluye devolución T6 negativa en SIAF Sheet"
+                                return "🔍 Revisar suma agrupada del SIAF (ej. pasajes + viáticos)"
+
+                            cruce_difs["Programa / Meta"] = cruce_difs["_Meta"].apply(_etq_meta_e2)
+                            cruce_difs["SIAF"] = cruce_difs["_SIAF_Key"]
+                            cruce_difs["Explicación"] = cruce_difs.apply(_explicar_dif_siaf, axis=1)
+                            df_cs_show = cruce_difs[[
+                                "Programa / Meta", "SIAF", "Persona_E2", "Rubros_E2",
+                                "E2_Dev", "E2_PorDev", "PBI_Dev", "Dif_Mes", "Explicación"
+                            ]].rename(columns={
+                                "Persona_E2": "Persona (Ejecucion2)",
+                                "Rubros_E2": "Rubros Agrupados",
+                                "E2_Dev": "Total SIAF Ejecucion2",
+                                "E2_PorDev": "Por Devengar E2",
+                                "PBI_Dev": "Total SIAF Sheet",
+                                "Dif_Mes": "Diferencia (E2 - Sheet)"
+                            }).sort_values(["Programa / Meta", "SIAF"])
+
+                            styler_cs = (
+                                df_cs_show.style
+                                .format({
+                                    "Total SIAF Ejecucion2": "{:,.2f}",
+                                    "Por Devengar E2": "{:,.2f}",
+                                    "Total SIAF Sheet": "{:,.2f}",
+                                    "Diferencia (E2 - Sheet)": "{:+,.2f}"
+                                })
+                                .map(lambda v: "color: #DC2626; font-weight: 800;", subset=["Diferencia (E2 - Sheet)"])
+                                .set_table_styles([
+                                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.79rem")]},
+                                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 8px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                                    {"selector": "th:nth-child(5), th:nth-child(6), th:nth-child(7), th:nth-child(8), td:nth-child(5), td:nth-child(6), td:nth-child(7), td:nth-child(8)", "props": [("text-align", "right !important"), ("white-space", "nowrap")]},
+                                    {"selector": "td", "props": [("padding", "5px 8px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                                ])
+                            )
+                            st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_cs.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+        
         
         # =========================================================================
         # PESTAÑA: ✈️ Vuelos (USD/PEN) - 3 Estados (PROGRAMADO / SOLICITADO / DEVENGADO)
