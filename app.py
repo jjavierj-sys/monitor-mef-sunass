@@ -2499,6 +2499,32 @@ if mod_activo == "📂 SIGED & Gasto":
     if df_siged.empty:
         st.info("Presiona **🔄 Sincronizar SIGED (API SUNASS)** o sube los `.xls` de SIGED para comenzar.")
         st.stop()
+    
+    def _cargar_mef_en_siged(nombre_hoja):
+        df_m = leer_hoja_segura(nombre_hoja)
+        if df_m.empty:
+            return df_m
+        if "Fecha" in df_m.columns:
+            df_m["Fecha"] = df_m["Fecha"].apply(
+                lambda x: pd.to_datetime(x, unit="D", origin="1899-12-30").strftime("%Y-%m-%d")
+                if isinstance(x, (int, float)) else str(x).strip()
+            )
+        if "ConsultaRealizada" in df_m.columns:
+            partes = df_m["ConsultaRealizada"].astype(str).str.split("|", expand=True)
+            df_m["Meta"] = partes.get(0, "").astype(str).str.strip()
+            df_m["Fuente"] = partes.get(1, "").astype(str).str.strip()
+            df_m["Generica"] = partes.get(2, "").astype(str).str.strip()
+            df_m = df_m[df_m["Meta"].isin(["1", "61"])].copy()
+            df_m["Unidad"] = df_m["Meta"].apply(lambda m: "SRT" if str(m).strip() == "1" else ("SDEM" if str(m).strip() == "61" else f"Meta {m}"))
+        for c_num in ["PIM", "Devengado", "Dif_PIM", "Dif_Certificacion"]:
+            if c_num in df_m.columns:
+                df_m[c_num] = pd.to_numeric(df_m[c_num], errors="coerce").fillna(0.0)
+        return df_m
+
+    if "df_mens" not in locals():
+        df_mens = _cargar_mef_en_siged("tblMensual")
+    if "df_cons" not in locals():
+        df_cons = _cargar_mef_en_siged("MEF_Consolidado_Unico")
 
 
     # =================================================================
@@ -4975,164 +5001,195 @@ if mod_activo == "📂 SIGED & Gasto":
 
         hallazgos_bit = []
 
-        # 1. AUDITORÍA HISTÓRICA DE VIÁTICOS (Solicitud < 10 d. hábiles y Devengue Tardío)
-        if not df_gasto.empty and "df_v12" in locals() and not df_v12.empty:
-            mapa_obs_v = df_v12["_Obs_Dir_Viat"].to_dict() if "_Obs_Dir_Viat" in df_v12.columns else {}
-            for idx_vb, rv in df_v12.iterrows():
-                dir_v = str(rv.get("Dirección", "")).strip()
-                per_v = str(rv.get("Persona", "")).strip()
-                siaf_v = str(rv.get("SIAF", "")).strip()
-                exp_v = str(rv.get("Exp.Devengado", "") or rv.get("Exp.Solicitud", "")).strip()
-                imp_v = float(rv.get("Importe S/", 0.0))
-                f_ini_s = str(rv.get("Fecha.Inicio", "")).strip()
-                f_fin_s = str(rv.get("Fecha.Fin", "")).strip()
-                rango_v = f"{f_ini_s} al {f_fin_s}".strip(" al")
+        if df_gasto is not None and not df_gasto.empty:
+            df_bg = df_gasto.copy()
+            for c_nb in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar", "Importe.Rendición", "Monto.Devuelto", "Monto.Por.Rendir"]:
+                if c_nb not in df_bg.columns:
+                    df_bg[c_nb] = 0.0
+                df_bg[c_nb] = pd.to_numeric(df_bg[c_nb], errors="coerce").fillna(0.0)
 
-                # A) Incumplimiento Num. 7.1.1.2 (< 10 días hábiles de anticipación)
-                obs_sol_v = str(mapa_obs_v.get(idx_vb, "")).strip()
-                if obs_sol_v and not obs_sol_v.startswith("⏰"):
-                    sev_s = "🚨 CRÍTICO" if obs_sol_v.startswith("🚨") else "⚠️ OBSERVABLE"
-                    hallazgos_bit.append({
-                        "Concepto": "🧳 Viáticos",
-                        "Severidad": sev_s,
-                        "Base Normativa": "Num. 7.1.1.2 (Anticipación mín. 10 d. hábiles)",
-                        "Dirección": dir_v,
-                        "SIAF": siaf_v,
-                        "Exp. SIGED": exp_v,
-                        "Comisionado": per_v,
-                        "Periodo / Hito": rango_v,
-                        "Detalle del Desvío": obs_sol_v.replace("⚠️ ", "").replace("🚨 ", ""),
-                        "Oportunidad de Mejora": "Presentar solicitud de viáticos a OAF con mínimo 10 días hábiles de anticipación (o adjuntar autorización de urgencia Num. 8.7).",
-                        "Importe S/": imp_v
-                    })
+            m_imp_b0 = df_bg["Importe.Devengue"].abs() <= 0.001
+            df_bg.loc[m_imp_b0, "Importe.Devengue"] = df_bg.loc[m_imp_b0, "Monto.Dev."] + df_bg.loc[m_imp_b0, "Monto.Por.Devengar"]
 
-                # B) Oportunidad de Devengue (Último día / Durante / Post-comisión)
-                dt_i_b = parsear_fecha_excel_str(pd.Series([f_ini_s])).iloc[0]
-                dt_f_b = parsear_fecha_excel_str(pd.Series([f_fin_s])).iloc[0]
-                dt_d_b = parsear_fecha_excel_str(pd.Series([rv.get("Fecha.Devengue", "")])).iloc[0]
-                est_g_v = str(rv.get("GASTO", "")).strip().upper()
-                if est_g_v == "DEVENGADO" and pd.notna(dt_d_b) and pd.notna(dt_f_b):
-                    fd_v = dt_d_b.date()
-                    ff_v = dt_f_b.date()
-                    fi_v = dt_i_b.date() if pd.notna(dt_i_b) else ff_v
-                    causa_txt = " (originado por solicitud < 10 d. hábiles)" if obs_sol_v else " (solicitado a tiempo — demora en trámite interno)"
-                    if fd_v == ff_v:
+            for c_tb in ["GASTO", "RENDICIÓN", "Persona", "SIAF", "Exp.Solicitud", "Exp.Devengado", "Exp.Rendición", "Fecha.Proceso", "Estado.De.Retorno.Al.PIM"]:
+                if c_tb not in df_bg.columns:
+                    df_bg[c_tb] = ""
+                df_bg[c_tb] = df_bg[c_tb].fillna("").astype(str).str.strip()
+                if c_tb == "SIAF":
+                    df_bg[c_tb] = df_bg[c_tb].str.replace(r"\.0$", "", regex=True)
+
+            col_gen_b = "Genérica" if "Genérica" in df_bg.columns else ("Generica" if "Generica" in df_bg.columns else None)
+            if col_gen_b:
+                s_gb = df_bg[col_gen_b].astype(str).str.lower()
+                df_bg = df_bg[s_gb.str.contains("viat|viát", na=False) & (~s_gb.str.contains("practic", na=False))].copy()
+            else:
+                df_bg = df_bg[(df_bg["Monto.Por.Rendir"].abs() > 0) | (df_bg["Monto.Devuelto"].abs() > 0)].copy()
+
+            if not df_bg.empty:
+                dt_ini_b = parsear_fecha_excel_str(df_bg["Fecha.Inicio"]) if "Fecha.Inicio" in df_bg.columns else pd.Series(pd.NaT, index=df_bg.index)
+                dt_fin_b = parsear_fecha_excel_str(df_bg["Fecha.Fin"]) if "Fecha.Fin" in df_bg.columns else pd.Series(pd.NaT, index=df_bg.index)
+                dt_dev_b = parsear_fecha_excel_str(df_bg["Fecha.Devengue"]) if "Fecha.Devengue" in df_bg.columns else pd.Series(pd.NaT, index=df_bg.index)
+                dt_proc_b = parsear_fecha_excel_str(df_bg["Fecha.Proceso"]) if "Fecha.Proceso" in df_bg.columns else pd.Series(pd.NaT, index=df_bg.index)
+                col_f_tram_b = next((c for c in df_bg.columns if any(k in c.lower() for k in ["fecha.tram", "fecha.trám", "fecha.sol", "fech.sol", "fech.tram"])), None)
+                dt_tram_b = parsear_fecha_excel_str(df_bg[col_f_tram_b]) if col_f_tram_b else pd.Series(pd.NaT, index=df_bg.index)
+
+                mapa_fcrea_b = {}
+                if not df_siged.empty and "Número de registro" in df_siged.columns and "Fecha_Creacion_DT" in df_siged.columns:
+                    mapa_fcrea_b = df_siged.drop_duplicates("Número de registro").set_index("Número de registro")["Fecha_Creacion_DT"].to_dict()
+
+                hoy_lima_b = pd.Timestamp.now(tz="America/Lima").date()
+                for idx_b, rb in df_bg.iterrows():
+                    dir_b = resolver_direccion_fila(rb, ["Exp.Devengado", "Exp.Solicitud"])
+                    per_b = rb["Persona"]
+                    siaf_b = rb["SIAF"]
+                    sol_b = rb["Exp.Solicitud"].upper()
+                    dev_b = rb["Exp.Devengado"].upper()
+                    ren_b = rb["Exp.Rendición"].upper()
+                    exp_viat_b = dev_b or sol_b
+                    exp_rend_b = ren_b or dev_b or sol_b
+                    imp_viat_b = float(rb["Importe.Devengue"])
+                    imp_rend_b = float(rb["Importe.Rendición"]) if abs(float(rb["Importe.Rendición"])) > 0.001 else float(rb["Monto.Por.Rendir"])
+
+                    di = dt_ini_b.loc[idx_b]
+                    dfi = dt_fin_b.loc[idx_b]
+                    ddv = dt_dev_b.loc[idx_b]
+                    dpr = dt_proc_b.loc[idx_b]
+                    f_ini_txt = di.strftime("%d/%m/%Y") if pd.notna(di) else ""
+                    f_fin_txt = dfi.strftime("%d/%m/%Y") if pd.notna(dfi) else ""
+                    rango_b = f"{f_ini_txt} al {f_fin_txt}".strip(" al")
+
+                    obs_sol_b = ""
+                    dt_sol_b = mapa_fcrea_b.get(sol_b) or mapa_fcrea_b.get(dev_b) or dt_tram_b.loc[idx_b]
+                    if pd.notna(di):
+                        fi_d = di.date()
+                        if pd.notna(dt_sol_b):
+                            fs_d = dt_sol_b.date()
+                            d_ant = int(np.busday_count(fs_d, fi_d)) if fi_d >= fs_d else -int(np.busday_count(fi_d, fs_d))
+                            if d_ant < 10:
+                                obs_sol_b = f"Incumple Num. 7.1.1.2 Dir. GAF-ARF-DI002: Solicitado con {d_ant} d. hábiles (el {fs_d.strftime('%d/%m/%Y')}, mín. 10)"
+                                sev_b = "⚠️ OBSERVABLE"
+                        elif not dev_b.startswith("202") and not sol_b.startswith("202"):
+                            d_rest = int(np.busday_count(hoy_lima_b, fi_d)) if fi_d >= hoy_lima_b else -int(np.busday_count(fi_d, hoy_lima_b))
+                            if d_rest < 0:
+                                obs_sol_b = f"Incumple Num. 7.1.1.2 Dir. GAF-ARF-DI002: Viaje ya inició ({fi_d.strftime('%d/%m/%Y')}) sin solicitud registrada"
+                                sev_b = "🚨 CRÍTICO"
+                            elif d_rest < 10:
+                                obs_sol_b = f"URGENTE Num. 7.1.1.2 Dir. GAF-ARF-DI002: Quedan {d_rest} d. hábiles para viaje ({fi_d.strftime('%d/%m/%Y')}) sin solicitud (mín. 10)"
+                                sev_b = "🚨 CRÍTICO"
+
+                    if obs_sol_b:
                         hallazgos_bit.append({
                             "Concepto": "🧳 Viáticos",
-                            "Severidad": "🚨 CRÍTICO",
-                            "Base Normativa": "Num. 4.8, 6.2 y 7.1.3.5 (Asignación previa al viaje)",
-                            "Dirección": dir_v,
-                            "SIAF": siaf_v,
-                            "Exp. SIGED": exp_v,
-                            "Comisionado": per_v,
-                            "Periodo / Hito": rango_v,
-                            "Detalle del Desvío": f"Viático devengado el último día de la comisión ({fd_v.strftime('%d/%m/%Y')}){causa_txt}.",
-                            "Oportunidad de Mejora": "Asegurar el devengue y abono (Num. 7.1.3.4–7.1.3.5) antes del inicio del desplazamiento para evitar reembolsos encubiertos.",
-                            "Importe S/": imp_v
-                        })
-                    elif fd_v > ff_v:
-                        hallazgos_bit.append({
-                            "Concepto": "🧳 Viáticos",
-                            "Severidad": "🚨 CRÍTICO",
-                            "Base Normativa": "Num. 4.8, 6.2 y 8.6 (Devengue post-comisión)",
-                            "Dirección": dir_v,
-                            "SIAF": siaf_v,
-                            "Exp. SIGED": exp_v,
-                            "Comisionado": per_v,
-                            "Periodo / Hito": rango_v,
-                            "Detalle del Desvío": f"Viático devengado en regularización ({fd_v.strftime('%d/%m/%Y')}) después de culminar el viaje ({ff_v.strftime('%d/%m/%Y')}){causa_txt}.",
-                            "Oportunidad de Mejora": "Evitar comisiones sin provisión previa de fondos; aplicar estrictamente los plazos de programación.",
-                            "Importe S/": imp_v
-                        })
-                    elif fi_v <= fd_v < ff_v:
-                        hallazgos_bit.append({
-                            "Concepto": "🧳 Viáticos",
-                            "Severidad": "⚠️ OBSERVABLE",
-                            "Base Normativa": "Num. 4.8, 6.2 y 6.10 (Devengue con viaje iniciado)",
-                            "Dirección": dir_v,
-                            "SIAF": siaf_v,
-                            "Exp. SIGED": exp_v,
-                            "Comisionado": per_v,
-                            "Periodo / Hito": rango_v,
-                            "Detalle del Desvío": f"Viático devengado el {fd_v.strftime('%d/%m/%Y')} cuando la comisión ya había iniciado ({fi_v.strftime('%d/%m/%Y')}){causa_txt}.",
-                            "Oportunidad de Mejora": "Anticipar la gestión de CCP y giro ante UC/UT antes de la partida del comisionado.",
-                            "Importe S/": imp_v
+                            "Severidad": sev_b,
+                            "Base Normativa": "Num. 7.1.1.2 (Anticipación mín. 10 d. hábiles)",
+                            "Dirección": dir_b,
+                            "SIAF": siaf_b,
+                            "Exp. SIGED": exp_viat_b,
+                            "Comisionado": per_b,
+                            "Periodo / Hito": rango_b,
+                            "Detalle del Desvío": obs_sol_b,
+                            "Oportunidad de Mejora": "Presentar solicitud de viáticos a OAF con mínimo 10 días hábiles de anticipación (o adjuntar autorización de urgencia Num. 8.7).",
+                            "Importe S/": imp_viat_b
                         })
 
-        # 2. AUDITORÍA HISTÓRICA DE RENDICIONES (Plazo 5 días hábiles Num. 7.1.4.1 — presentadas tarde o vencidas)
-        if not df_gasto.empty and "df_r12" in locals() and not df_r12.empty:
-            mapa_fcrea_r = {}
-            if not df_siged.empty and "Número de registro" in df_siged.columns and "Fecha_Creacion_DT" in df_siged.columns:
-                mapa_fcrea_r = df_siged.drop_duplicates("Número de registro").set_index("Número de registro")["Fecha_Creacion_DT"].to_dict()
-
-            for _, rr in df_r12.iterrows():
-                dir_r = str(rr.get("Dirección", "")).strip()
-                per_r = str(rr.get("Persona", "")).strip()
-                siaf_r = str(rr.get("SIAF", "")).strip()
-                exp_ren_r = str(rr.get("Exp.Rendición", "")).strip().upper()
-                exp_vis_r = exp_ren_r or str(rr.get("Exp.Devengado", "") or rr.get("Exp.Solicitud", "")).strip()
-                imp_r = float(rr.get("Importe S/", 0.0))
-                f_ini_r = str(rr.get("Fecha.Inicio", "")).strip()
-                f_fin_r = str(rr.get("Fecha.Fin", "")).strip()
-                rango_r = f"{f_ini_r} al {f_fin_r}".strip(" al")
-                dt_fin_b = rr.get("_DT_Fin")
-                sit_r = str(rr.get("Situación / Ajuste", "")).strip()
-                est_r = str(rr.get("Estado Rendición", "")).strip()
-
-                # Caso A: Rendición YA presentada (tiene Exp.Rendición), verificar en cuántos días hábiles se presentó
-                if exp_ren_r.startswith("202") and pd.notna(dt_fin_b):
-                    dt_pres_ren = mapa_fcrea_r.get(exp_ren_r)
-                    if pd.notna(dt_pres_ren):
-                        f_fin_d = dt_fin_b.date()
-                        f_pres_d = dt_pres_ren.date()
-                        dias_demora = int(np.busday_count(f_fin_d, f_pres_d)) if f_pres_d > f_fin_d else 0
-                        if dias_demora > 5:
-                            exceso = dias_demora - 5
+                    if rb["GASTO"].upper() == "DEVENGADO" and pd.notna(ddv) and pd.notna(dfi):
+                        fd_d, ff_d = ddv.date(), dfi.date()
+                        fi_d = di.date() if pd.notna(di) else ff_d
+                        causa_b = " (originado por solicitud < 10 d. hábiles)" if obs_sol_b else " (solicitado a tiempo — demora en trámite interno)"
+                        if fd_d == ff_d:
+                            hallazgos_bit.append({
+                                "Concepto": "🧳 Viáticos",
+                                "Severidad": "🚨 CRÍTICO",
+                                "Base Normativa": "Num. 4.8, 6.2 y 7.1.3.5 (Asignación previa al viaje)",
+                                "Dirección": dir_b,
+                                "SIAF": siaf_b,
+                                "Exp. SIGED": exp_viat_b,
+                                "Comisionado": per_b,
+                                "Periodo / Hito": rango_b,
+                                "Detalle del Desvío": f"Viático devengado el último día de la comisión ({fd_d.strftime('%d/%m/%Y')}){causa_b}.",
+                                "Oportunidad de Mejora": "Asegurar el devengue y abono (Num. 7.1.3.4–7.1.3.5) antes del inicio del desplazamiento para evitar reembolsos encubiertos.",
+                                "Importe S/": imp_viat_b
+                            })
+                        elif fd_d > ff_d:
+                            hallazgos_bit.append({
+                                "Concepto": "🧳 Viáticos",
+                                "Severidad": "🚨 CRÍTICO",
+                                "Base Normativa": "Num. 4.8, 6.2 y 8.6 (Devengue post-comisión)",
+                                "Dirección": dir_b,
+                                "SIAF": siaf_b,
+                                "Exp. SIGED": exp_viat_b,
+                                "Comisionado": per_b,
+                                "Periodo / Hito": rango_b,
+                                "Detalle del Desvío": f"Viático devengado en regularización ({fd_d.strftime('%d/%m/%Y')}) después de culminar el viaje ({ff_d.strftime('%d/%m/%Y')}){causa_b}.",
+                                "Oportunidad de Mejora": "Evitar comisiones sin provisión previa de fondos; aplicar estrictamente los plazos de programación.",
+                                "Importe S/": imp_viat_b
+                            })
+                        elif fi_d <= fd_d < ff_d:
+                            hallazgos_bit.append({
+                                "Concepto": "🧳 Viáticos",
+                                "Severidad": "⚠️ OBSERVABLE",
+                                "Base Normativa": "Num. 4.8, 6.2 y 6.10 (Devengue con viaje iniciado)",
+                                "Dirección": dir_b,
+                                "SIAF": siaf_b,
+                                "Exp. SIGED": exp_viat_b,
+                                "Comisionado": per_b,
+                                "Periodo / Hito": rango_b,
+                                "Detalle del Desvío": f"Viático devengado el {fd_d.strftime('%d/%m/%Y')} cuando la comisión ya había iniciado ({fi_d.strftime('%d/%m/%Y')}){causa_b}.",
+                                "Oportunidad de Mejora": "Anticipar la gestión de CCP y giro ante UC/UT antes de la partida del comisionado.",
+                                "Importe S/": imp_viat_b
+                            })
+                    if ren_b.startswith("202") and pd.notna(dfi):
+                        dt_pr = mapa_fcrea_b.get(ren_b)
+                        if pd.notna(dt_pr):
+                            ff_d, fp_d = dfi.date(), dt_pr.date()
+                            d_dem = int(np.busday_count(ff_d, fp_d)) if fp_d > ff_d else 0
+                            if d_dem > 5:
+                                hallazgos_bit.append({
+                                    "Concepto": "🧾 Rendiciones",
+                                    "Severidad": "⚠️ OBSERVABLE",
+                                    "Base Normativa": "Num. 7.1.4.1 (Plazo máx. 5 d. hábiles post-retorno)",
+                                    "Dirección": dir_b,
+                                    "SIAF": siaf_b,
+                                    "Exp. SIGED": ren_b,
+                                    "Comisionado": per_b,
+                                    "Periodo / Hito": f"Fin: {f_fin_txt} → Rendido: {fp_d.strftime('%d/%m/%Y')}",
+                                    "Detalle del Desvío": f"Rendición presentada fuera de plazo: se rindió al día {d_dem} hábil ({d_dem - 5} d. hábiles de exceso sobre el máx. de 5).",
+                                    "Oportunidad de Mejora": "Reforzar alertas preventivas al día 3 hábil post-retorno para asegurar la presentación dentro de los 5 días hábiles.",
+                                    "Importe S/": imp_rend_b
+                                })
+                    elif not ren_b.startswith("202") and pd.notna(dfi):
+                        d_hab_b = calcular_dias_habiles_desde(dfi)
+                        if d_hab_b is not None and d_hab_b > 5:
                             hallazgos_bit.append({
                                 "Concepto": "🧾 Rendiciones",
-                                "Severidad": "⚠️ OBSERVABLE",
-                                "Base Normativa": "Num. 7.1.4.1 (Plazo máx. 5 d. hábiles post-retorno)",
-                                "Dirección": dir_r,
-                                "SIAF": siaf_r,
-                                "Exp. SIGED": exp_ren_r,
-                                "Comisionado": per_r,
-                                "Periodo / Hito": f"Fin: {f_fin_r} → Rendido: {f_pres_d.strftime('%d/%m/%Y')}",
-                                "Detalle del Desvío": f"Rendición presentada fuera de plazo: se rindió al día {dias_demora} hábil ({exceso} d. hábiles de exceso sobre el máx. de 5).",
-                                "Oportunidad de Mejora": "Reforzar alertas preventivas al día 3 hábil post-retorno para asegurar la presentación dentro de los 5 días hábiles.",
-                                "Importe S/": imp_r
+                                "Severidad": "🚨 CRÍTICO",
+                                "Base Normativa": "Num. 7.1.4.1 y 6.5 (Rendición vencida pendiente)",
+                                "Dirección": dir_b,
+                                "SIAF": siaf_b,
+                                "Exp. SIGED": exp_rend_b,
+                                "Comisionado": per_b,
+                                "Periodo / Hito": rango_b,
+                                "Detalle del Desvío": f"Plazo vencido: {d_hab_b} días hábiles sin rendir (máx. 5).",
+                                "Oportunidad de Mejora": "Exigir presentación inmediata de rendición (Num. 6.5: restringe nuevas comisiones con rendiciones pendientes).",
+                                "Importe S/": imp_rend_b
                             })
 
-                # Caso B: Rendición AÚN NO presentada con plazo vencido (> 5 d. hábiles)
-                elif "Plazo vencido" in sit_r:
-                    hallazgos_bit.append({
-                        "Concepto": "🧾 Rendiciones",
-                        "Severidad": "🚨 CRÍTICO",
-                        "Base Normativa": "Num. 7.1.4.1 y 6.5 (Rendición vencida pendiente)",
-                        "Dirección": dir_r,
-                        "SIAF": siaf_r,
-                        "Exp. SIGED": exp_vis_r,
-                        "Comisionado": per_r,
-                        "Periodo / Hito": rango_r,
-                        "Detalle del Desvío": sit_r.replace("🚨 ", ""),
-                        "Oportunidad de Mejora": "Exigir presentación inmediata de rendición (Num. 6.5: restringe nuevas comisiones con rendiciones pendientes).",
-                        "Importe S/": imp_r
-                    })
+                    if "pagad" in rb["RENDICIÓN"].lower() and "devuelto" not in rb["Estado.De.Retorno.Al.PIM"].lower():
+                        hallazgos_bit.append({
+                            "Concepto": "🧾 Rendiciones",
+                            "Severidad": "🔵 SEGUIMIENTO",
+                            "Base Normativa": "Control Presupuestal (Rebaja / Retorno al PIM)",
+                            "Dirección": dir_b,
+                            "SIAF": siaf_b,
+                            "Exp. SIGED": exp_rend_b,
+                            "Comisionado": per_b,
+                            "Periodo / Hito": dpr.strftime("%d/%m/%Y") if pd.notna(dpr) else "",
+                            "Detalle del Desvío": "Devolución T6 pagada en SIAF, pendiente de rebaja/incorporación en PIM.",
+                            "Oportunidad de Mejora": "Coordinar con OPPM la habilitación del saldo devuelto al PIM de la Dirección.",
+                            "Importe S/": imp_rend_b
+                        })
 
-                # Caso C: Retorno al PIM pendiente
-                if "5. Pagada (Retorno PIM Pendiente)" in est_r:
-                    hallazgos_bit.append({
-                        "Concepto": "🧾 Rendiciones",
-                        "Severidad": "🔵 SEGUIMIENTO",
-                        "Base Normativa": "Control Presupuestal (Rebaja / Retorno al PIM)",
-                        "Dirección": dir_r,
-                        "SIAF": siaf_r,
-                        "Exp. SIGED": exp_vis_r,
-                        "Comisionado": per_r,
-                        "Periodo / Hito": str(rr.get("Fecha.Proceso", "")).strip(),
-                        "Detalle del Desvío": "Devolución T6 pagada en SIAF, pendiente de rebaja/incorporación en PIM.",
-                        "Oportunidad de Mejora": "Coordinar con OPPM la habilitación del saldo devuelto al PIM de la Dirección.",
-                        "Importe S/": imp_r
-                    })
+        
 
         if not hallazgos_bit:
             st.success("🌟 ¡Excelente gestión! No se registran observaciones normativas abiertas en la bitácora.")
