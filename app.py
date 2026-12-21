@@ -2871,88 +2871,577 @@ if mod_activo == "📂 SIGED & Gasto":
     ] + [f"📁 {g}" for g in otras_genericas]
 
     from contextlib import nullcontext
-
-    if st.session_state.get("nav_subtab_siged") not in titulos_tabs_siged:
-        st.session_state["nav_subtab_siged"] = titulos_tabs_siged[0]
-
-    subtab_siged = st.segmented_control(
-        "Vista SIGED & Gasto",
-        titulos_tabs_siged,
-        key="nav_subtab_siged",
-        label_visibility="collapsed"
-    )
-    if not subtab_siged:
-        subtab_siged = titulos_tabs_siged[0]
-
-    def _ctx_tab(nombre):
-        return nullcontext() if subtab_siged == nombre else None
-
-    t_buscador = _ctx_tab("🔎 Buscador Global")
-    t_imputados = _ctx_tab("✅ Imputados (Trazabilidad)")
-    t_bandeja = _ctx_tab("🆕 Por Imputar (GASTO)")
-    t_anulados = _ctx_tab("🚫 Anulados")
-    t_diario = _ctx_tab("📅 Otros / Diario")
-    t_gestion = _ctx_tab("📊 Por Tipo de Gestión")
-    t_cuadre = _ctx_tab("⚖️ Cuadre Mensual")
-    t_vuelos = _ctx_tab("✈️ Vuelos (USD/PEN)")
-    t_viaticos = _ctx_tab("🧳 Viáticos")
-    t_rendiciones = _ctx_tab("🧾 Rendiciones")
-    t_bitacora_obs = _ctx_tab("🛡️ Bitácora Observaciones")
-    tabs_otras_genericas = [(g, _ctx_tab(f"📁 {g}")) for g in otras_genericas]
-
-
-
-
-
-    if t_buscador is not None:
-        def limpiar_buscador_google():
-            st.session_state.buscador_google_siged = ""
-
-        c_busq, c_limp_busq = st.columns([5.2, 0.85])
-        with c_busq:
-            query_google = st.text_input(
-                "Buscador Global SIGED & GASTO",
-                placeholder="🔎 Buscar tipo Google: ej. 'SIAF 5420', '2026-E01-04512', 'OS 124', proveedor o palabras del asunto...",
-                key="buscador_google_siged",
-                label_visibility="collapsed"
-            )
-        with c_limp_busq:
-            st.button("🧹 Limpiar", use_container_width=True, key="btn_limp_google", on_click=limpiar_buscador_google)
-
-
-        if not (query_google and query_google.strip()):
-            st.info("Escribe un número de expediente (`2026-I01...`), código SIAF (`SIAF 3459`), Orden de Servicio (`OS 853`), nombre de persona o palabra clave del asunto para buscar en todo el universo SIGED + GASTO.")
-        else:
-            registrar_evento_forense(f"Buscó SIGED: '{query_google.strip()[:30]}'")
-            df_u_imp = df_imputados.copy() if not df_imputados.empty else pd.DataFrame()
-            if not df_u_imp.empty:
-                df_u_imp["Estado_Cruce"] = "✅ IMPUTADO (" + df_u_imp["Etapa_GASTO"].astype(str) + ")"
-
-            exps_ya_en_u = set(df_u_imp["Número de registro"]) if not df_u_imp.empty else set()
-
-            df_u_pg = df_pend_gasto[~df_pend_gasto["Número de registro"].isin(exps_ya_en_u)].copy() if not df_pend_gasto.empty else pd.DataFrame()
-            if not df_u_pg.empty:
-                df_u_pg["Estado_Cruce"] = "🆕 POR IMPUTAR (" + df_u_pg["TIPO_GESTION"].fillna("").astype(str) + ")"
-                df_u_pg["Etapa_GASTO"] = "Pendiente registro"
-                df_u_pg["SIAF"] = ""
-                df_u_pg["OS"] = ""
-                df_u_pg["Persona_GASTO"] = ""
-                df_u_pg["Expedientes_Relacionados"] = df_u_pg.get("Sugerencia_GASTO", "")
-                exps_ya_en_u.update(df_u_pg["Número de registro"])
-
-            df_u_ot = df_otros_siged[~df_otros_siged["Número de registro"].isin(exps_ya_en_u)].copy() if not df_otros_siged.empty else pd.DataFrame()
-            if not df_u_ot.empty:
-                df_u_ot["Estado_Cruce"] = "📁 " + df_u_ot["TIPO_GESTION"].fillna("81. TÉCNICO RESIDUAL").astype(str)
-                df_u_ot["Etapa_GASTO"] = df_u_ot["TIPO_GESTION"].fillna("81. TÉCNICO RESIDUAL").astype(str)
-                df_u_ot["SIAF"] = ""
-                df_u_ot["OS"] = ""
-                df_u_ot["Persona_GASTO"] = ""
-                df_u_ot["Expedientes_Relacionados"] = ""
-
-            df_universo = pd.concat([df_u_imp, df_u_pg, df_u_ot], ignore_index=True)
-
-            if not df_universo.empty:
-                grupos_busq_g = {
+    @st.fragment
+    def _render_subtabs_siged():
+    
+        if st.session_state.get("nav_subtab_siged") not in titulos_tabs_siged:
+            st.session_state["nav_subtab_siged"] = titulos_tabs_siged[0]
+    
+        subtab_siged = st.segmented_control(
+            "Vista SIGED & Gasto",
+            titulos_tabs_siged,
+            key="nav_subtab_siged",
+            label_visibility="collapsed"
+        )
+        if not subtab_siged:
+            subtab_siged = titulos_tabs_siged[0]
+    
+        def _ctx_tab(nombre):
+            return nullcontext() if subtab_siged == nombre else None
+    
+        t_buscador = _ctx_tab("🔎 Buscador Global")
+        t_imputados = _ctx_tab("✅ Imputados (Trazabilidad)")
+        t_bandeja = _ctx_tab("🆕 Por Imputar (GASTO)")
+        t_anulados = _ctx_tab("🚫 Anulados")
+        t_diario = _ctx_tab("📅 Otros / Diario")
+        t_gestion = _ctx_tab("📊 Por Tipo de Gestión")
+        t_cuadre = _ctx_tab("⚖️ Cuadre Mensual")
+        t_vuelos = _ctx_tab("✈️ Vuelos (USD/PEN)")
+        t_viaticos = _ctx_tab("🧳 Viáticos")
+        t_rendiciones = _ctx_tab("🧾 Rendiciones")
+        t_bitacora_obs = _ctx_tab("🛡️ Bitácora Observaciones")
+        tabs_otras_genericas = [(g, _ctx_tab(f"📁 {g}")) for g in otras_genericas]
+    
+    
+    
+    
+    
+        if t_buscador is not None:
+            def limpiar_buscador_google():
+                st.session_state.buscador_google_siged = ""
+    
+            c_busq, c_limp_busq = st.columns([5.2, 0.85])
+            with c_busq:
+                query_google = st.text_input(
+                    "Buscador Global SIGED & GASTO",
+                    placeholder="🔎 Buscar tipo Google: ej. 'SIAF 5420', '2026-E01-04512', 'OS 124', proveedor o palabras del asunto...",
+                    key="buscador_google_siged",
+                    label_visibility="collapsed"
+                )
+            with c_limp_busq:
+                st.button("🧹 Limpiar", use_container_width=True, key="btn_limp_google", on_click=limpiar_buscador_google)
+    
+    
+            if not (query_google and query_google.strip()):
+                st.info("Escribe un número de expediente (`2026-I01...`), código SIAF (`SIAF 3459`), Orden de Servicio (`OS 853`), nombre de persona o palabra clave del asunto para buscar en todo el universo SIGED + GASTO.")
+            else:
+                registrar_evento_forense(f"Buscó SIGED: '{query_google.strip()[:30]}'")
+                df_u_imp = df_imputados.copy() if not df_imputados.empty else pd.DataFrame()
+                if not df_u_imp.empty:
+                    df_u_imp["Estado_Cruce"] = "✅ IMPUTADO (" + df_u_imp["Etapa_GASTO"].astype(str) + ")"
+    
+                exps_ya_en_u = set(df_u_imp["Número de registro"]) if not df_u_imp.empty else set()
+    
+                df_u_pg = df_pend_gasto[~df_pend_gasto["Número de registro"].isin(exps_ya_en_u)].copy() if not df_pend_gasto.empty else pd.DataFrame()
+                if not df_u_pg.empty:
+                    df_u_pg["Estado_Cruce"] = "🆕 POR IMPUTAR (" + df_u_pg["TIPO_GESTION"].fillna("").astype(str) + ")"
+                    df_u_pg["Etapa_GASTO"] = "Pendiente registro"
+                    df_u_pg["SIAF"] = ""
+                    df_u_pg["OS"] = ""
+                    df_u_pg["Persona_GASTO"] = ""
+                    df_u_pg["Expedientes_Relacionados"] = df_u_pg.get("Sugerencia_GASTO", "")
+                    exps_ya_en_u.update(df_u_pg["Número de registro"])
+    
+                df_u_ot = df_otros_siged[~df_otros_siged["Número de registro"].isin(exps_ya_en_u)].copy() if not df_otros_siged.empty else pd.DataFrame()
+                if not df_u_ot.empty:
+                    df_u_ot["Estado_Cruce"] = "📁 " + df_u_ot["TIPO_GESTION"].fillna("81. TÉCNICO RESIDUAL").astype(str)
+                    df_u_ot["Etapa_GASTO"] = df_u_ot["TIPO_GESTION"].fillna("81. TÉCNICO RESIDUAL").astype(str)
+                    df_u_ot["SIAF"] = ""
+                    df_u_ot["OS"] = ""
+                    df_u_ot["Persona_GASTO"] = ""
+                    df_u_ot["Expedientes_Relacionados"] = ""
+    
+                df_universo = pd.concat([df_u_imp, df_u_pg, df_u_ot], ignore_index=True)
+    
+                if not df_universo.empty:
+                    grupos_busq_g = {
+                        "Expediente": ["Número de registro"],
+                        "Asunto": ["Asunto"],
+                        "Propietario / Ubicación": ["Ubicación Persona", "Ubicación Área"],
+                        "Observación": ["Observación"],
+                        "Administrado": ["Administrado"],
+                        "Trazabilidad GASTO": ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Expedientes_Relacionados"]
+                    }
+                    res_google, _, modo_g = buscar_universal_google(df_universo, query_google, grupos_busq_g)
+                    if not res_google.empty:
+                        res_google["Fecha de creación"] = res_google["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna(
+                            res_google.get("Fecha de creación", "").fillna("").astype(str)
+                        ) if "Fecha_Creacion_DT" in res_google.columns else res_google.get("Fecha de creación", "")
+                        res_google["🔍 Coincidencia"] = res_google["_Donde"]
+    
+                    st.caption(f"🔎 Resultados ({modo_g}) para *«{query_google.strip()}»*: **{len(res_google):,}** coincidencias (ordenadas por relevancia)")
+    
+                    if res_google.empty:
+                        st.warning("No se encontraron expedientes, SIAF ni asuntos que coincidan con la búsqueda.")
+                    else:
+    
+                        cols_g_show = [
+                            "Número de registro", "Fecha de creación", "Estado_Cruce", "🔍 Coincidencia",
+                            "SIAF", "OS", "Persona_GASTO", "Asunto",
+                            "Ubicación Área", "Ubicación Persona", "Expedientes_Relacionados"
+                        ]
+                        cols_g_show = [c for c in cols_g_show if c in res_google.columns]
+                        styler_g = (
+                            res_google[cols_g_show].style
+                            .set_table_styles([
+                                {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem"), ("table-layout", "auto")]},
+                                {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
+                                {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "normal")]},
+                                {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
+                                {"selector": "td:nth-child(8)", "props": [("min-width", "200px"), ("max-width", "340px")]},
+                                {"selector": "td:last-child", "props": [("min-width", "210px"), ("max-width", "360px")]}
+                            ])
+                        )
+                        html_g = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_g.hide(axis='index').to_html()}</div>"
+                        st.markdown(html_g, unsafe_allow_html=True)
+    
+        if t_imputados is not None:
+            if df_imputados.empty:
+                st.info("No se detectaron expedientes imputados en la pestaña GASTO.")
+            else:
+                etapas_disp = ["Todas las etapas"] + sorted(df_imputados["Etapa_GASTO"].dropna().unique().tolist())
+                gens_disp = ["Todas las genéricas"] + sorted([g for g in df_imputados["Genérica_GASTO"].dropna().unique().tolist() if str(g).strip()])
+                estados_disp = ["Todos los estados"] + sorted([e for e in df_imputados["Estado_GASTO"].dropna().unique().tolist() if str(e).strip()])
+    
+                def limpiar_imputados():
+                    st.session_state.f_etapa_imp = "Todas las etapas"
+                    st.session_state.f_gen_imp = "Todas las genéricas"
+                    st.session_state.f_est_imp = "Todos los estados"
+                    st.session_state.f_txt_imp = ""
+    
+                i1, i2, i3 = st.columns([1.2, 1.0, 1.0])
+                with i1:
+                    sel_etapa_i = st.selectbox("Etapa en GASTO", etapas_disp, key="f_etapa_imp")
+                with i2:
+                    sel_gen_i = st.selectbox("Genérica / Rubro GASTO", gens_disp, key="f_gen_imp")
+                with i3:
+                    sel_est_i = st.selectbox("Estado GASTO", estados_disp, key="f_est_imp")
+    
+                ib_txt, ib_limp = st.columns([5.2, 0.85])
+                with ib_txt:
+                    filtro_txt_i = st.text_input(
+                        "Buscar en Imputados",
+                        placeholder="🔎 Buscar en Imputados: ej. 'SIAF 3540', '2026-E01...', 'OS 930', persona o asunto...",
+                        key="f_txt_imp",
+                        label_visibility="collapsed"
+                    )
+                with ib_limp:
+                    st.button("🧹 Limpiar", on_click=limpiar_imputados, use_container_width=True, key="btn_limp_imp")
+                    
+    
+                df_imp_view = df_imputados.copy()
+                if sel_etapa_i != "Todas las etapas":
+                    df_imp_view = df_imp_view[df_imp_view["Etapa_GASTO"] == sel_etapa_i]
+                if sel_gen_i != "Todas las genéricas":
+                    df_imp_view = df_imp_view[df_imp_view["Genérica_GASTO"] == sel_gen_i]
+                if sel_est_i != "Todos los estados":
+                    df_imp_view = df_imp_view[df_imp_view["Estado_GASTO"] == sel_est_i]
+                CAMPOS_IMP_LABELS = {
+                    "Número de registro": "Expediente",
+                    "SIAF": "SIAF",
+                    "OS": "OS",
+                    "Persona_GASTO": "Proveedor/Comisionado",
+                    "Ubicación Persona": "Ubicación Persona",
+                    "Ubicación Área": "Ubicación Área",
+                    "Asunto": "Asunto",
+                    "Observación": "Observación",
+                    "Expedientes_Relacionados": "Relacionado"
+                }
+                df_imp_view, hay_busq_i = filtrar_y_marcar_coincidencia(df_imp_view, filtro_txt_i, CAMPOS_IMP_LABELS)
+    
+                df_imp_view["_Prio_Imp"] = df_imp_view["Estado_GASTO"].apply(
+                    lambda x: 0 if "POR DEVENGAR" in str(x).upper() else 1
+                )
+                df_imp_view = df_imp_view.sort_values(
+                    by=["_Prio_Imp", "Fecha_Creacion_DT", "Número de registro"],
+                    ascending=[True, False, False],
+                    na_position="last"
+                ).drop(columns=["_Prio_Imp"])
+    
+                df_imp_view["Fecha de creación"] = df_imp_view["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna(
+                    df_imp_view.get("Fecha de creación", "").fillna("").astype(str)
+                )
+                st.caption(f"Mostrando **{len(df_imp_view):,}** expedientes imputados en GASTO y sus vínculos entre etapas.")
+    
+                cols_imp_show = [
+                    "Número de registro", "Fecha de creación", "Etapa_GASTO", "💰 Importe Clave",
+                    "SIAF", "OS", "Persona_GASTO", "Genérica_GASTO", "Estado_GASTO",
+                    "🔍 Coincidencia", "Asunto", "Expedientes_Relacionados"
+                ]
+                cols_imp_show = [c for c in cols_imp_show if c in df_imp_view.columns and (c != "🔍 Coincidencia" or hay_busq_i)]
+    
+                def estilo_estado_gasto(val):
+                    v = str(val).upper()
+                    if "RENDICIONES POR PAGAR" in v:
+                        return "color: #DC2626; font-weight: 700;"
+                    if "RENDICIONES PAGADAS" in v or ("DEVENGADO" in v and "POR" not in v):
+                        return "color: #059669; font-weight: 700;"
+                    if "POR DEVENGAR" in v or "PENDIENTE" in v:
+                        return "color: #D97706; font-weight: 700;"
+                    return "font-weight: 600;"
+    
+                def estilo_importe_clave(val):
+                    v = str(val)
+                    if "Rendición:" in v and "Devengue:" not in v:
+                        return "color: #DC2626; font-weight: 800; white-space: nowrap !important;"
+                    if "Rendición:" in v and "Devengue:" in v:
+                        return "color: #B91C1C; font-weight: 800; white-space: nowrap !important;"
+                    return "color: #0F172A; font-weight: 700; white-space: nowrap !important;"
+    
+                styler_imp = (
+                    df_imp_view[cols_imp_show].style
+                    .map(estilo_estado_gasto, subset=["Estado_GASTO"] if "Estado_GASTO" in cols_imp_show else [])
+                    .map(estilo_importe_clave, subset=["💰 Importe Clave"] if "💰 Importe Clave" in cols_imp_show else [])
+                    .set_table_styles([
+                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem"), ("table-layout", "auto")]},
+                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
+                        {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "normal")]},
+                        {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
+                        {"selector": "td:nth-child(4)", "props": [("white-space", "nowrap !important"), ("font-weight", "700"), ("color", "#0F172A")]},
+                        {"selector": "td:nth-child(5), td:nth-child(6)", "props": [("white-space", "nowrap !important")]},
+                        {"selector": "td:nth-last-child(2)", "props": [("min-width", "210px"), ("max-width", "350px")]},
+                        {"selector": "td:last-child", "props": [("min-width", "220px"), ("max-width", "380px"), ("color", "#1E40AF")]}
+                    ])
+                )
+                html_imp = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_imp.hide(axis='index').to_html()}</div>"
+                st.markdown(html_imp, unsafe_allow_html=True)  
+    
+        if t_anulados is not None:
+            if df_anul_siged.empty:
+                st.info("No se encontraron expedientes de la hoja ANULADOS dentro de SIGED_Consolidado.")
+            else:
+                df_an_v = df_anul_siged.copy()
+                # Cruzar columnas adicionales de la hoja ANULADOS (ej. Motivo / Observación) si existen
+                if not df_anul_hoja.empty and len(df_anul_hoja.columns) > 1:
+                    col_a0 = df_anul_hoja.columns[0]
+                    df_a_extra = df_anul_hoja.copy()
+                    df_a_extra["_cod_a"] = df_a_extra[col_a0].astype(str).str.strip().str.upper()
+                    cols_extra = [c for c in df_anul_hoja.columns[1:] if str(c).strip()]
+                    if cols_extra:
+                        df_a_extra["Motivo_ANULADOS"] = df_a_extra[cols_extra].fillna("").astype(str).agg(" | ".join, axis=1).str.strip(" |")
+                        mapa_mot_a = df_a_extra.drop_duplicates("_cod_a").set_index("_cod_a")["Motivo_ANULADOS"].to_dict()
+                        df_an_v["Motivo / Nota (ANULADOS)"] = df_an_v["Número de registro"].map(mapa_mot_a).fillna("")
+    
+                a1, a2 = st.columns([1.0, 1.3])
+                with a1:
+                    sel_area_a = st.selectbox("Área", ["Todas"] + sorted([x for x in df_an_v["Área"].dropna().unique() if str(x).strip()]), key="f_area_anul")
+                with a2:
+                    sel_tg_a = st.selectbox("Concepto / Gestión", ["Todos"] + sorted([x for x in df_an_v["TIPO_GESTION"].dropna().unique() if str(x).strip()]), key="f_tg_anul")
+    
+                ab_txt, ab_limp = st.columns([5.2, 0.85])
+                with ab_txt:
+                    txt_busq_a = st.text_input("Buscar en Anulados", placeholder="🔎 Buscar en Anulados: expediente, asunto, ubicación o motivo...", key="f_txt_anul", label_visibility="collapsed")
+                with ab_limp:
+                    if st.button("🧹 Limpiar", key="btn_limp_anul", use_container_width=True):
+                        for k in ["f_area_anul", "f_tg_anul", "f_txt_anul"]:
+                            st.session_state.pop(k, None)
+                        st.rerun()
+    
+                if sel_area_a != "Todas":
+                    df_an_v = df_an_v[df_an_v["Área"] == sel_area_a]
+                if sel_tg_a != "Todos":
+                    df_an_v = df_an_v[df_an_v["TIPO_GESTION"] == sel_tg_a]
+                if txt_busq_a and txt_busq_a.strip():
+                    t_a = txt_busq_a.strip().lower()
+                    blob_a = df_an_v.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
+                    df_an_v = df_an_v[blob_a.str.contains(re.escape(t_a), na=False)]
+    
+    
+                df_an_v = df_an_v.sort_values(by=["Fecha_Creacion_DT", "Número de registro"], ascending=[False, False], na_position="last")
+                df_an_v["Fecha de creación"] = df_an_v["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna(df_an_v.get("Fecha de creación", "").fillna("").astype(str))
+    
+                cols_a_show = [
+                    "Número de registro", "Fecha de creación", "Área", "TIPO_GESTION",
+                    "Motivo / Nota (ANULADOS)", "Asunto", "Observación", "Ubicación Área", "Ubicación Persona"
+                ]
+                cols_a_show = [c for c in cols_a_show if c in df_an_v.columns]
+    
+                st.caption(f"Mostrando **{len(df_an_v):,}** expedientes anulados (cruzados entre hoja ANULADOS y SIGED).")
+                styler_a = (
+                    df_an_v[cols_a_show].style
+                    .set_table_styles([
+                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                        {"selector": "th", "props": [("background-color", "#FEF2F2"), ("color", "#991B1B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid #FCA5A5"), ("text-align", "left !important"), ("white-space", "nowrap")]},
+                        {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important")]},
+                        {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
+                        {"selector": "td:nth-child(5), td:nth-child(6)", "props": [("min-width", "200px"), ("max-width", "350px")]}
+                    ])
+                )
+                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_a.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+        
+        
+        if t_bandeja is not None:
+            opciones_mes_g = construir_opciones_mes(df_pend_gasto)
+            if "f_rubro_g" not in st.session_state:
+                st.session_state.f_rubro_g = "Todos de GASTO"
+            if "f_mes_g" not in st.session_state or st.session_state.f_mes_g not in opciones_mes_g:
+                st.session_state.f_mes_g = "Todos los meses"
+    
+            opciones_dia_g = construir_opciones_dia(df_pend_gasto, st.session_state.f_mes_g)
+            if "f_fec_g" not in st.session_state or st.session_state.f_fec_g not in opciones_dia_g:
+                st.session_state.f_fec_g = "Todas las fechas"
+            if "f_orig_g" not in st.session_state:
+                st.session_state.f_orig_g = "Todas las áreas"
+    
+            def limpiar_bandeja_gasto():
+                st.session_state.f_rubro_g = "Todos de GASTO"
+                st.session_state.f_mes_g = "Todos los meses"
+                st.session_state.f_fec_g = "Todas las fechas"
+                st.session_state.f_orig_g = "Todas las áreas"
+                st.session_state.f_txt_g = ""
+    
+            def on_change_mes_g():
+                st.session_state.f_fec_g = "Todas las fechas"
+    
+            def on_change_dia_g():
+                fec = st.session_state.f_fec_g
+                if fec != "Todas las fechas" and len(fec) == 10:
+                    st.session_state.f_mes_g = fec[3:]
+    
+            b1, b2, b3, b4 = st.columns([1.35, 0.95, 0.95, 1.05])
+            with b1:
+                f_rubro = st.selectbox("Concepto / Trámite", ["Todos de GASTO"] + rubros_gasto, key="f_rubro_g")
+            with b2:
+                sel_mes_g = st.selectbox("Mes", opciones_mes_g, key="f_mes_g", on_change=on_change_mes_g)
+            with b3:
+                opciones_dia_g = construir_opciones_dia(df_pend_gasto, sel_mes_g)
+                sel_fec_g = st.selectbox("Fecha", opciones_dia_g, key="f_fec_g", on_change=on_change_dia_g)
+            with b4:
+                sel_orig_g = st.selectbox("Área / Flujo", opciones_origen, key="f_orig_g")
+    
+            gb_txt, gb_limp = st.columns([5.2, 0.85])
+            with gb_txt:
+                filtro_txt_g = st.text_input(
+                    "Buscar en Por Imputar",
+                    placeholder="🔎 Buscar en Por Imputar: ej. 'SIAF 5296', '2026-I01...', nombre o palabra del asunto...",
+                    key="f_txt_g",
+                    label_visibility="collapsed"
+                )
+            with gb_limp:
+                st.button("🧹 Limpiar", on_click=limpiar_bandeja_gasto, use_container_width=True, key="btn_limp_g")
+    
+    
+            df_b = df_pend_gasto.copy()
+            df_b["_orden_tg"] = pd.to_numeric(df_b["TIPO_GESTION"].astype(str).str.extract(r"^(\d+)")[0], errors="coerce").fillna(9999)
+            df_b = df_b.sort_values(by=["_orden_tg", "Número de registro"])
+    
+            if f_rubro != "Todos de GASTO":
+                df_b = df_b[df_b["TIPO_GESTION"] == f_rubro]
+            df_b = aplicar_filtro_mes_dia(df_b, sel_mes_g, sel_fec_g)
+            df_b = aplicar_filtro_origen(df_b, sel_orig_g)
+    
+            CAMPOS_PG_LABELS = {
+                "Número de registro": "Expediente",
+                "TIPO_GESTION": "Rubro",
+                "Asunto": "Asunto",
+                "Observación": "Observación",
+                "Ubicación Área": "Ubicación Área",
+                "Ubicación Persona": "Ubicación Persona",
+                "Sugerencia_GASTO": "Sugerencia GASTO"
+            }
+            df_b, hay_busq_g = filtrar_y_marcar_coincidencia(df_b, filtro_txt_g, CAMPOS_PG_LABELS)
+            if df_b.empty:
+                st.success("🎉 ¡Cero expedientes pendientes para los filtros seleccionados!")
+            else:
+                df_b_show = df_b.copy()
+                if "Administrado" in df_b_show.columns:
+                    adm_s = (
+                        df_b_show["Administrado"]
+                        .fillna("")
+                        .astype(str)
+                        .str.replace(r"\s*\([^)]*\)", "", regex=True)
+                        .str.strip()
+                    )
+                    mask_adm = (~adm_s.isin(["", "0", "nan", "None", "-"])) & (
+                        df_b_show["Número de registro"].astype(str).str.contains("-E", case=False, na=False) | (adm_s != "")
+                    )
+                    df_b_show.loc[mask_adm, "Asunto"] = (
+                        df_b_show.loc[mask_adm, "Asunto"].fillna("").astype(str).str.strip()
+                        + " — " + adm_s[mask_adm]
+                    )
+                df_b_show["TIPO_GESTION"] = df_b_show["TIPO_GESTION"].astype(str).str.replace(r"^(\d+)\.\s*", r"\1 | ", regex=True)
+                df_b_show["Fecha de creación"] = df_b_show["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna("")
+                cols_ver = ["Número de registro", "Fecha de creación", "Área", "TIPO_GESTION", "🔍 Coincidencia", "Asunto", "Ubicación Área", "Ubicación Persona", "Sugerencia_GASTO"]
+                cols_ver = [c for c in cols_ver if c in df_b_show.columns and (c != "🔍 Coincidencia" or hay_busq_g)]            
+                styler_b = (
+                    df_b_show[cols_ver].style
+                    .set_table_styles([
+                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
+                        {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top")]},
+                        {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("min-width", "160px"), ("max-width", "320px"), ("white-space", "normal !important")]},
+                        {"selector": "th:nth-child(8), td:nth-child(8)", "props": [("min-width", "160px"), ("max-width", "280px"), ("white-space", "normal !important")]}
+                    ])
+                )
+                html_b = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_b.hide(axis='index').to_html()}</div>"
+                st.markdown(html_b, unsafe_allow_html=True)
+                
+    
+    
+        if t_diario is not None:
+            tipos_disp = ["Todos los demás"] + sorted(df_otros_siged["TIPO_GESTION"].dropna().astype(str).unique().tolist())
+            opciones_mes_o = construir_opciones_mes(df_otros_siged)
+    
+            if "f_tipo_o" not in st.session_state or st.session_state.f_tipo_o not in tipos_disp:
+                st.session_state.f_tipo_o = "Todos los demás"
+            if "f_mes_o" not in st.session_state or st.session_state.f_mes_o not in opciones_mes_o:
+                st.session_state.f_mes_o = "Todos los meses"
+    
+            opciones_dia_o = construir_opciones_dia(df_otros_siged, st.session_state.f_mes_o)
+            fec_default_o = opciones_dia_o[1] if len(opciones_dia_o) > 1 else "Todas las fechas"
+    
+            if "f_fec_o" not in st.session_state or st.session_state.f_fec_o not in opciones_dia_o:
+                st.session_state.f_fec_o = fec_default_o
+            if "f_orig_o" not in st.session_state:
+                st.session_state.f_orig_o = "Todas las áreas"
+    
+            def limpiar_explorador_otros():
+                st.session_state.f_tipo_o = "Todos los demás"
+                st.session_state.f_mes_o = "Todos los meses"
+                st.session_state.f_fec_o = fec_default_o
+                st.session_state.f_orig_o = "Todas las áreas"
+                st.session_state.f_txt_o = ""
+                
+            def on_change_mes_o():
+                st.session_state.f_fec_o = "Todas las fechas"
+    
+            def on_change_dia_o():
+                fec = st.session_state.f_fec_o
+                if fec != "Todas las fechas" and len(fec) == 10:
+                    st.session_state.f_mes_o = fec[3:]
+    
+            f1, f2, f3, f4 = st.columns([1.35, 0.95, 0.95, 1.05])
+            with f1:
+                f_tipo_otro = st.selectbox("Concepto / TIPO_GESTION", tipos_disp, key="f_tipo_o")
+            with f2:
+                sel_mes_o = st.selectbox("Mes", opciones_mes_o, key="f_mes_o", on_change=on_change_mes_o)
+            with f3:
+                opciones_dia_o = construir_opciones_dia(df_otros_siged, sel_mes_o)
+                sel_fec_o = st.selectbox("Fecha", opciones_dia_o, key="f_fec_o", on_change=on_change_dia_o)
+            with f4:
+                sel_orig_o = st.selectbox("Área / Flujo", opciones_origen, key="f_orig_o")
+    
+            ob_txt, ob_limp = st.columns([5.2, 0.85])
+            with ob_txt:
+                filtro_txt_o = st.text_input(
+                    "Buscar en Otros / Diario",
+                    placeholder="🔎 Buscar en Otros / Diario: ej. '2026-E01...', 'PAC', 'VACACIONES', 'SEDAPAL', ubicación o asunto...",
+                    key="f_txt_o",
+                    label_visibility="collapsed"
+                )
+            with ob_limp:
+                st.button("🧹 Limpiar", on_click=limpiar_explorador_otros, use_container_width=True, key="btn_limp_o")
+    
+    
+            df_d = df_otros_siged.copy()
+            if f_tipo_otro != "Todos los demás":
+                df_d = df_d[df_d["TIPO_GESTION"] == f_tipo_otro]
+            df_d = aplicar_filtro_mes_dia(df_d, sel_mes_o, sel_fec_o)
+            df_d = aplicar_filtro_origen(df_d, sel_orig_o)
+    
+    
+            CAMPOS_OT_LABELS = {
+                "Número de registro": "Expediente",
+                "TIPO_GESTION": "Concepto",
+                "Asunto": "Asunto",
+                "Observación": "Observación",
+                "Ubicación Área": "Ubicación Área",
+                "Ubicación Persona": "Ubicación Persona",
+                "Administrado": "Administrado"
+            }
+            df_d, hay_busq_o = filtrar_y_marcar_coincidencia(df_d, filtro_txt_o, CAMPOS_OT_LABELS)
+            
+    
+            df_d["_orden_tg"] = pd.to_numeric(df_d["TIPO_GESTION"].astype(str).str.extract(r"^(\d+)")[0], errors="coerce").fillna(9999)
+            df_d = df_d.sort_values(by=["Fecha_Creacion_DT", "_orden_tg", "Número de registro"], ascending=[False, True, True])
+    
+            if df_d.empty:
+                st.info("No ingresaron expedientes de estas categorías para los filtros seleccionados.")
+            else:
+                st.caption(f"Mostrando **{len(df_d)}** expedientes encontrados.")
+                df_d_show = df_d.copy()
+                df_d_show["TIPO_GESTION"] = df_d_show["TIPO_GESTION"].astype(str).str.replace(r"^(\d+)\.\s*", r"\1 | ", regex=True)
+                df_d_show["Fecha de creación"] = df_d_show["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna("")
+                cols_ver_d = ["Número de registro", "Fecha de creación", "Área", "TIPO_GESTION", "🔍 Coincidencia", "Asunto", "Ubicación Área", "Ubicación Persona"]
+                cols_ver_d = [c for c in cols_ver_d if c in df_d_show.columns and (c != "🔍 Coincidencia" or hay_busq_o)]
+                styler_d = (
+                    df_d_show[cols_ver_d].style
+                    .set_table_styles([
+                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
+                        {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top")]},
+                        {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("min-width", "160px"), ("max-width", "340px"), ("white-space", "normal !important")]}
+                    ])
+                )
+                html_d = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_d.hide(axis='index').to_html()}</div>"
+                st.markdown(html_d, unsafe_allow_html=True)
+    
+        
+        if t_gestion is not None:
+            def limpiar_busq_gestion():
+                st.session_state.f_txt_gestion = ""
+    
+            tg_txt, tg_limp = st.columns([5.2, 0.85])
+            with tg_txt:
+                q_tg = st.text_input(
+                    "Buscar estadística por Tipo de Gestión",
+                    placeholder="🔎 Buscar estadística por Tipo de Gestión: ej. nombre de persona, SIAF, OS, proveedor o palabra clave...",
+                    key="f_txt_gestion",
+                    label_visibility="collapsed"
+                )
+            with tg_limp:
+                st.button("🧹 Limpiar", on_click=limpiar_busq_gestion, use_container_width=True, key="btn_limp_tg")
+    
+            df_tg_dre = df_siged.drop_duplicates(subset=["Número de registro"]).copy()
+            exps_en_dre = set(df_tg_dre["Número de registro"])
+    
+            # Incorporar los expedientes de UA (Imputados + Por Imputar) que no están en DRE/SDEM/SRT para cuadrar el Total Universo (5,824)
+            lotes_ua_tg = []
+            if not df_imputados.empty:
+                df_imp_ua_extra = df_imputados[~df_imputados["Número de registro"].isin(exps_en_dre)].drop_duplicates(subset=["Número de registro"]).copy()
+                if not df_imp_ua_extra.empty:
+                    def _clasif_ua_row(r):
+                        tg_orig = str(r.get("TIPO_GESTION", "")).strip()
+                        if tg_orig and tg_orig not in ["IMPUTADO EN GASTO", "81. TÉCNICO RESIDUAL", ""]:
+                            return tg_orig if "(UA)" in tg_orig else f"{tg_orig} (UA)"
+                        tg_calc, _ = clasificar_tipo_gestion(r)
+                        if tg_calc == "01. PASAJES" or "pasaje" in str(r.get("Genérica_GASTO", "")).lower() or "vuelo" in str(r.get("Genérica_GASTO", "")).lower():
+                            return "01. PASAJES (DEVENGUE UA)"
+                        return f"{tg_calc} (UA)"
+                    df_imp_ua_extra["TIPO_GESTION"] = df_imp_ua_extra.apply(_clasif_ua_row, axis=1)
+                    lotes_ua_tg.append(df_imp_ua_extra)
+                    exps_en_dre.update(df_imp_ua_extra["Número de registro"])
+    
+            if not df_pend_gasto.empty:
+                df_pg_ua_extra = df_pend_gasto[~df_pend_gasto["Número de registro"].isin(exps_en_dre)].drop_duplicates(subset=["Número de registro"]).copy()
+                if not df_pg_ua_extra.empty:
+                    df_pg_ua_extra["TIPO_GESTION"] = df_pg_ua_extra["TIPO_GESTION"].apply(
+                        lambda x: x if "(UA)" in str(x) else f"{x} (UA)"
+                    )
+                    lotes_ua_tg.append(df_pg_ua_extra)
+    
+            df_tg_univ = pd.concat([df_tg_dre] + lotes_ua_tg, ignore_index=True).drop_duplicates(subset=["Número de registro"])
+    
+            if not df_imputados.empty:
+                mapa_imp_tg = df_imputados.drop_duplicates(subset=["Número de registro"]).set_index("Número de registro")[
+                    ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Estado_GASTO", "💰 Importe Clave", "Expedientes_Relacionados"]
+                ].to_dict(orient="index")
+                for col_imp_extra in ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Estado_GASTO", "💰 Importe Clave", "Expedientes_Relacionados"]:
+                    df_tg_univ[col_imp_extra] = df_tg_univ["Número de registro"].map(
+                        lambda x, c=col_imp_extra: mapa_imp_tg.get(x, {}).get(c, "")
+                    )
+            else:
+                for col_imp_extra in ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Estado_GASTO", "💰 Importe Clave", "Expedientes_Relacionados"]:
+                    df_tg_univ[col_imp_extra] = ""
+    
+            mapa_sug_pg = {}
+            if not df_pend_gasto.empty and "Sugerencia_GASTO" in df_pend_gasto.columns:
+                mapa_sug_pg = df_pend_gasto.drop_duplicates(subset=["Número de registro"]).set_index("Número de registro")["Sugerencia_GASTO"].to_dict()
+            df_tg_univ["_Sug_PG"] = df_tg_univ["Número de registro"].map(lambda x: mapa_sug_pg.get(x, ""))
+    
+            hay_filtro_tg = bool(q_tg and q_tg.strip())
+            if hay_filtro_tg:
+                grupos_campos_tg = {
                     "Expediente": ["Número de registro"],
                     "Asunto": ["Asunto"],
                     "Propietario / Ubicación": ["Ubicación Persona", "Ubicación Área"],
@@ -2960,2494 +3449,2008 @@ if mod_activo == "📂 SIGED & Gasto":
                     "Administrado": ["Administrado"],
                     "Trazabilidad GASTO": ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Expedientes_Relacionados"]
                 }
-                res_google, _, modo_g = buscar_universal_google(df_universo, query_google, grupos_busq_g)
-                if not res_google.empty:
-                    res_google["Fecha de creación"] = res_google["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna(
-                        res_google.get("Fecha de creación", "").fillna("").astype(str)
-                    ) if "Fecha_Creacion_DT" in res_google.columns else res_google.get("Fecha de creación", "")
-                    res_google["🔍 Coincidencia"] = res_google["_Donde"]
-
-                st.caption(f"🔎 Resultados ({modo_g}) para *«{query_google.strip()}»*: **{len(res_google):,}** coincidencias (ordenadas por relevancia)")
-
-                if res_google.empty:
-                    st.warning("No se encontraron expedientes, SIAF ni asuntos que coincidan con la búsqueda.")
+                df_tg_filt, _, modo_tg = buscar_universal_google(df_tg_univ, q_tg, grupos_campos_tg)
+                if not df_tg_filt.empty:
+                    st.caption(f"📊 Estadística y Brief Documental ({modo_tg}) para *«{q_tg.strip()}»*: **{len(df_tg_filt):,}** expedientes únicos encontrados (ordenados por relevancia).")
                 else:
-
-                    cols_g_show = [
-                        "Número de registro", "Fecha de creación", "Estado_Cruce", "🔍 Coincidencia",
-                        "SIAF", "OS", "Persona_GASTO", "Asunto",
-                        "Ubicación Área", "Ubicación Persona", "Expedientes_Relacionados"
-                    ]
-                    cols_g_show = [c for c in cols_g_show if c in res_google.columns]
-                    styler_g = (
-                        res_google[cols_g_show].style
-                        .set_table_styles([
-                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem"), ("table-layout", "auto")]},
-                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
-                            {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "normal")]},
-                            {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
-                            {"selector": "td:nth-child(8)", "props": [("min-width", "200px"), ("max-width", "340px")]},
-                            {"selector": "td:last-child", "props": [("min-width", "210px"), ("max-width", "360px")]}
-                        ])
-                    )
-                    html_g = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_g.hide(axis='index').to_html()}</div>"
-                    st.markdown(html_g, unsafe_allow_html=True)
-
-    if t_imputados is not None:
-        if df_imputados.empty:
-            st.info("No se detectaron expedientes imputados en la pestaña GASTO.")
-        else:
-            etapas_disp = ["Todas las etapas"] + sorted(df_imputados["Etapa_GASTO"].dropna().unique().tolist())
-            gens_disp = ["Todas las genéricas"] + sorted([g for g in df_imputados["Genérica_GASTO"].dropna().unique().tolist() if str(g).strip()])
-            estados_disp = ["Todos los estados"] + sorted([e for e in df_imputados["Estado_GASTO"].dropna().unique().tolist() if str(e).strip()])
-
-            def limpiar_imputados():
-                st.session_state.f_etapa_imp = "Todas las etapas"
-                st.session_state.f_gen_imp = "Todas las genéricas"
-                st.session_state.f_est_imp = "Todos los estados"
-                st.session_state.f_txt_imp = ""
-
-            i1, i2, i3 = st.columns([1.2, 1.0, 1.0])
-            with i1:
-                sel_etapa_i = st.selectbox("Etapa en GASTO", etapas_disp, key="f_etapa_imp")
-            with i2:
-                sel_gen_i = st.selectbox("Genérica / Rubro GASTO", gens_disp, key="f_gen_imp")
-            with i3:
-                sel_est_i = st.selectbox("Estado GASTO", estados_disp, key="f_est_imp")
-
-            ib_txt, ib_limp = st.columns([5.2, 0.85])
-            with ib_txt:
-                filtro_txt_i = st.text_input(
-                    "Buscar en Imputados",
-                    placeholder="🔎 Buscar en Imputados: ej. 'SIAF 3540', '2026-E01...', 'OS 930', persona o asunto...",
-                    key="f_txt_imp",
-                    label_visibility="collapsed"
-                )
-            with ib_limp:
-                st.button("🧹 Limpiar", on_click=limpiar_imputados, use_container_width=True, key="btn_limp_imp")
-                
-
-            df_imp_view = df_imputados.copy()
-            if sel_etapa_i != "Todas las etapas":
-                df_imp_view = df_imp_view[df_imp_view["Etapa_GASTO"] == sel_etapa_i]
-            if sel_gen_i != "Todas las genéricas":
-                df_imp_view = df_imp_view[df_imp_view["Genérica_GASTO"] == sel_gen_i]
-            if sel_est_i != "Todos los estados":
-                df_imp_view = df_imp_view[df_imp_view["Estado_GASTO"] == sel_est_i]
-            CAMPOS_IMP_LABELS = {
-                "Número de registro": "Expediente",
-                "SIAF": "SIAF",
-                "OS": "OS",
-                "Persona_GASTO": "Proveedor/Comisionado",
-                "Ubicación Persona": "Ubicación Persona",
-                "Ubicación Área": "Ubicación Área",
-                "Asunto": "Asunto",
-                "Observación": "Observación",
-                "Expedientes_Relacionados": "Relacionado"
-            }
-            df_imp_view, hay_busq_i = filtrar_y_marcar_coincidencia(df_imp_view, filtro_txt_i, CAMPOS_IMP_LABELS)
-
-            df_imp_view["_Prio_Imp"] = df_imp_view["Estado_GASTO"].apply(
-                lambda x: 0 if "POR DEVENGAR" in str(x).upper() else 1
-            )
-            df_imp_view = df_imp_view.sort_values(
-                by=["_Prio_Imp", "Fecha_Creacion_DT", "Número de registro"],
-                ascending=[True, False, False],
-                na_position="last"
-            ).drop(columns=["_Prio_Imp"])
-
-            df_imp_view["Fecha de creación"] = df_imp_view["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna(
-                df_imp_view.get("Fecha de creación", "").fillna("").astype(str)
-            )
-            st.caption(f"Mostrando **{len(df_imp_view):,}** expedientes imputados en GASTO y sus vínculos entre etapas.")
-
-            cols_imp_show = [
-                "Número de registro", "Fecha de creación", "Etapa_GASTO", "💰 Importe Clave",
-                "SIAF", "OS", "Persona_GASTO", "Genérica_GASTO", "Estado_GASTO",
-                "🔍 Coincidencia", "Asunto", "Expedientes_Relacionados"
-            ]
-            cols_imp_show = [c for c in cols_imp_show if c in df_imp_view.columns and (c != "🔍 Coincidencia" or hay_busq_i)]
-
-            def estilo_estado_gasto(val):
-                v = str(val).upper()
-                if "RENDICIONES POR PAGAR" in v:
-                    return "color: #DC2626; font-weight: 700;"
-                if "RENDICIONES PAGADAS" in v or ("DEVENGADO" in v and "POR" not in v):
-                    return "color: #059669; font-weight: 700;"
-                if "POR DEVENGAR" in v or "PENDIENTE" in v:
-                    return "color: #D97706; font-weight: 700;"
-                return "font-weight: 600;"
-
-            def estilo_importe_clave(val):
-                v = str(val)
-                if "Rendición:" in v and "Devengue:" not in v:
-                    return "color: #DC2626; font-weight: 800; white-space: nowrap !important;"
-                if "Rendición:" in v and "Devengue:" in v:
-                    return "color: #B91C1C; font-weight: 800; white-space: nowrap !important;"
-                return "color: #0F172A; font-weight: 700; white-space: nowrap !important;"
-
-            styler_imp = (
-                df_imp_view[cols_imp_show].style
-                .map(estilo_estado_gasto, subset=["Estado_GASTO"] if "Estado_GASTO" in cols_imp_show else [])
-                .map(estilo_importe_clave, subset=["💰 Importe Clave"] if "💰 Importe Clave" in cols_imp_show else [])
-                .set_table_styles([
-                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem"), ("table-layout", "auto")]},
-                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
-                    {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "normal")]},
-                    {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
-                    {"selector": "td:nth-child(4)", "props": [("white-space", "nowrap !important"), ("font-weight", "700"), ("color", "#0F172A")]},
-                    {"selector": "td:nth-child(5), td:nth-child(6)", "props": [("white-space", "nowrap !important")]},
-                    {"selector": "td:nth-last-child(2)", "props": [("min-width", "210px"), ("max-width", "350px")]},
-                    {"selector": "td:last-child", "props": [("min-width", "220px"), ("max-width", "380px"), ("color", "#1E40AF")]}
-                ])
-            )
-            html_imp = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_imp.hide(axis='index').to_html()}</div>"
-            st.markdown(html_imp, unsafe_allow_html=True)  
-
-    if t_anulados is not None:
-        if df_anul_siged.empty:
-            st.info("No se encontraron expedientes de la hoja ANULADOS dentro de SIGED_Consolidado.")
-        else:
-            df_an_v = df_anul_siged.copy()
-            # Cruzar columnas adicionales de la hoja ANULADOS (ej. Motivo / Observación) si existen
-            if not df_anul_hoja.empty and len(df_anul_hoja.columns) > 1:
-                col_a0 = df_anul_hoja.columns[0]
-                df_a_extra = df_anul_hoja.copy()
-                df_a_extra["_cod_a"] = df_a_extra[col_a0].astype(str).str.strip().str.upper()
-                cols_extra = [c for c in df_anul_hoja.columns[1:] if str(c).strip()]
-                if cols_extra:
-                    df_a_extra["Motivo_ANULADOS"] = df_a_extra[cols_extra].fillna("").astype(str).agg(" | ".join, axis=1).str.strip(" |")
-                    mapa_mot_a = df_a_extra.drop_duplicates("_cod_a").set_index("_cod_a")["Motivo_ANULADOS"].to_dict()
-                    df_an_v["Motivo / Nota (ANULADOS)"] = df_an_v["Número de registro"].map(mapa_mot_a).fillna("")
-
-            a1, a2 = st.columns([1.0, 1.3])
-            with a1:
-                sel_area_a = st.selectbox("Área", ["Todas"] + sorted([x for x in df_an_v["Área"].dropna().unique() if str(x).strip()]), key="f_area_anul")
-            with a2:
-                sel_tg_a = st.selectbox("Concepto / Gestión", ["Todos"] + sorted([x for x in df_an_v["TIPO_GESTION"].dropna().unique() if str(x).strip()]), key="f_tg_anul")
-
-            ab_txt, ab_limp = st.columns([5.2, 0.85])
-            with ab_txt:
-                txt_busq_a = st.text_input("Buscar en Anulados", placeholder="🔎 Buscar en Anulados: expediente, asunto, ubicación o motivo...", key="f_txt_anul", label_visibility="collapsed")
-            with ab_limp:
-                if st.button("🧹 Limpiar", key="btn_limp_anul", use_container_width=True):
-                    for k in ["f_area_anul", "f_tg_anul", "f_txt_anul"]:
-                        st.session_state.pop(k, None)
-                    st.rerun()
-
-            if sel_area_a != "Todas":
-                df_an_v = df_an_v[df_an_v["Área"] == sel_area_a]
-            if sel_tg_a != "Todos":
-                df_an_v = df_an_v[df_an_v["TIPO_GESTION"] == sel_tg_a]
-            if txt_busq_a and txt_busq_a.strip():
-                t_a = txt_busq_a.strip().lower()
-                blob_a = df_an_v.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
-                df_an_v = df_an_v[blob_a.str.contains(re.escape(t_a), na=False)]
-
-
-            df_an_v = df_an_v.sort_values(by=["Fecha_Creacion_DT", "Número de registro"], ascending=[False, False], na_position="last")
-            df_an_v["Fecha de creación"] = df_an_v["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna(df_an_v.get("Fecha de creación", "").fillna("").astype(str))
-
-            cols_a_show = [
-                "Número de registro", "Fecha de creación", "Área", "TIPO_GESTION",
-                "Motivo / Nota (ANULADOS)", "Asunto", "Observación", "Ubicación Área", "Ubicación Persona"
-            ]
-            cols_a_show = [c for c in cols_a_show if c in df_an_v.columns]
-
-            st.caption(f"Mostrando **{len(df_an_v):,}** expedientes anulados (cruzados entre hoja ANULADOS y SIGED).")
-            styler_a = (
-                df_an_v[cols_a_show].style
-                .set_table_styles([
-                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
-                    {"selector": "th", "props": [("background-color", "#FEF2F2"), ("color", "#991B1B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid #FCA5A5"), ("text-align", "left !important"), ("white-space", "nowrap")]},
-                    {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important")]},
-                    {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
-                    {"selector": "td:nth-child(5), td:nth-child(6)", "props": [("min-width", "200px"), ("max-width", "350px")]}
-                ])
-            )
-            st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_a.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+                    st.warning(f"No se encontraron expedientes que coincidan con «{q_tg.strip()}».")
+            else:
+                df_tg_filt = df_tg_univ.copy()
     
-    
-    if t_bandeja is not None:
-        opciones_mes_g = construir_opciones_mes(df_pend_gasto)
-        if "f_rubro_g" not in st.session_state:
-            st.session_state.f_rubro_g = "Todos de GASTO"
-        if "f_mes_g" not in st.session_state or st.session_state.f_mes_g not in opciones_mes_g:
-            st.session_state.f_mes_g = "Todos los meses"
-
-        opciones_dia_g = construir_opciones_dia(df_pend_gasto, st.session_state.f_mes_g)
-        if "f_fec_g" not in st.session_state or st.session_state.f_fec_g not in opciones_dia_g:
-            st.session_state.f_fec_g = "Todas las fechas"
-        if "f_orig_g" not in st.session_state:
-            st.session_state.f_orig_g = "Todas las áreas"
-
-        def limpiar_bandeja_gasto():
-            st.session_state.f_rubro_g = "Todos de GASTO"
-            st.session_state.f_mes_g = "Todos los meses"
-            st.session_state.f_fec_g = "Todas las fechas"
-            st.session_state.f_orig_g = "Todas las áreas"
-            st.session_state.f_txt_g = ""
-
-        def on_change_mes_g():
-            st.session_state.f_fec_g = "Todas las fechas"
-
-        def on_change_dia_g():
-            fec = st.session_state.f_fec_g
-            if fec != "Todas las fechas" and len(fec) == 10:
-                st.session_state.f_mes_g = fec[3:]
-
-        b1, b2, b3, b4 = st.columns([1.35, 0.95, 0.95, 1.05])
-        with b1:
-            f_rubro = st.selectbox("Concepto / Trámite", ["Todos de GASTO"] + rubros_gasto, key="f_rubro_g")
-        with b2:
-            sel_mes_g = st.selectbox("Mes", opciones_mes_g, key="f_mes_g", on_change=on_change_mes_g)
-        with b3:
-            opciones_dia_g = construir_opciones_dia(df_pend_gasto, sel_mes_g)
-            sel_fec_g = st.selectbox("Fecha", opciones_dia_g, key="f_fec_g", on_change=on_change_dia_g)
-        with b4:
-            sel_orig_g = st.selectbox("Área / Flujo", opciones_origen, key="f_orig_g")
-
-        gb_txt, gb_limp = st.columns([5.2, 0.85])
-        with gb_txt:
-            filtro_txt_g = st.text_input(
-                "Buscar en Por Imputar",
-                placeholder="🔎 Buscar en Por Imputar: ej. 'SIAF 5296', '2026-I01...', nombre o palabra del asunto...",
-                key="f_txt_g",
-                label_visibility="collapsed"
-            )
-        with gb_limp:
-            st.button("🧹 Limpiar", on_click=limpiar_bandeja_gasto, use_container_width=True, key="btn_limp_g")
-
-
-        df_b = df_pend_gasto.copy()
-        df_b["_orden_tg"] = pd.to_numeric(df_b["TIPO_GESTION"].astype(str).str.extract(r"^(\d+)")[0], errors="coerce").fillna(9999)
-        df_b = df_b.sort_values(by=["_orden_tg", "Número de registro"])
-
-        if f_rubro != "Todos de GASTO":
-            df_b = df_b[df_b["TIPO_GESTION"] == f_rubro]
-        df_b = aplicar_filtro_mes_dia(df_b, sel_mes_g, sel_fec_g)
-        df_b = aplicar_filtro_origen(df_b, sel_orig_g)
-
-        CAMPOS_PG_LABELS = {
-            "Número de registro": "Expediente",
-            "TIPO_GESTION": "Rubro",
-            "Asunto": "Asunto",
-            "Observación": "Observación",
-            "Ubicación Área": "Ubicación Área",
-            "Ubicación Persona": "Ubicación Persona",
-            "Sugerencia_GASTO": "Sugerencia GASTO"
-        }
-        df_b, hay_busq_g = filtrar_y_marcar_coincidencia(df_b, filtro_txt_g, CAMPOS_PG_LABELS)
-        if df_b.empty:
-            st.success("🎉 ¡Cero expedientes pendientes para los filtros seleccionados!")
-        else:
-            df_b_show = df_b.copy()
-            if "Administrado" in df_b_show.columns:
-                adm_s = (
-                    df_b_show["Administrado"]
-                    .fillna("")
-                    .astype(str)
-                    .str.replace(r"\s*\([^)]*\)", "", regex=True)
-                    .str.strip()
-                )
-                mask_adm = (~adm_s.isin(["", "0", "nan", "None", "-"])) & (
-                    df_b_show["Número de registro"].astype(str).str.contains("-E", case=False, na=False) | (adm_s != "")
-                )
-                df_b_show.loc[mask_adm, "Asunto"] = (
-                    df_b_show.loc[mask_adm, "Asunto"].fillna("").astype(str).str.strip()
-                    + " — " + adm_s[mask_adm]
-                )
-            df_b_show["TIPO_GESTION"] = df_b_show["TIPO_GESTION"].astype(str).str.replace(r"^(\d+)\.\s*", r"\1 | ", regex=True)
-            df_b_show["Fecha de creación"] = df_b_show["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna("")
-            cols_ver = ["Número de registro", "Fecha de creación", "Área", "TIPO_GESTION", "🔍 Coincidencia", "Asunto", "Ubicación Área", "Ubicación Persona", "Sugerencia_GASTO"]
-            cols_ver = [c for c in cols_ver if c in df_b_show.columns and (c != "🔍 Coincidencia" or hay_busq_g)]            
-            styler_b = (
-                df_b_show[cols_ver].style
-                .set_table_styles([
-                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
-                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
-                    {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top")]},
-                    {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("min-width", "160px"), ("max-width", "320px"), ("white-space", "normal !important")]},
-                    {"selector": "th:nth-child(8), td:nth-child(8)", "props": [("min-width", "160px"), ("max-width", "280px"), ("white-space", "normal !important")]}
-                ])
-            )
-            html_b = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_b.hide(axis='index').to_html()}</div>"
-            st.markdown(html_b, unsafe_allow_html=True)
-            
-
-
-    if t_diario is not None:
-        tipos_disp = ["Todos los demás"] + sorted(df_otros_siged["TIPO_GESTION"].dropna().astype(str).unique().tolist())
-        opciones_mes_o = construir_opciones_mes(df_otros_siged)
-
-        if "f_tipo_o" not in st.session_state or st.session_state.f_tipo_o not in tipos_disp:
-            st.session_state.f_tipo_o = "Todos los demás"
-        if "f_mes_o" not in st.session_state or st.session_state.f_mes_o not in opciones_mes_o:
-            st.session_state.f_mes_o = "Todos los meses"
-
-        opciones_dia_o = construir_opciones_dia(df_otros_siged, st.session_state.f_mes_o)
-        fec_default_o = opciones_dia_o[1] if len(opciones_dia_o) > 1 else "Todas las fechas"
-
-        if "f_fec_o" not in st.session_state or st.session_state.f_fec_o not in opciones_dia_o:
-            st.session_state.f_fec_o = fec_default_o
-        if "f_orig_o" not in st.session_state:
-            st.session_state.f_orig_o = "Todas las áreas"
-
-        def limpiar_explorador_otros():
-            st.session_state.f_tipo_o = "Todos los demás"
-            st.session_state.f_mes_o = "Todos los meses"
-            st.session_state.f_fec_o = fec_default_o
-            st.session_state.f_orig_o = "Todas las áreas"
-            st.session_state.f_txt_o = ""
-            
-        def on_change_mes_o():
-            st.session_state.f_fec_o = "Todas las fechas"
-
-        def on_change_dia_o():
-            fec = st.session_state.f_fec_o
-            if fec != "Todas las fechas" and len(fec) == 10:
-                st.session_state.f_mes_o = fec[3:]
-
-        f1, f2, f3, f4 = st.columns([1.35, 0.95, 0.95, 1.05])
-        with f1:
-            f_tipo_otro = st.selectbox("Concepto / TIPO_GESTION", tipos_disp, key="f_tipo_o")
-        with f2:
-            sel_mes_o = st.selectbox("Mes", opciones_mes_o, key="f_mes_o", on_change=on_change_mes_o)
-        with f3:
-            opciones_dia_o = construir_opciones_dia(df_otros_siged, sel_mes_o)
-            sel_fec_o = st.selectbox("Fecha", opciones_dia_o, key="f_fec_o", on_change=on_change_dia_o)
-        with f4:
-            sel_orig_o = st.selectbox("Área / Flujo", opciones_origen, key="f_orig_o")
-
-        ob_txt, ob_limp = st.columns([5.2, 0.85])
-        with ob_txt:
-            filtro_txt_o = st.text_input(
-                "Buscar en Otros / Diario",
-                placeholder="🔎 Buscar en Otros / Diario: ej. '2026-E01...', 'PAC', 'VACACIONES', 'SEDAPAL', ubicación o asunto...",
-                key="f_txt_o",
-                label_visibility="collapsed"
-            )
-        with ob_limp:
-            st.button("🧹 Limpiar", on_click=limpiar_explorador_otros, use_container_width=True, key="btn_limp_o")
-
-
-        df_d = df_otros_siged.copy()
-        if f_tipo_otro != "Todos los demás":
-            df_d = df_d[df_d["TIPO_GESTION"] == f_tipo_otro]
-        df_d = aplicar_filtro_mes_dia(df_d, sel_mes_o, sel_fec_o)
-        df_d = aplicar_filtro_origen(df_d, sel_orig_o)
-
-
-        CAMPOS_OT_LABELS = {
-            "Número de registro": "Expediente",
-            "TIPO_GESTION": "Concepto",
-            "Asunto": "Asunto",
-            "Observación": "Observación",
-            "Ubicación Área": "Ubicación Área",
-            "Ubicación Persona": "Ubicación Persona",
-            "Administrado": "Administrado"
-        }
-        df_d, hay_busq_o = filtrar_y_marcar_coincidencia(df_d, filtro_txt_o, CAMPOS_OT_LABELS)
-        
-
-        df_d["_orden_tg"] = pd.to_numeric(df_d["TIPO_GESTION"].astype(str).str.extract(r"^(\d+)")[0], errors="coerce").fillna(9999)
-        df_d = df_d.sort_values(by=["Fecha_Creacion_DT", "_orden_tg", "Número de registro"], ascending=[False, True, True])
-
-        if df_d.empty:
-            st.info("No ingresaron expedientes de estas categorías para los filtros seleccionados.")
-        else:
-            st.caption(f"Mostrando **{len(df_d)}** expedientes encontrados.")
-            df_d_show = df_d.copy()
-            df_d_show["TIPO_GESTION"] = df_d_show["TIPO_GESTION"].astype(str).str.replace(r"^(\d+)\.\s*", r"\1 | ", regex=True)
-            df_d_show["Fecha de creación"] = df_d_show["Fecha_Creacion_DT"].dt.strftime("%d/%m/%Y").fillna("")
-            cols_ver_d = ["Número de registro", "Fecha de creación", "Área", "TIPO_GESTION", "🔍 Coincidencia", "Asunto", "Ubicación Área", "Ubicación Persona"]
-            cols_ver_d = [c for c in cols_ver_d if c in df_d_show.columns and (c != "🔍 Coincidencia" or hay_busq_o)]
-            styler_d = (
-                df_d_show[cols_ver_d].style
-                .set_table_styles([
-                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
-                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
-                    {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top")]},
-                    {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("min-width", "160px"), ("max-width", "340px"), ("white-space", "normal !important")]}
-                ])
-            )
-            html_d = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_d.hide(axis='index').to_html()}</div>"
-            st.markdown(html_d, unsafe_allow_html=True)
-
-    
-    if t_gestion is not None:
-        def limpiar_busq_gestion():
-            st.session_state.f_txt_gestion = ""
-
-        tg_txt, tg_limp = st.columns([5.2, 0.85])
-        with tg_txt:
-            q_tg = st.text_input(
-                "Buscar estadística por Tipo de Gestión",
-                placeholder="🔎 Buscar estadística por Tipo de Gestión: ej. nombre de persona, SIAF, OS, proveedor o palabra clave...",
-                key="f_txt_gestion",
-                label_visibility="collapsed"
-            )
-        with tg_limp:
-            st.button("🧹 Limpiar", on_click=limpiar_busq_gestion, use_container_width=True, key="btn_limp_tg")
-
-        df_tg_dre = df_siged.drop_duplicates(subset=["Número de registro"]).copy()
-        exps_en_dre = set(df_tg_dre["Número de registro"])
-
-        # Incorporar los expedientes de UA (Imputados + Por Imputar) que no están en DRE/SDEM/SRT para cuadrar el Total Universo (5,824)
-        lotes_ua_tg = []
-        if not df_imputados.empty:
-            df_imp_ua_extra = df_imputados[~df_imputados["Número de registro"].isin(exps_en_dre)].drop_duplicates(subset=["Número de registro"]).copy()
-            if not df_imp_ua_extra.empty:
-                def _clasif_ua_row(r):
-                    tg_orig = str(r.get("TIPO_GESTION", "")).strip()
-                    if tg_orig and tg_orig not in ["IMPUTADO EN GASTO", "81. TÉCNICO RESIDUAL", ""]:
-                        return tg_orig if "(UA)" in tg_orig else f"{tg_orig} (UA)"
-                    tg_calc, _ = clasificar_tipo_gestion(r)
-                    if tg_calc == "01. PASAJES" or "pasaje" in str(r.get("Genérica_GASTO", "")).lower() or "vuelo" in str(r.get("Genérica_GASTO", "")).lower():
-                        return "01. PASAJES (DEVENGUE UA)"
-                    return f"{tg_calc} (UA)"
-                df_imp_ua_extra["TIPO_GESTION"] = df_imp_ua_extra.apply(_clasif_ua_row, axis=1)
-                lotes_ua_tg.append(df_imp_ua_extra)
-                exps_en_dre.update(df_imp_ua_extra["Número de registro"])
-
-        if not df_pend_gasto.empty:
-            df_pg_ua_extra = df_pend_gasto[~df_pend_gasto["Número de registro"].isin(exps_en_dre)].drop_duplicates(subset=["Número de registro"]).copy()
-            if not df_pg_ua_extra.empty:
-                df_pg_ua_extra["TIPO_GESTION"] = df_pg_ua_extra["TIPO_GESTION"].apply(
-                    lambda x: x if "(UA)" in str(x) else f"{x} (UA)"
-                )
-                lotes_ua_tg.append(df_pg_ua_extra)
-
-        df_tg_univ = pd.concat([df_tg_dre] + lotes_ua_tg, ignore_index=True).drop_duplicates(subset=["Número de registro"])
-
-        if not df_imputados.empty:
-            mapa_imp_tg = df_imputados.drop_duplicates(subset=["Número de registro"]).set_index("Número de registro")[
-                ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Estado_GASTO", "💰 Importe Clave", "Expedientes_Relacionados"]
-            ].to_dict(orient="index")
-            for col_imp_extra in ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Estado_GASTO", "💰 Importe Clave", "Expedientes_Relacionados"]:
-                df_tg_univ[col_imp_extra] = df_tg_univ["Número de registro"].map(
-                    lambda x, c=col_imp_extra: mapa_imp_tg.get(x, {}).get(c, "")
-                )
-        else:
-            for col_imp_extra in ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Estado_GASTO", "💰 Importe Clave", "Expedientes_Relacionados"]:
-                df_tg_univ[col_imp_extra] = ""
-
-        mapa_sug_pg = {}
-        if not df_pend_gasto.empty and "Sugerencia_GASTO" in df_pend_gasto.columns:
-            mapa_sug_pg = df_pend_gasto.drop_duplicates(subset=["Número de registro"]).set_index("Número de registro")["Sugerencia_GASTO"].to_dict()
-        df_tg_univ["_Sug_PG"] = df_tg_univ["Número de registro"].map(lambda x: mapa_sug_pg.get(x, ""))
-
-        hay_filtro_tg = bool(q_tg and q_tg.strip())
-        if hay_filtro_tg:
-            grupos_campos_tg = {
-                "Expediente": ["Número de registro"],
-                "Asunto": ["Asunto"],
-                "Propietario / Ubicación": ["Ubicación Persona", "Ubicación Área"],
-                "Observación": ["Observación"],
-                "Administrado": ["Administrado"],
-                "Trazabilidad GASTO": ["Persona_GASTO", "SIAF", "OS", "Etapa_GASTO", "Expedientes_Relacionados"]
-            }
-            df_tg_filt, _, modo_tg = buscar_universal_google(df_tg_univ, q_tg, grupos_campos_tg)
             if not df_tg_filt.empty:
-                st.caption(f"📊 Estadística y Brief Documental ({modo_tg}) para *«{q_tg.strip()}»*: **{len(df_tg_filt):,}** expedientes únicos encontrados (ordenados por relevancia).")
-            else:
-                st.warning(f"No se encontraron expedientes que coincidan con «{q_tg.strip()}».")
-        else:
-            df_tg_filt = df_tg_univ.copy()
-
-        if not df_tg_filt.empty:
-            df_tg_filt["_Es_Imp"] = df_tg_filt["Número de registro"].isin(exps_gasto_set).astype(int)
-            df_tg_filt["_Es_SinImp"] = (~df_tg_filt["Número de registro"].isin(exps_gasto_set)).astype(int)
-
-            if hay_filtro_tg:
-                def _esc_html(s):
-                    return str(s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-                def _formatear_item_brief(r):
-                    cod = _esc_html(r.get("Número de registro", ""))
-                    fec = r["Fecha_Creacion_DT"].strftime("%d/%m/%Y") if pd.notna(r.get("Fecha_Creacion_DT")) else str(r.get("Fecha de creación", "")).strip()
-                    fec = _esc_html(fec if fec else "Sin fecha")
-                    asunto = _esc_html(str(r.get("Asunto", "")).strip())
-                    u_area = str(r.get("Ubicación Área", "")).strip()
-                    u_pers = str(r.get("Ubicación Persona", "")).strip()
-                    tenedor = _esc_html(f"{u_area} - {u_pers}".strip(" -") if (u_area or u_pers) else "Sin ubicación")
-                    donde = _esc_html(str(r.get("_Donde", "")).strip())
-                    exps_pg_set = set(df_pend_gasto["Número de registro"]) if not df_pend_gasto.empty else set()
-                    badge_bandeja = ""
-                    if r.get("_Es_Imp") != 1:
-                        cod_raw = str(r.get("Número de registro", "")).strip().upper()
-                        if cod_raw in exps_anul_siged:
-                            badge_bandeja = " <span style='background:#FEE2E2; color:#991B1B; padding:1px 6px; border-radius:6px; font-weight:700; font-size:0.75rem;'>🚫 Anulados</span>"
-                        elif cod_raw in exps_pg_set:
-                            badge_bandeja = " <span style='background:#FEF3C7; color:#92400E; padding:1px 6px; border-radius:6px; font-weight:700; font-size:0.75rem;'>🆕 Por Imputar</span>"
+                df_tg_filt["_Es_Imp"] = df_tg_filt["Número de registro"].isin(exps_gasto_set).astype(int)
+                df_tg_filt["_Es_SinImp"] = (~df_tg_filt["Número de registro"].isin(exps_gasto_set)).astype(int)
+    
+                if hay_filtro_tg:
+                    def _esc_html(s):
+                        return str(s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    
+                    def _formatear_item_brief(r):
+                        cod = _esc_html(r.get("Número de registro", ""))
+                        fec = r["Fecha_Creacion_DT"].strftime("%d/%m/%Y") if pd.notna(r.get("Fecha_Creacion_DT")) else str(r.get("Fecha de creación", "")).strip()
+                        fec = _esc_html(fec if fec else "Sin fecha")
+                        asunto = _esc_html(str(r.get("Asunto", "")).strip())
+                        u_area = str(r.get("Ubicación Área", "")).strip()
+                        u_pers = str(r.get("Ubicación Persona", "")).strip()
+                        tenedor = _esc_html(f"{u_area} - {u_pers}".strip(" -") if (u_area or u_pers) else "Sin ubicación")
+                        donde = _esc_html(str(r.get("_Donde", "")).strip())
+                        exps_pg_set = set(df_pend_gasto["Número de registro"]) if not df_pend_gasto.empty else set()
+                        badge_bandeja = ""
+                        if r.get("_Es_Imp") != 1:
+                            cod_raw = str(r.get("Número de registro", "")).strip().upper()
+                            if cod_raw in exps_anul_siged:
+                                badge_bandeja = " <span style='background:#FEE2E2; color:#991B1B; padding:1px 6px; border-radius:6px; font-weight:700; font-size:0.75rem;'>🚫 Anulados</span>"
+                            elif cod_raw in exps_pg_set:
+                                badge_bandeja = " <span style='background:#FEF3C7; color:#92400E; padding:1px 6px; border-radius:6px; font-weight:700; font-size:0.75rem;'>🆕 Por Imputar</span>"
+                            else:
+                                badge_bandeja = " <span style='background:#E0E7FF; color:#3730A3; padding:1px 6px; border-radius:6px; font-weight:700; font-size:0.75rem;'>📅 Otros / Técnico</span>"
+    
+                        trazas = []
+                        if r.get("_Es_Imp") == 1:
+                            etp = str(r.get("Etapa_GASTO", "")).strip()
+                            est_g = str(r.get("Estado_GASTO", "")).strip()
+                            imp_c = str(r.get("💰 Importe Clave", "")).strip()
+                            siaf_c = str(r.get("SIAF", "")).strip()
+                            os_c = str(r.get("OS", "")).strip()
+                            rels_c = str(r.get("Expedientes_Relacionados", "")).strip()
+                            partes_g = [x for x in [etp, est_g, imp_c, f"SIAF {siaf_c}" if siaf_c else "", os_c] if x]
+                            if partes_g:
+                                trazas.append("GASTO: " + " | ".join(partes_g))
+                            if rels_c and rels_c != "Sin otros expedientes en fila":
+                                trazas.append(f"Vínculos: {rels_c}")
                         else:
-                            badge_bandeja = " <span style='background:#E0E7FF; color:#3730A3; padding:1px 6px; border-radius:6px; font-weight:700; font-size:0.75rem;'>📅 Otros / Técnico</span>"
-
-                    trazas = []
-                    if r.get("_Es_Imp") == 1:
-                        etp = str(r.get("Etapa_GASTO", "")).strip()
-                        est_g = str(r.get("Estado_GASTO", "")).strip()
-                        imp_c = str(r.get("💰 Importe Clave", "")).strip()
-                        siaf_c = str(r.get("SIAF", "")).strip()
-                        os_c = str(r.get("OS", "")).strip()
-                        rels_c = str(r.get("Expedientes_Relacionados", "")).strip()
-                        partes_g = [x for x in [etp, est_g, imp_c, f"SIAF {siaf_c}" if siaf_c else "", os_c] if x]
-                        if partes_g:
-                            trazas.append("GASTO: " + " | ".join(partes_g))
-                        if rels_c and rels_c != "Sin otros expedientes en fila":
-                            trazas.append(f"Vínculos: {rels_c}")
-                    else:
-                        sug = str(r.get("_Sug_PG", "")).strip()
-                        if sug and sug != "🆕 Nuevo registro para GASTO":
-                            trazas.append(sug)
-
-                    obs_s = str(r.get("Observación", "")).strip()
-                    if obs_s and obs_s.lower() not in ["nan", "none", "-"]:
-                        trazas.append(f"Obs SIGED: {obs_s}")
-
-                    traza_txt = f" | <b>Trazabilidad:</b> {_esc_html(' ; '.join(trazas))}" if trazas else ""
-                    return (
-                        f"<div style='margin: 3px 0 5px 8px; line-height: 1.38;'>"
-                        f"• <b>{cod}</b>{badge_bandeja} ({fec} | <i>{asunto}</i> | <b>Lo tiene hoy:</b> {tenedor} | <b>Coincide en:</b> {donde}{traza_txt})"
-                        f"</div>"
-                    )
-
-                def construir_brief_grupo(sub_df):
-                    sub_ord = sub_df.sort_values(by=["Fecha_Creacion_DT", "Número de registro"], ascending=[False, False], na_position="last")
-                    imp_df = sub_ord[sub_ord["_Es_Imp"] == 1]
-                    sin_df = sub_ord[sub_ord["_Es_SinImp"] == 1]
-
-                    bloques = []
-                    if not imp_df.empty:
-                        items_imp = "".join(_formatear_item_brief(r) for _, r in imp_df.iterrows())
-                        bloques.append(f"<div style='color: #065F46; font-weight: 700; margin-bottom: 2px;'>✅ Imputados ({len(imp_df):,}):</div>{items_imp}")
-                    if not sin_df.empty:
-                        items_sin = "".join(_formatear_item_brief(r) for _, r in sin_df.iterrows())
-                        margen_top = "margin-top: 8px;" if bloques else ""
-                        bloques.append(f"<div style='color: #92400E; font-weight: 700; {margen_top} margin-bottom: 2px;'>🆕 Sin imputar ({len(sin_df):,}):</div>{items_sin}")
-                    return "".join(bloques)
-
-                res_tg = df_tg_filt.groupby("TIPO_GESTION", as_index=False).agg(
-                    Total_SIGED=("Número de registro", "count"),
-                    Imputados=("_Es_Imp", "sum"),
-                    Sin_Imputar=("_Es_SinImp", "sum")
-                ).sort_values("Total_SIGED", ascending=False)
-
-                mapa_det_tg = {
-                    tg: construir_brief_grupo(sub)
-                    for tg, sub in df_tg_filt.groupby("TIPO_GESTION")
-                }
-                res_tg["Detalle de Coincidencias (Brief Documental)"] = res_tg["TIPO_GESTION"].map(mapa_det_tg)
-
-                conteos_glob = df_tg_filt["_Donde"].value_counts()
-                resumen_global_donde = "<b>Resumen global de coincidencias:</b> " + " | ".join([f"{k}: {v:,}" for k, v in conteos_glob.items()])
-                tot_tg = pd.DataFrame([{
-                    "TIPO_GESTION": "TOTAL GENERAL",
-                    "Total_SIGED": int(res_tg["Total_SIGED"].sum()),
-                    "Imputados": int(res_tg["Imputados"].sum()),
-                    "Sin_Imputar": int(res_tg["Sin_Imputar"].sum()),
-                    "Detalle de Coincidencias (Brief Documental)": resumen_global_donde
-                }])
-            else:
-                res_tg = df_tg_filt.groupby("TIPO_GESTION", as_index=False).agg(
-                    Total_SIGED=("Número de registro", "count"),
-                    Imputados=("_Es_Imp", "sum"),
-                    Sin_Imputar=("_Es_SinImp", "sum")
-                ).sort_values("Total_SIGED", ascending=False)
-
-                tot_tg = pd.DataFrame([{
-                    "TIPO_GESTION": "TOTAL GENERAL",
-                    "Total_SIGED": int(res_tg["Total_SIGED"].sum()),
-                    "Imputados": int(res_tg["Imputados"].sum()),
-                    "Sin_Imputar": int(res_tg["Sin_Imputar"].sum())
-                }])
-
-            res_tg["Imputados"] = res_tg["Imputados"].astype(int)
-            res_tg["Sin_Imputar"] = res_tg["Sin_Imputar"].astype(int)
-            res_tg["_orden_num"] = pd.to_numeric(
-                res_tg["TIPO_GESTION"].astype(str).str.extract(r"^(\d+)")[0],
-                errors="coerce"
-            ).fillna(9999)
-            res_tg = res_tg.sort_values(
-                by=["_orden_num", "TIPO_GESTION"],
-                ascending=[True, True]
-            ).drop(columns=["_orden_num"])
-            res_tg["TIPO_GESTION"] = res_tg["TIPO_GESTION"].astype(str).str.replace(r"^(\d+)\.\s*", r"\1 | ", regex=True)
-            res_tg["Imputados"] = res_tg["Imputados"].astype(int)
-            res_tg["Sin_Imputar"] = res_tg["Sin_Imputar"].astype(int)
-            
-            res_tg_show = pd.concat([res_tg, tot_tg], ignore_index=True)
-
-
-            def estilo_fila_tg(row):
-                if str(row["TIPO_GESTION"]) == "TOTAL GENERAL":
-                    return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
-                return [""] * len(row)
-
-            styler_tg = (
-                res_tg_show.style
-                .format({"Total_SIGED": "{:,}", "Imputados": "{:,}", "Sin_Imputar": "{:,}"})
-                .apply(estilo_fila_tg, axis=1)
-                .set_table_styles([
-                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
-                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 12px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)")]},
-                    {"selector": "th:nth-child(1), td:nth-child(1)", "props": [("text-align", "left !important"), ("font-weight", "600"), ("white-space", "nowrap"), ("vertical-align", "top")]},
-                    {"selector": "th:nth-child(2), th:nth-child(3), th:nth-child(4), td:nth-child(2), td:nth-child(3), td:nth-child(4)", "props": [("text-align", "right !important"), ("font-weight", "600"), ("white-space", "nowrap"), ("vertical-align", "top")]},
-                    {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("text-align", "left !important"), ("white-space", "normal !important"), ("word-break", "normal"), ("min-width", "380px"), ("vertical-align", "top")]},
-                    {"selector": "td", "props": [("padding", "8px 12px"), ("border-bottom", "1px solid rgba(128,128,128,0.14)")]}
-                ])
-            )
-            st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_tg.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
-
-
-    # =========================================================================
-    # FUNCIONES AUXILIARES DE FECHA, DIRECCIÓN Y TRAZABILIDAD (HOJA 8 Y HOJA 12)
-    # =========================================================================
-    def limpiar_puntos_texto(df, cols):
-        df = df.copy()
-        for c in cols:
-            if c in df.columns:
-                df[c] = df[c].astype(str).apply(
-                    lambda s: re.sub(r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])", " ", s)
-                )
-        return df
-
-    RENOMBRAR_CABECERAS_WEB = {
-        "Fecha.Inicio": "Fecha Inicio",
-        "Fecha.Fin": "Fecha Fin",
-        "Exp.Solicitud": "Exp. Solicitud",
-        "Exp.Devengado": "Exp. Devengado",
-        "Exp.Rendición": "Exp. Rendición",
-        "Fecha.Devengue": "Fecha Devengue",
-        "Fecha.Proceso": "Fecha Proceso",
-        "Fech.PagoMEF": "Fecha Pago MEF",
-        "Estado.De.Retorno.Al.PIM": "Retorno PIM",
-        "SIGED.Ubicación": "Ubicación SIGED",
-        "Monto.USD": "Monto USD"
-    }
-
-    def formatear_cabeceras_ejecutivas(df):
-        return df.rename(columns={k: v for k, v in RENOMBRAR_CABECERAS_WEB.items() if k in df.columns})
-
-    def calcular_dias_habiles_desde(dt_fin):
-        if pd.isna(dt_fin):
-            return None
-        hoy_lima = pd.Timestamp.now(tz="America/Lima").date()
-        f_fin = dt_fin.date()
-        if hoy_lima <= f_fin:
-            return 0
-        return int(np.busday_count(f_fin, hoy_lima))
-
-    def ordenar_tabla_operativa(df, col_estado, col_fecha):
-        def _prio(row):
-            sit = str(row.get("Situación / Ajuste", ""))
-            est = str(row.get(col_estado, ""))
-            if sit.startswith("🚨") or est.startswith("🚨"):
-                return 0
-            if sit.startswith("⚠️"):
-                return 1
-            if sit.startswith("🔍"):
-                return 2
-            if "SOLICITADO" in est:
-                return 3
-            if "PROGRAMADO" in est:
-                return 4
-            return 5
-
-        df = df.copy()
-        df["_Prio_Op"] = df.apply(_prio, axis=1)
-        df = df.sort_values(
-            by=["_Prio_Op", col_fecha, "SIAF"],
-            ascending=[True, False, False],
-            na_position="last"
-        ).drop(columns=["_Prio_Op"])
-        return df
-
-
+                            sug = str(r.get("_Sug_PG", "")).strip()
+                            if sug and sug != "🆕 Nuevo registro para GASTO":
+                                trazas.append(sug)
     
-    def parsear_fecha_excel_str(serie):
-        return serie.apply(
-            lambda x: pd.to_datetime(x, unit="D", origin="1899-12-30")
-            if isinstance(x, (int, float)) and x > 20000
-            else pd.to_datetime(str(x).strip(), dayfirst=True, errors="coerce")
-        )
-
-    def formatear_mes_anio_gasto(serie_mes, serie_fecha_respaldo=None):
-        def _conv(val, fec_dt):
-            anio_str = str(fec_dt.year) if pd.notna(fec_dt) else str(datetime.now().year)
-            s = str(val).strip()
-            if s.endswith(".0"):
-                s = s[:-2]
-            if s.isdigit() and 1 <= int(s) <= 12:
-                return f"{int(s):02d}/{anio_str}"
-            if pd.notna(fec_dt):
-                return fec_dt.strftime("%m/%Y")
-            return s if s and s.lower() not in ["nan", "none", "sin mes"] else "Sin mes"
-
-        if serie_fecha_respaldo is not None:
-            return pd.Series([_conv(v, f) for v, f in zip(serie_mes, serie_fecha_respaldo)], index=serie_mes.index)
-        return serie_mes.apply(lambda v: _conv(v, pd.NaT))
-
+                        obs_s = str(r.get("Observación", "")).strip()
+                        if obs_s and obs_s.lower() not in ["nan", "none", "-"]:
+                            trazas.append(f"Obs SIGED: {obs_s}")
     
-    mapa_info_siged_all = {}
-    if not df_siged.empty and "Número de registro" in df_siged.columns:
-        for _, rs in df_siged.iterrows():
-            cod_s = str(rs.get("Número de registro", "")).strip().upper()
-            mapa_info_siged_all[cod_s] = {
-                "Area": str(rs.get("Área", "")).strip().upper(),
-                "Obs": str(rs.get("Observación", "")).strip(),
-                "Ubic": f"{rs.get('Ubicación Área', '')} ({rs.get('Ubicación Persona', '')})".strip(" ()")
-            }
-
-    df_ua_full = leer_hoja_segura("UA_Vuelos")
-    mapa_ua_full = {}
-    if not df_ua_full.empty and "Número de registro" in df_ua_full.columns:
-        for _, rua in df_ua_full.iterrows():
-            cod_u = str(rua.get("Número de registro", "")).strip().upper()
-            mapa_ua_full[cod_u] = {
-                "Asunto": str(rua.get("Asunto", "")).strip(),
-                "Ubic": f"{rua.get('Ubicación Área', '')} ({rua.get('Ubicación Persona', '')})".strip(" ()")
-            }
-
-    def resolver_direccion_fila(row, prioridad_cols):
-        # 1. Si algún expediente vinculado en SIGED tiene explícitamente SDEM o SRT, respetarlo
-        for col_e in prioridad_cols:
-            cod = str(row.get(col_e, "")).strip().upper()
-            if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Area"] in ["SDEM", "SRT"]:
-                return mapa_info_siged_all[cod]["Area"]
-        # 2. Regla presupuestal por Programa: APNOP = SDEM, PNSU = SRT
-        prog = str(row.get("Programa", "")).strip().upper()
-        if "APNOP" in prog:
-            return "SDEM"
-        if "PNSU" in prog or "082" in prog:
-            return "SRT"
-        # 3. Respaldo por área de creación en SIGED
-        for col_e in prioridad_cols:
-            cod = str(row.get(col_e, "")).strip().upper()
-            if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Area"] in ["DRE", "UA"]:
-                return mapa_info_siged_all[cod]["Area"]
-        return "DRE"
-
-
+                        traza_txt = f" | <b>Trazabilidad:</b> {_esc_html(' ; '.join(trazas))}" if trazas else ""
+                        return (
+                            f"<div style='margin: 3px 0 5px 8px; line-height: 1.38;'>"
+                            f"• <b>{cod}</b>{badge_bandeja} ({fec} | <i>{asunto}</i> | <b>Lo tiene hoy:</b> {tenedor} | <b>Coincide en:</b> {donde}{traza_txt})"
+                            f"</div>"
+                        )
     
-    if t_cuadre is not None:
-        if df_gasto is None or df_gasto.empty:
-            st.info("Carga o sincroniza la hoja GASTO para visualizar el Cuadre Mensual.")
-        else:
-            df_cg = df_gasto.copy()
-            for cn in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar", "Importe.Rendición", "Monto.Devuelto", "Monto.Pag.T6"]:
-                if cn not in df_cg.columns:
-                    df_cg[cn] = 0.0
-                df_cg[cn] = pd.to_numeric(df_cg[cn], errors="coerce").fillna(0.0)
-
-            mask_d0 = df_cg["Importe.Devengue"].abs() <= 0.001
-            df_cg.loc[mask_d0, "Importe.Devengue"] = df_cg.loc[mask_d0, "Monto.Dev."] + df_cg.loc[mask_d0, "Monto.Por.Devengar"]
-
-            for ct in ["Programa", "Fuente", "GASTO", "RENDICIÓN", "Mes.Devengue", "Mes.Proceso", "Genérica", "Persona", "SIAF", "OS", "Exp.Solicitud", "Exp.Devengado", "Exp.Rendición"]:
-                if ct not in df_cg.columns:
-                    df_cg[ct] = ""
-                df_cg[ct] = df_cg[ct].fillna("").astype(str).str.strip()
-
-            df_cg["Dirección"] = df_cg.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp.Solicitud"]), axis=1)
-
-            c_q1, c_q2, c_q3 = st.columns([1.0, 1.0, 1.2])
-            with c_q1:
-                sel_dir_q = st.selectbox("Dirección", ["Todas", "SRT", "SDEM", "DRE"], key="cuadre_dir")
-            with c_q2:
-                sel_fue_q = st.selectbox("Fuente", ["Todas", "RO", "RDR"], key="cuadre_fue")
-            with c_q3:
-                gens_q = ["Todas"] + sorted([g for g in df_cg["Genérica"].unique() if g and g.lower() not in ["nan", "none"]])
-                sel_gen_q = st.selectbox("Genérica / Rubro", gens_q, key="cuadre_gen")
-
-            if sel_dir_q != "Todas":
-                df_cg = df_cg[df_cg["Dirección"] == sel_dir_q]
-            if sel_fue_q != "Todas":
-                df_cg = df_cg[df_cg["Fuente"].str.upper() == sel_fue_q]
-            if sel_gen_q != "Todas":
-                df_cg = df_cg[df_cg["Genérica"] == sel_gen_q]
-
-            orden_meses_nom = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"]
-            mapa_num_mes = {f"{i:02d}": nom for i, nom in enumerate(orden_meses_nom, 1)}
-            mapa_num_mes.update({str(i): nom for i, nom in enumerate(orden_meses_nom, 1)})
-            mapa_num_mes.update({nom.lower(): nom for nom in orden_meses_nom})
-
-            def _normalizar_mes_nombre(val_m, val_f):
-                s = str(val_m or "").strip()
-                if s.endswith(".0"):
-                    s = s[:-2]
-                if "/" in s:
-                    p0 = s.split("/")[0].strip()
-                    if p0 in mapa_num_mes:
-                        return mapa_num_mes[p0]
-                if s.lower() in mapa_num_mes:
-                    return mapa_num_mes[s.lower()]
-                dt_f = parsear_fecha_excel_str(pd.Series([val_f])).iloc[0]
-                if pd.notna(dt_f):
-                    return orden_meses_nom[dt_f.month - 1]
-                return "Sin mes"
-
-            df_cg["_Mes_Dev_Nom"] = [_normalizar_mes_nombre(m, f) for m, f in zip(df_cg["Mes.Devengue"], df_cg.get("Fecha.Devengue", pd.Series("", index=df_cg.index)))]
-            df_cg["_Mes_Proc_Nom"] = [_normalizar_mes_nombre(m, f) for m, f in zip(df_cg["Mes.Proceso"], df_cg.get("Fecha.Proceso", pd.Series("", index=df_cg.index)))]
-
-            # Base MEF Mensual (2.3) para comparar ejecución real mes a mes
-            df_mef_c = df_mens.copy() if not df_mens.empty else pd.DataFrame()
-            if not df_mef_c.empty:
-                df_mef_c = df_mef_c[df_mef_c["Generica"].astype(str).str.startswith("2.3")]
-                if sel_dir_q in ["SRT", "SDEM"]:
-                    df_mef_c = df_mef_c[df_mef_c["Unidad"] == sel_dir_q]
-                if sel_fue_q != "Todas":
-                    df_mef_c = df_mef_c[df_mef_c["Fuente"] == sel_fue_q]
-
-            filas_cuadre = []
-            for mes_n in orden_meses_nom:
-                sub_d = df_cg[df_cg["_Mes_Dev_Nom"] == mes_n]
-                sub_r = df_cg[df_cg["_Mes_Proc_Nom"] == mes_n]
-
-                dev_ejec = sub_d[sub_d["GASTO"].str.upper() == "DEVENGADO"]["Importe.Devengue"].sum()
-                dev_proy = sub_d[sub_d["GASTO"].str.upper() != "DEVENGADO"]["Importe.Devengue"].sum()
-
-                rend_pag = sub_r[sub_r["RENDICIÓN"].str.upper().str.contains("PAGAD", na=False)]["Importe.Rendición"].sum()
-                rend_por_pag = sub_r[~sub_r["RENDICIÓN"].str.upper().str.contains("PAGAD", na=False)]["Importe.Rendición"].sum()
-
-                neto_ejec_gasto = dev_ejec + rend_pag
-                proy_total_gasto = neto_ejec_gasto + dev_proy + rend_por_pag
-                mef_dev_mes = df_mef_c[df_mef_c["Mes"] == mes_n]["Devengado"].sum() if not df_mef_c.empty else 0.0
-                dif_mef = neto_ejec_gasto - mef_dev_mes
-
-                filas_cuadre.append({
-                    "Mes": mes_n,
-                    "Devengado (GASTO)": dev_ejec,
-                    "Por Devengar (Proy.)": dev_proy,
-                    "Rend. Pagadas (T6)": rend_pag,
-                    "Rend. Por Pagar (Proy.)": rend_por_pag,
-                    "Neto Ejecutado GASTO": neto_ejec_gasto,
-                    "Proyectado Cierre GASTO": proy_total_gasto,
-                    "Devengado MEF (2.3)": mef_dev_mes,
-                    "Dif. (GASTO - MEF)": dif_mef
-                })
-
-            df_tab_c = pd.DataFrame(filas_cuadre)
-            tot_c_row = {"Mes": "TOTAL ANUAL"}
-            for col_num_c in df_tab_c.columns[1:]:
-                tot_c_row[col_num_c] = df_tab_c[col_num_c].sum()
-            df_tab_c = pd.concat([df_tab_c, pd.DataFrame([tot_c_row])], ignore_index=True)
-
-            def _fmt_c_cero(v, signo=False):
-                val = float(v)
-                if abs(val) < 0.005:
-                    return ""
-                return f"{val:+,.2f}" if signo else f"{val:,.2f}"
-
-            def _estilo_fila_cuadre(row):
-                if str(row["Mes"]) == "TOTAL ANUAL":
-                    return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
-                return [""] * len(row)
-
-            cols_mon_c = ["Devengado (GASTO)", "Por Devengar (Proy.)", "Rend. Pagadas (T6)", "Rend. Por Pagar (Proy.)", "Neto Ejecutado GASTO", "Proyectado Cierre GASTO", "Devengado MEF (2.3)"]
-            fmt_cuadre = {c: (lambda x: _fmt_c_cero(x, False)) for c in cols_mon_c}
-            fmt_cuadre["Dif. (GASTO - MEF)"] = lambda x: _fmt_c_cero(x, True)
-
-            styler_cuadre = (
-                df_tab_c.style
-                .format(fmt_cuadre)
-                .map(lambda v: "color: #DC2626; font-weight: 700;" if float(v) < -0.005 else "", subset=["Rend. Pagadas (T6)", "Rend. Por Pagar (Proy.)"])
-                .map(lambda v: "color: #DC2626; font-weight: 800;" if abs(float(v)) >= 0.01 else "color: #059669;", subset=["Dif. (GASTO - MEF)"])
-                .apply(_estilo_fila_cuadre, axis=1)
-                .set_table_styles([
-                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
-                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
-                    {"selector": "th:nth-child(n+2), td:nth-child(n+2)", "props": [("text-align", "right !important"), ("white-space", "nowrap"), ("font-weight", "600")]},
-                    {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
-                ])
-            )
-            st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 14px;'>{styler_cuadre.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
-            # =================================================================
-            # CRUCE AUTOMÁTICO SIAF POR SIAF: POWER BI OLAP vs GASTO
-            # =================================================================
-            df_pbi = leer_hoja_segura("SIAF_PowerBI")
-            if not df_pbi.empty and "expediente" in df_pbi.columns:
-                df_p = df_pbi.copy()
-                df_p["SIAF_Norm"] = df_p["expediente"].fillna("").astype(str).str.strip().str.replace(r"\.0$", "", regex=True).str.lstrip("0")
-                df_p = df_p[df_p["SIAF_Norm"] != ""].copy()
-
-                for c_num_p in ["Suma de Compromiso", "Suma de Devengado"]:
-                    if c_num_p not in df_p.columns:
-                        df_p[c_num_p] = 0.0
-                    df_p[c_num_p] = pd.to_numeric(df_p[c_num_p], errors="coerce").fillna(0.0)
-
-                def _dir_pbi(u_val):
-                    u_up = str(u_val or "").upper()
-                    if "APNOP" in u_up:
-                        return "SDEM"
-                    if "PP-082" in u_up or "082" in u_up:
-                        return "SRT"
-                    return "DRE"
-
-                df_p["Dirección_PBI"] = df_p["Unidad"].apply(_dir_pbi) if "Unidad" in df_p.columns else "DRE"
-                if sel_dir_q in ["SRT", "SDEM"]:
-                    df_p = df_p[df_p["Dirección_PBI"] == sel_dir_q]
-
-                dt_pbi = parsear_fecha_excel_str(df_p["fechaProceso"]) if "fechaProceso" in df_p.columns else pd.Series(pd.NaT, index=df_p.index)
-                df_p["_DT_PBI"] = dt_pbi
-                df_p["_Fec_PBI"] = dt_pbi.dt.strftime("%d/%m/%Y").fillna("")
-
-                # Agrupar Power BI por SIAF
-                grp_pbi = df_p.groupby("SIAF_Norm", as_index=False).agg(
-                    Unidad_PBI=("Dirección_PBI", "first"),
-                    Sec_PBI=("sec", "first") if "sec" in df_p.columns else ("Dirección_PBI", "first"),
-                    Ult_Fecha_PBI=("_Fec_PBI", "max"),
-                    Glosa_PBI=("Glosa", "first") if "Glosa" in df_p.columns else ("SIAF_Norm", "first"),
-                    Dev_Pos_PBI=("Suma de Devengado", lambda s: float(s[s > 0].sum())),
-                    Dev_Neg_PBI=("Suma de Devengado", lambda s: float(s[s < 0].sum())),
-                    Neto_Dev_PBI=("Suma de Devengado", "sum")
-                )
-
-                # Agrupar GASTO por SIAF (en el universo completo de df_gasto para evitar falsos "no hallados")
-                df_g_all = df_gasto.copy()
-                for cn_g in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar", "Importe.Rendición"]:
-                    if cn_g not in df_g_all.columns:
-                        df_g_all[cn_g] = 0.0
-                    df_g_all[cn_g] = pd.to_numeric(df_g_all[cn_g], errors="coerce").fillna(0.0)
-                m_g0 = df_g_all["Importe.Devengue"].abs() <= 0.001
-                df_g_all.loc[m_g0, "Importe.Devengue"] = df_g_all.loc[m_g0, "Monto.Dev."] + df_g_all.loc[m_g0, "Monto.Por.Devengar"]
-
-                df_g_all["SIAF_Norm"] = df_g_all["SIAF"].fillna("").astype(str).str.strip().str.replace(r"\.0$", "", regex=True).str.lstrip("0")
-                df_g_siaf = df_g_all[df_g_all["SIAF_Norm"] != ""].copy()
-
-                mapa_g_siaf = {}
-                for siaf_k, sub_gs in df_g_siaf.groupby("SIAF_Norm"):
-                    dev_ej_g = float(sub_gs[sub_gs["GASTO"].fillna("").astype(str).str.upper() == "DEVENGADO"]["Importe.Devengue"].sum())
-                    dev_pd_g = float(sub_gs[sub_gs["GASTO"].fillna("").astype(str).str.upper() != "DEVENGADO"]["Importe.Devengue"].sum())
-                    rend_pg_g = float(sub_gs[sub_gs["RENDICIÓN"].fillna("").astype(str).str.upper().str.contains("PAGAD", na=False)]["Importe.Rendición"].sum())
-                    rend_pp_g = float(sub_gs[~sub_gs["RENDICIÓN"].fillna("").astype(str).str.upper().str.contains("PAGAD", na=False)]["Importe.Rendición"].sum())
-                    mapa_g_siaf[siaf_k] = {
-                        "Persona": " / ".join(dict.fromkeys(x for x in sub_gs["Persona"].fillna("").astype(str).str.strip() if x)),
-                        "Generica": " / ".join(dict.fromkeys(x for x in sub_gs["Genérica"].fillna("").astype(str).str.strip() if x)),
-                        "OS": ", ".join(dict.fromkeys(x for x in sub_gs["OS"].fillna("").astype(str).str.strip() if x)),
-                        "Exp_Dev": ", ".join(dict.fromkeys(x for x in sub_gs["Exp.Devengado"].fillna("").astype(str).str.strip() if x)),
-                        "Exp_Sol": ", ".join(dict.fromkeys(x for x in sub_gs["Exp.Solicitud"].fillna("").astype(str).str.strip() if x)),
-                        "Exp_Ren": ", ".join(dict.fromkeys(x for x in sub_gs["Exp.Rendición"].fillna("").astype(str).str.strip() if x)),
-                        "Dev_Ej": dev_ej_g,
-                        "Dev_Pd": dev_pd_g,
-                        "Rend_Pg": rend_pg_g,
-                        "Rend_Pp": rend_pp_g,
-                        "Neto_G": dev_ej_g + rend_pg_g
+                    def construir_brief_grupo(sub_df):
+                        sub_ord = sub_df.sort_values(by=["Fecha_Creacion_DT", "Número de registro"], ascending=[False, False], na_position="last")
+                        imp_df = sub_ord[sub_ord["_Es_Imp"] == 1]
+                        sin_df = sub_ord[sub_ord["_Es_SinImp"] == 1]
+    
+                        bloques = []
+                        if not imp_df.empty:
+                            items_imp = "".join(_formatear_item_brief(r) for _, r in imp_df.iterrows())
+                            bloques.append(f"<div style='color: #065F46; font-weight: 700; margin-bottom: 2px;'>✅ Imputados ({len(imp_df):,}):</div>{items_imp}")
+                        if not sin_df.empty:
+                            items_sin = "".join(_formatear_item_brief(r) for _, r in sin_df.iterrows())
+                            margen_top = "margin-top: 8px;" if bloques else ""
+                            bloques.append(f"<div style='color: #92400E; font-weight: 700; {margen_top} margin-bottom: 2px;'>🆕 Sin imputar ({len(sin_df):,}):</div>{items_sin}")
+                        return "".join(bloques)
+    
+                    res_tg = df_tg_filt.groupby("TIPO_GESTION", as_index=False).agg(
+                        Total_SIGED=("Número de registro", "count"),
+                        Imputados=("_Es_Imp", "sum"),
+                        Sin_Imputar=("_Es_SinImp", "sum")
+                    ).sort_values("Total_SIGED", ascending=False)
+    
+                    mapa_det_tg = {
+                        tg: construir_brief_grupo(sub)
+                        for tg, sub in df_tg_filt.groupby("TIPO_GESTION")
                     }
-
-                hallazgos_siaf = []
-                siafs_vistos_pbi = set()
-                for _, rp in grp_pbi.iterrows():
-                    sk = rp["SIAF_Norm"]
-                    siafs_vistos_pbi.add(sk)
-                    info_g = mapa_g_siaf.get(sk)
-                    neto_pbi = float(rp["Neto_Dev_PBI"])
-                    dev_pos_pbi = float(rp["Dev_Pos_PBI"])
-                    dev_neg_pbi = float(rp["Dev_Neg_PBI"])
-
-                    if info_g is None:
-                        if abs(neto_pbi) >= 0.01:
-                            hallazgos_siaf.append({
-                                "Diagnóstico": "🚨 SIAF en Power BI no hallado en GASTO",
-                                "Dirección": rp["Unidad_PBI"],
-                                "SIAF": sk,
-                                "Fecha PBI": rp["Ult_Fecha_PBI"],
-                                "Persona / Glosa": str(rp["Glosa_PBI"])[:45],
-                                "Genérica / OS": "",
-                                "Exp. SIGED": "",
-                                "Dev. Power BI": neto_pbi,
-                                "Neto GASTO": 0.0,
-                                "Diferencia": neto_pbi
-                            })
-                        continue
-
-                    dif_s = round(neto_pbi - info_g["Neto_G"], 2)
-                    if abs(dif_s) >= 0.01:
-                        if dev_pos_pbi > info_g["Dev_Ej"] + 0.01 and info_g["Dev_Pd"] > 0.01:
-                            diag = "🟡 Actualizar DEVENGADO en GASTO (sigue Por Devengar)"
-                        elif dev_neg_pbi < info_g["Rend_Pg"] - 0.01 and info_g["Rend_Pp"] < -0.01:
-                            diag = "🔴 Actualizar T6.Pagado en GASTO (sigue T6.Pendiente)"
-                        elif dev_neg_pbi < info_g["Rend_Pg"] - 0.01:
-                            diag = "🔴 Devolución T6 en Power BI sin registrar en GASTO"
-                        else:
-                            diag = "⚠️ Diferencia de monto entre Power BI y GASTO"
-
-                        exp_vis_s = info_g["Exp_Ren"] if "T6" in diag and info_g["Exp_Ren"] else (info_g["Exp_Dev"] or info_g["Exp_Sol"])
-                        hallazgos_siaf.append({
-                            "Diagnóstico": diag,
-                            "Dirección": rp["Unidad_PBI"],
-                            "SIAF": sk,
-                            "Fecha PBI": rp["Ult_Fecha_PBI"],
-                            "Persona / Glosa": info_g["Persona"] or str(rp["Glosa_PBI"])[:45],
-                            "Genérica / OS": f"{info_g['Generica']} ({info_g['OS']})".strip(" ()"),
-                            "Exp. SIGED": exp_vis_s,
-                            "Dev. Power BI": neto_pbi,
-                            "Neto GASTO": info_g["Neto_G"],
-                            "Diferencia": dif_s
-                        })
-
-                st.markdown("##### 🔗 Conciliación Automática SIAF por SIAF (Power BI OLAP vs Hoja GASTO)")
-                if not hallazgos_siaf:
-                    st.success("✅ ¡Conciliación perfecta al 100%! Todos los SIAF de Power BI cuadran al céntimo con tu hoja GASTO.")
-                else:
-                    df_hs = pd.DataFrame(hallazgos_siaf).sort_values(by=["Diagnóstico", "SIAF"])
-                    tot_hs = {c: "" for c in df_hs.columns}
-                    tot_hs["Diagnóstico"] = f"TOTAL DIFERENCIAS ({len(df_hs)} SIAF)"
-                    tot_hs["Dev. Power BI"] = df_hs["Dev. Power BI"].sum()
-                    tot_hs["Neto GASTO"] = df_hs["Neto GASTO"].sum()
-                    tot_hs["Diferencia"] = df_hs["Diferencia"].sum()
-                    df_hs_show = pd.concat([df_hs, pd.DataFrame([tot_hs])], ignore_index=True)
-
-                    st.warning(f"🎯 Se detectaron exactamente **{len(df_hs)} SIAF** que explican la diferencia contra Power BI (Neto: **S/ {df_hs['Diferencia'].sum():+,.2f}**):")
-                    styler_hs = (
-                        df_hs_show.style
-                        .format({"Dev. Power BI": "{:,.2f}", "Neto GASTO": "{:,.2f}", "Diferencia": "{:+,.2f}"})
-                        .apply(lambda r: ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(r) if str(r["Diagnóstico"]).startswith("TOTAL") else [""] * len(r), axis=1)
-                        .map(lambda v: "color: #DC2626; font-weight: 800;" if float(v) < -0.005 else "color: #1D4ED8; font-weight: 800;", subset=["Diferencia"])
-                        .set_table_styles([
-                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
-                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
-                            {"selector": "th:nth-last-child(-n+3), td:nth-last-child(-n+3)", "props": [("text-align", "right !important"), ("white-space", "nowrap")]},
-                            {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                            {"selector": "td:nth-child(1), td:nth-child(5)", "props": [("white-space", "normal !important"), ("min-width", "180px"), ("max-width", "270px")]}
-                        ])
-                    )
-                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 14px;'>{styler_hs.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
-
-            # Desglose agrupado por etapa y estado documental para explicar diferencias vs MEF
-            meses_con_dif = [r["Mes"] for r in filas_cuadre if abs(r["Dif. (GASTO - MEF)"]) >= 0.01]
-            if meses_con_dif:
-                st.markdown("##### 🔍 Desglose Completo de Partidas Abiertas por Etapa (Conciliación GASTO vs MEF)")
-                c_md1, c_md2 = st.columns([1.15, 2.85])
-                with c_md1:
-                    mes_aud_sel = st.selectbox("Mes con diferencia a auditar", ["Todos los meses con diferencia"] + meses_con_dif, key="cuadre_mes_aud")
-                meses_eval = meses_con_dif if mes_aud_sel == "Todos los meses con diferencia" else [mes_aud_sel]
-
-                if not df_mef_c.empty:
-                    df_mef_sub = df_mef_c[df_mef_c["Mes"].isin(meses_eval)].copy()
-                    if not df_mef_sub.empty:
-                        grp_esp_mef = df_mef_sub.groupby(["Mes", "Unidad", "Fuente", "EspecificaCompleta"], as_index=False)["Devengado"].sum()
-                        grp_esp_mef = grp_esp_mef[grp_esp_mef["Devengado"].abs() >= 0.01].rename(columns={"EspecificaCompleta": "Específica MEF", "Devengado": "Devengado MEF S/"})
-                        if not grp_esp_mef.empty:
-                            with st.expander(f"📐 Ver desglose por Específica MEF en {', '.join(meses_eval)} (S/ {grp_esp_mef['Devengado MEF S/'].sum():,.2f})", expanded=False):
-                                styler_em = (
-                                    grp_esp_mef.style
-                                    .format({"Devengado MEF S/": "{:,.2f}"})
-                                    .set_table_styles([
-                                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
-                                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 9px")]},
-                                        {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important")]},
-                                        {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
-                                    ])
-                                )
-                                st.markdown(f"<div style='overflow-x: auto; border-radius: 10px; border: 1px solid rgba(128,128,128,0.18);'>{styler_em.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
-
-                filas_exp_dif = []
-                for _, rx in df_cg.iterrows():
-                    est_d_x = str(rx.get("GASTO", "")).strip().upper()
-                    est_r_x = str(rx.get("RENDICIÓN", "")).strip().upper()
-                    imp_d_x = float(rx.get("Importe.Devengue", 0.0))
-                    imp_r_x = float(rx.get("Importe.Rendición", 0.0))
-                    mes_d_x = rx["_Mes_Dev_Nom"]
-                    mes_r_x = rx["_Mes_Proc_Nom"]
-
-                    siaf_x = str(rx.get("SIAF", "")).strip()
-                    if siaf_x.endswith(".0"):
-                        siaf_x = siaf_x[:-2]
-
-                    exp_dev_x = str(rx.get("Exp.Devengado", "")).strip().upper()
-                    exp_sol_x = str(rx.get("Exp.Solicitud", "")).strip().upper()
-                    exp_ren_x = str(rx.get("Exp.Rendición", "")).strip().upper()
-
-                    dt_dev_x = parsear_fecha_excel_str(pd.Series([rx.get("Fecha.Devengue", "")])).iloc[0]
-                    fec_dev_str = dt_dev_x.strftime("%d/%m/%Y") if pd.notna(dt_dev_x) else ""
-
-                    dt_proc_x = parsear_fecha_excel_str(pd.Series([rx.get("Fecha.Proceso", "")])).iloc[0]
-                    fec_proc_str = dt_proc_x.strftime("%d/%m/%Y") if pd.notna(dt_proc_x) else ""
-
-                    # Bloque Devengues Por Confirmar (Grupo 1 con Exp SIGED vs Grupo 2 sin Exp SIGED)
-                    if mes_d_x in meses_eval and est_d_x != "DEVENGADO" and abs(imp_d_x) > 0.005:
-                        exp_d_ok = exp_dev_x if exp_dev_x.startswith("202") else (exp_sol_x if exp_sol_x.startswith("202") else "")
-                        if exp_d_ok:
-                            ord_g, nom_g = 1, "1. 🟡 Devengues con Exp. SIGED (Por confirmar en GASTO)"
-                            exp_vis = exp_d_ok
-                        else:
-                            ord_g, nom_g = 2, "2. ⚪ Devengues Proyectados (Aún sin Exp. SIGED)"
-                            exp_vis = exp_dev_x or exp_sol_x or "Sin expediente"
-                        filas_exp_dif.append({
-                            "_Orden": ord_g,
-                            "_Grupo": nom_g,
-                            "Mes": mes_d_x,
-                            "Dirección": rx["Dirección"],
-                            "Fuente": rx["Fuente"],
-                            "SIAF": siaf_x,
-                            "OS / Doc": rx["OS"] or rx.get("SIGA", ""),
-                            "Persona / Proveedor": rx["Persona"],
-                            "Genérica": rx["Genérica"],
-                            "Exp. SIGED / Estado": exp_vis,
-                            "Fecha Proy.": fec_dev_str,
-                            "Monto S/": imp_d_x
-                        })
-
-                    # Bloque Rendiciones Por Pagar (Grupo 3 con Exp.Rendición SIGED vs Grupo 4 proyectadas sin Exp)
-                    if mes_r_x in meses_eval and ("PAGAD" not in est_r_x) and abs(imp_r_x) > 0.005:
-                        if exp_ren_x.startswith("202"):
-                            ord_g, nom_g = 3, "3. 🔴 Rendiciones T6 con Exp. SIGED (Por pagar T6)"
-                            exp_vis = exp_ren_x
-                        else:
-                            ord_g, nom_g = 4, "4. 🟠 Rendiciones T6 Proyectadas (Sin Exp. Rendición aún)"
-                            exp_vis = exp_ren_x or exp_dev_x or "Pendiente de rendición"
-                        filas_exp_dif.append({
-                            "_Orden": ord_g,
-                            "_Grupo": nom_g,
-                            "Mes": mes_r_x,
-                            "Dirección": rx["Dirección"],
-                            "Fuente": rx["Fuente"],
-                            "SIAF": siaf_x,
-                            "OS / Doc": rx["OS"] or rx.get("SIGA", ""),
-                            "Persona / Proveedor": rx["Persona"],
-                            "Genérica": rx["Genérica"],
-                            "Exp. SIGED / Estado": exp_vis,
-                            "Fecha Proy.": fec_proc_str,
-                            "Monto S/": imp_r_x
-                        })
-                if filas_exp_dif:
-                    df_ed = pd.DataFrame(filas_exp_dif).sort_values(by=["_Orden", "Mes", "SIAF"], ascending=[True, True, True])
-                    cols_vis_ed = ["Mes", "Dirección", "Fuente", "SIAF", "OS / Doc", "Persona / Proveedor", "Genérica", "Exp. SIGED / Estado", "Fecha Proy.", "Monto S/"]
-
-                    filas_con_subtot = []
-                    for (ord_k, grp_nom), sub_g in df_ed.groupby(["_Orden", "_Grupo"], sort=True):
-                        cab = {c: "" for c in cols_vis_ed}
-                        cab["Mes"] = f"{grp_nom} — {len(sub_g)} reg."
-                        cab["Monto S/"] = sub_g["Monto S/"].sum()
-                        cab["_TipoFila"] = "SUBGRUPO"
-                        filas_con_subtot.append(cab)
-
-                        for _, r_it in sub_g.iterrows():
-                            d_it = {c: r_it[c] for c in cols_vis_ed}
-                            d_it["_TipoFila"] = "ITEM"
-                            filas_con_subtot.append(d_it)
-
-                    tot_ed = {c: "" for c in cols_vis_ed}
-                    tot_ed["Mes"] = "TOTAL GENERAL PROYECTADO (Cuadra con Por Devengar + Rend. Por Pagar)"
-                    tot_ed["Monto S/"] = df_ed["Monto S/"].sum()
-                    tot_ed["_TipoFila"] = "TOTAL"
-                    filas_con_subtot.append(tot_ed)
-
-                    df_ed_show = pd.DataFrame(filas_con_subtot)
-                    tipos_fila_ed = df_ed_show["_TipoFila"].tolist()
-                    df_ed_render = df_ed_show[cols_vis_ed].copy()
-
-                    def _estilo_filas_ed(row):
-                        tf = tipos_fila_ed[row.name]
-                        if tf == "TOTAL":
-                            return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
-                        if tf == "SUBGRUPO":
-                            return ["background-color: #F1F5F9; color: #0F172A; font-weight: 800; border-top: 1px solid #CBD5E1;"] * len(row)
-                        return [""] * len(row)
-
-                    styler_ed = (
-                        df_ed_render.style
-                        .format({"Monto S/": "{:+,.2f}"})
-                        .apply(_estilo_filas_ed, axis=1)
-                        .map(lambda v: "color: #DC2626; font-weight: 700;" if float(v) < -0.005 else "color: #D97706; font-weight: 700;", subset=["Monto S/"])
-                        .set_table_styles([
-                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
-                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
-                            {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("white-space", "nowrap")]},
-                            {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                            {"selector": "td:nth-child(6)", "props": [("white-space", "normal !important"), ("min-width", "160px"), ("max-width", "260px")]}
-                        ])
-                    )
-                    with c_md2:
-                        st.caption(f"Mostrando **{len(df_ed)}** partidas abiertas agrupadas en 4 subgrupos dentro de **{', '.join(meses_eval)}**:")
-                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 14px;'>{styler_ed.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
-
-
-            # Alertas de inconsistencias en GASTO que impiden el cuadre
-            incons_list = []
-            for idx_i, ri in df_cg.iterrows():
-                alertas_fila = []
-                imp_d = float(ri["Importe.Devengue"])
-                imp_r = float(ri["Importe.Rendición"])
-                if abs(imp_d) > 0.005 and ri["_Mes_Dev_Nom"] == "Sin mes":
-                    alertas_fila.append("Tiene Importe.Devengue pero falta Mes/Fecha.Devengue")
-                if abs(imp_r) > 0.005 and ri["_Mes_Proc_Nom"] == "Sin mes":
-                    alertas_fila.append("Tiene Importe.Rendición pero falta Mes/Fecha.Proceso")
-                if imp_r > 0.005:
-                    alertas_fila.append(f"Importe.Rendición positivo ({imp_r:,.2f}) — debe ser negativo")
-                if alertas_fila:
-                    incons_list.append({
-                        "SIAF": ri["SIAF"],
-                        "OS": ri["OS"],
-                        "Persona": ri["Persona"],
-                        "Genérica": ri["Genérica"],
-                        "Exp. Devengado": ri["Exp.Devengado"],
-                        "Exp. Rendición": ri["Exp.Rendición"],
-                        "Alerta de Cuadre": " | ".join(alertas_fila)
-                    })
-
-            if incons_list:
-                st.warning(f"⚠️ Se detectaron **{len(incons_list)}** filas en GASTO con datos incompletos que afectan el cuadre mensual:")
-                df_inc_show = pd.DataFrame(incons_list)
-                st.dataframe(df_inc_show, use_container_width=True, hide_index=True)
-            else:
-                st.success("✅ Cero inconsistencias de fechas o signos en los registros filtrados de GASTO.")
-
-
-
-    # =========================================================================
-    # PESTAÑA: ✈️ Vuelos (USD/PEN) - 3 Estados (PROGRAMADO / SOLICITADO / DEVENGADO)
-    # =========================================================================
-    if t_vuelos is not None:
-        if df_gasto is None or df_gasto.empty:
-            st.info("Sube o sincroniza el archivo GASTO para visualizar Vuelos.")
-        else:
-            df_h8 = df_gasto.copy()
-            col_gen_8 = "Genérica" if "Genérica" in df_h8.columns else ("Generica" if "Generica" in df_h8.columns else None)
-            for c_n in ["Monto.USD", "Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar"]:
-                if c_n not in df_h8.columns:
-                    df_h8[c_n] = 0.0
-                df_h8[c_n] = pd.to_numeric(df_h8[c_n], errors="coerce").fillna(0.0)
-
-            mask_imp_v8 = df_h8["Importe.Devengue"].abs() <= 0.001
-            df_h8.loc[mask_imp_v8, "Importe.Devengue"] = df_h8.loc[mask_imp_v8, "Monto.Dev."] + df_h8.loc[mask_imp_v8, "Monto.Por.Devengar"]
-
-            if col_gen_8:
-                s_gen8 = df_h8[col_gen_8].astype(str).str.lower()
-                mask_vuelos = (s_gen8.str.contains("vuelo", na=False) | (df_h8["Monto.USD"].abs() > 0)) & (~s_gen8.str.contains("viat|viát|practic", na=False))
-                df_h8 = df_h8[mask_vuelos].copy()
-            else:
-                df_h8 = df_h8[df_h8["Monto.USD"].abs() > 0].copy()
-
-
-            for c_txt in ["Programa", "Fuente", "GASTO", "Mes.Devengue", "Actividad", "Persona", "SIGA", "SIAF", "CCP", "OS", "Exp.Solicitud", "Exp.Devengado"]:
-                if c_txt not in df_h8.columns:
-                    df_h8[c_txt] = ""
-                df_h8[c_txt] = df_h8[c_txt].fillna("").astype(str).str.strip()
-                if c_txt in ["SIAF", "CCP", "SIGA"]:
-                    df_h8[c_txt] = df_h8[c_txt].str.replace(r"\.0$", "", regex=True)
-
-            dt_ini8 = parsear_fecha_excel_str(df_h8["Fecha.Inicio"]) if "Fecha.Inicio" in df_h8.columns else pd.Series(pd.NaT, index=df_h8.index)
-            dt_fin8 = parsear_fecha_excel_str(df_h8["Fecha.Fin"]) if "Fecha.Fin" in df_h8.columns else pd.Series(pd.NaT, index=df_h8.index)
-            dt_dev8 = parsear_fecha_excel_str(df_h8["Fecha.Devengue"]) if "Fecha.Devengue" in df_h8.columns else pd.Series(pd.NaT, index=df_h8.index)
-            df_h8["_DT_Inicio"] = dt_ini8
-            df_h8["Fecha.Inicio"] = dt_ini8.dt.strftime("%d/%m/%Y").fillna("")
-            df_h8["Fecha.Fin"] = dt_fin8.dt.strftime("%d/%m/%Y").fillna("")
-            df_h8["Fecha.Devengue"] = dt_dev8.dt.strftime("%d/%m/%Y").fillna("")
-            df_h8["Mes.Devengue"] = formatear_mes_anio_gasto(df_h8["Mes.Devengue"], dt_dev8)
-            df_h8["Dirección"] = df_h8.apply(lambda r: resolver_direccion_fila(r, ["Exp.Solicitud", "Exp.Devengado"]), axis=1)
-
-            estados_v, dev_detectados, alertas_v, ubic_h8 = [], [], [], []
-            for _, r in df_h8.iterrows():
-                est_orig = str(r.get("GASTO", "")).strip().upper()
-                sol = str(r.get("Exp.Solicitud", "")).strip().upper()
-                dev = str(r.get("Exp.Devengado", "")).strip().upper()
-                m_dev8 = float(r.get("Monto.Dev.", 0.0))
-                m_pdev8 = float(r.get("Monto.Por.Devengar", 0.0))
-                obs_sol = mapa_info_siged_all.get(sol, {}).get("Obs", "")
-
-                exp_dev_hallado = ""
-                if not dev.startswith("202") and sol.startswith("202") and obs_sol:
-                    cits = [c for c in extraer_expedientes_en_texto(obs_sol) if c != sol]
-                    if cits:
-                        exp_dev_hallado = cits[0]
-
-                if est_orig == "DEVENGADO" or dev.startswith("202") or m_dev8 > 0.005:
-                    estados_v.append("🟢 DEVENGADO")
-                    dev_detectados.append(dev)
-                    if m_pdev8 > 0.005 or m_dev8 <= 0.005:
-                        alertas_v.append(f"🚨 Descuadre: tiene Exp/Estado Devengado pero queda Por Devengar S/ {m_pdev8:,.2f}")
-                    elif est_orig != "DEVENGADO" or not dev.startswith("202"):
-                        alertas_v.append("⚠️ Falta ajustar estado/expediente en GASTO")
-                    else:
-                        alertas_v.append("✅ OK en GASTO")
-                elif exp_dev_hallado:
-                    estados_v.append("🟢 DEVENGADO")
-                    dev_detectados.append(f"{exp_dev_hallado} (Obs)")
-                    alertas_v.append(f"⚠️ Falta ajustar en GASTO (Devengado en Obs: {exp_dev_hallado})")
-                elif sol.startswith("202"):
-                    estados_v.append("🟡 SOLICITADO")
-                    dev_detectados.append("")
-                    alertas_v.append("⏳ En curso (sin Exp. Devengado)")
-                else:
-                    estados_v.append("⚪ PROGRAMADO")
-                    dev_detectados.append("")
-                    alertas_v.append("📅 Programado (sin expediente)")
-
-                cod_ubic = exp_dev_hallado if exp_dev_hallado else (dev if dev.startswith("202") else sol)
-                u_txt = mapa_info_siged_all.get(cod_ubic, {}).get("Ubic") or mapa_ua_full.get(cod_ubic, {}).get("Ubic") or r["Dirección"]
-                ubic_h8.append(u_txt)
-
-            df_h8["Estado Vuelo"] = estados_v
-            df_h8["Exp.Devengado"] = dev_detectados
-            df_h8["Situación / Ajuste"] = alertas_v
-            df_h8["SIGED.Ubicación"] = ubic_h8
-            df_h8["Importe S/"] = df_h8["Importe.Devengue"]
-
-            df_h8["_Mes_Ini8"] = dt_ini8.dt.strftime("%m/%Y").fillna("Sin fecha")
-
-            h8_1, h8_2, h8_3, h8_4, h8_5, h8_6 = st.columns([0.85, 0.9, 0.8, 1.05, 1.2, 1.05])
-            with h8_1:
-                sel_mesini_8 = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_h8["_Mes_Ini8"].unique() if x != "Sin fecha"], reverse=True), key="h8_mesini")
-            with h8_2:
-                sel_mesdev_8 = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_h8["Mes.Devengue"].unique() if x and x != "Sin mes"], reverse=True), key="h8_mesdev")
-            with h8_3:
-                sel_dir_8 = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_h8["Dirección"].unique() if x]), key="h8_dir")
-            with h8_4:
-                sel_est_8 = st.selectbox("Estado Vuelo", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO"], key="h8_est")
-            with h8_5:
-                sel_sit_8 = st.selectbox("Situación / Ajuste", [
-                    "Todos",
-                    "🚨 Descuadres de devengue",
-                    "⚠️ Pendientes de ajuste en GASTO",
-                    "🔍 Hacer seguimiento (Por devengar)"
-                ], key="h8_sit")
-            with h8_6:
-                sel_per_8 = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_h8["Persona"].unique() if x]), key="h8_per")
-
-            vb_txt, vb_limp = st.columns([5.2, 0.85])
-            with vb_txt:
-                txt_busq_8 = st.text_input(
-                    "Buscar en Vuelos",
-                    placeholder="🔎 Buscar en Vuelos: SIAF, SIGA, OS, expediente, persona o actividad...",
-                    key="h8_txt",
-                    label_visibility="collapsed"
-                )
-            with vb_limp:
-                if st.button("🧹 Limpiar", key="btn_limp_h8", use_container_width=True):
-                    for k in ["h8_mesini", "h8_mesdev", "h8_dir", "h8_est", "h8_sit", "h8_per", "h8_txt"]:
-                        st.session_state.pop(k, None)
-                    st.rerun()
-
-            if sel_mesini_8 != "Todos":
-                df_h8 = df_h8[df_h8["_Mes_Ini8"] == sel_mesini_8]
-            if sel_mesdev_8 != "Todos":
-                df_h8 = df_h8[df_h8["Mes.Devengue"] == sel_mesdev_8]
-            if sel_dir_8 != "Todas":
-                df_h8 = df_h8[df_h8["Dirección"] == sel_dir_8]
-            if sel_est_8 != "Todos":
-                df_h8 = df_h8[df_h8["Estado Vuelo"] == sel_est_8]
-            if sel_sit_8 == "🚨 Descuadres de devengue":
-                df_h8 = df_h8[df_h8["Situación / Ajuste"].str.startswith("🚨")]
-            elif sel_sit_8 == "⚠️ Pendientes de ajuste en GASTO":
-                df_h8 = df_h8[df_h8["Situación / Ajuste"].str.startswith("⚠️")]
-            elif sel_sit_8 == "🔍 Hacer seguimiento (Por devengar)":
-                df_h8 = df_h8[df_h8["Situación / Ajuste"].str.startswith("🔍")]
-            if sel_per_8 != "Todas":
-                df_h8 = df_h8[df_h8["Persona"] == sel_per_8]
-            if txt_busq_8 and txt_busq_8.strip():
-                t_8 = txt_busq_8.strip().lower()
-                blob_8 = df_h8.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
-                df_h8 = df_h8[blob_8.str.contains(re.escape(t_8), na=False)]
-
-
-            df_h8 = ordenar_tabla_operativa(df_h8, "Estado Vuelo", "_DT_Inicio")
-
-
-
-            if df_h8.empty:
-                st.info("Sin registros de vuelos para los filtros seleccionados.")
-            else:
-                cols_h8_show = [
-                    "Programa", "Fuente", "Estado Vuelo", "Situación / Ajuste", "Actividad",
-                    "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona", "SIGA", "CCP", "SIAF", "OS",
-                    "Exp.Solicitud", "Exp.Devengado", "Fecha.Devengue", "SIGED.Ubicación", "Monto.USD", "Importe S/"
-                ]
-                df_h8_tab = df_h8[cols_h8_show].copy()
-                tot_h8 = {c: "" for c in df_h8_tab.columns}
-                tot_h8["Programa"] = "TOTAL GENERAL"
-                tot_h8["Monto.USD"] = df_h8_tab["Monto.USD"].sum()
-                tot_h8["Importe S/"] = df_h8_tab["Importe S/"].sum()
-                df_h8_tab = pd.concat([df_h8_tab, pd.DataFrame([tot_h8])], ignore_index=True)
-
-                def estilo_h8(row):
-                    if str(row["Programa"]) == "TOTAL GENERAL":
-                        return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
-                    if str(row["Situación / Ajuste"]).startswith("🚨"):
-                        return ["background-color: #FEE2E2; color: #991B1B;"] * len(row)
-                    if str(row["Situación / Ajuste"]).startswith("⚠️"):
-                        return ["background-color: #FEF3C7;"] * len(row)
-                    if str(row["Situación / Ajuste"]).startswith("🔍"):
-                        return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
-                    return [""] * len(row)
-
-
-                df_h8_tab = limpiar_puntos_texto(df_h8_tab, ["Actividad", "SIGA", "SIAF", "CCP", "OS", "Exp.Solicitud", "Exp.Devengado"])
-                df_h8_tab = formatear_cabeceras_ejecutivas(df_h8_tab)
-                styler_h8 = (
-                    df_h8_tab.style
-                    .format({"Monto USD": "{:,.3f}", "Importe S/": "{:,.2f}"})
-
-                    .apply(estilo_h8, axis=1)
-                    .set_table_styles([
-                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
-                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
-                        {"selector": "th:nth-last-child(-n+2), td:nth-last-child(-n+2)", "props": [("text-align", "right !important"), ("font-weight", "700")]},
-                        {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(17)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "230px")]}
-                    ])
-                )
-                st.caption(f"Mostrando **{len(df_h8):,}** registros detallados de Vuelos (ordenados por Fecha de Inicio descendente)")
-                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_h8.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
-
-
-    # =========================================================================
-    # PESTAÑA: 🧳 Viáticos - 3 Estados (PROGRAMADO / SOLICITADO / DEVENGADO)
-    # =========================================================================
-    if t_viaticos is not None:
-        if df_gasto is None or df_gasto.empty:
-            st.info("Sube o sincroniza el archivo GASTO para visualizar Viáticos.")
-        else:
-            df_v12 = df_gasto.copy()
-            for c_n in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar", "Monto.Devuelto", "Monto.Por.Rendir"]:
-                if c_n not in df_v12.columns:
-                    df_v12[c_n] = 0.0
-                df_v12[c_n] = pd.to_numeric(df_v12[c_n], errors="coerce").fillna(0.0)
-
-            mask_imp_v12 = df_v12["Importe.Devengue"].abs() <= 0.001
-            df_v12.loc[mask_imp_v12, "Importe.Devengue"] = df_v12.loc[mask_imp_v12, "Monto.Dev."] + df_v12.loc[mask_imp_v12, "Monto.Por.Devengar"]
-
-            for c_txt, def_v in [("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"), ("RENDICIÓN", "SIN RENDICIÓN"), ("Mes.Devengue", ""), ("Actividad", ""), ("Persona", ""), ("SIGA", ""), ("SIAF", ""), ("CCP", ""), ("Exp.Solicitud", ""), ("Exp.Devengado", ""), ("Exp.Rendición", "")]:
-                if c_txt not in df_v12.columns:
-                    df_v12[c_txt] = def_v
-                df_v12[c_txt] = df_v12[c_txt].fillna("").astype(str).str.strip()
-                if c_txt in ["SIGA", "SIAF", "CCP"]:
-                    df_v12[c_txt] = df_v12[c_txt].str.replace(r"\.0$", "", regex=True)
-
-            col_gen_12 = "Genérica" if "Genérica" in df_v12.columns else ("Generica" if "Generica" in df_v12.columns else None)
-            if col_gen_12:
-                s_gen12 = df_v12[col_gen_12].astype(str).str.lower()
-                mask_v12 = s_gen12.str.contains("viat|viát", na=False) & (~s_gen12.str.contains("practic", na=False))
-            else:
-                mask_v12 = (df_v12["Monto.Por.Rendir"].abs() > 0) | (df_v12["Monto.Devuelto"].abs() > 0)
-            df_v12 = df_v12[mask_v12].copy()
-
-            dt_ini_v = parsear_fecha_excel_str(df_v12["Fecha.Inicio"]) if "Fecha.Inicio" in df_v12.columns else pd.Series(pd.NaT, index=df_v12.index)
-            dt_fin_v = parsear_fecha_excel_str(df_v12["Fecha.Fin"]) if "Fecha.Fin" in df_v12.columns else pd.Series(pd.NaT, index=df_v12.index)
-            dt_dev_v = parsear_fecha_excel_str(df_v12["Fecha.Devengue"]) if "Fecha.Devengue" in df_v12.columns else pd.Series(pd.NaT, index=df_v12.index)
-            df_v12["_DT_Inicio"] = dt_ini_v
-            df_v12["Fecha.Inicio"] = dt_ini_v.dt.strftime("%d/%m/%Y").fillna("")
-            df_v12["Fecha.Fin"] = dt_fin_v.dt.strftime("%d/%m/%Y").fillna("")
-            df_v12["Fecha.Devengue"] = dt_dev_v.dt.strftime("%d/%m/%Y").fillna("")
-            df_v12["_Mes_Ini_V"] = dt_ini_v.dt.strftime("%m/%Y").fillna("Sin fecha")
-            df_v12["Mes.Devengue"] = formatear_mes_anio_gasto(df_v12["Mes.Devengue"], dt_dev_v)
-            df_v12["Dirección"] = df_v12.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp.Solicitud"]), axis=1)
-
-            df_pg_v02 = df_pend_gasto[df_pend_gasto["TIPO_GESTION"].astype(str).str.startswith("02.")].copy() if not df_pend_gasto.empty else pd.DataFrame()
-
-            col_f_tram_v = next((c for c in df_v12.columns if any(k in c.lower() for k in ["fecha.tram", "fecha.trám", "fecha.sol", "fech.sol", "fech.tram"])), None)
-            dt_tram_v = parsear_fecha_excel_str(df_v12[col_f_tram_v]) if col_f_tram_v else pd.Series(pd.NaT, index=df_v12.index)
-            df_v12["_DT_Tram"] = dt_tram_v
-
-            mapa_fcrea_siged = {}
-            if not df_siged.empty and "Número de registro" in df_siged.columns and "Fecha_Creacion_DT" in df_siged.columns:
-                mapa_fcrea_siged = df_siged.drop_duplicates("Número de registro").set_index("Número de registro")["Fecha_Creacion_DT"].to_dict()
-
-            hoy_lima_v = pd.Timestamp.now(tz="America/Lima").date()
-            est_viat_list, alerta_viat_list, ubic_viat_list, obs_dir_viat_list = [], [], [], []
-
-            for idx_v, r in df_v12.iterrows():
-                col_gasto_est = str(r.get("GASTO", "")).strip().upper()
-                dev_r = str(r.get("Exp.Devengado", "")).strip().upper()
-                sol_r = str(r.get("Exp.Solicitud", "")).strip().upper()
-                siaf_r = str(r.get("SIAF", "")).strip().lstrip("0")
-                pers_r = str(r.get("Persona", "")).strip().lower()
-                m_dev = float(r.get("Monto.Dev.", 0.0))
-                m_pdev = float(r.get("Monto.Por.Devengar", 0.0))
-                tiene_exp_dev = dev_r.startswith("202")
-                tiene_exp_sol = sol_r.startswith("202")
-
-                cod_ub = dev_r if tiene_exp_dev else sol_r
-                u_txt = mapa_info_siged_all.get(cod_ub, {}).get("Ubic") or mapa_ua_full.get(cod_ub, {}).get("Ubic") or r["Dirección"]
-                ubic_viat_list.append(u_txt)
-
-                # Directiva GAF-ARF-DI002 Num. 7.1.1.2 (10 días hábiles de anticipación)
-                dt_ini_row = dt_ini_v.loc[idx_v]
-                dt_sol_real = mapa_fcrea_siged.get(sol_r) or mapa_fcrea_siged.get(dev_r) or dt_tram_v.loc[idx_v]
-                alerta_num7112 = ""
-                if pd.notna(dt_ini_row):
-                    f_ini_d = dt_ini_row.date()
-                    if pd.notna(dt_sol_real):
-                        f_sol_d = dt_sol_real.date()
-                        dias_ant = int(np.busday_count(f_sol_d, f_ini_d)) if f_ini_d >= f_sol_d else -int(np.busday_count(f_ini_d, f_sol_d))
-                        if dias_ant < 10:
-                            alerta_num7112 = f"⚠️ Incumple Num. 7.1.1.2 Dir. GAF-ARF-DI002: Solicitado con {dias_ant} d. hábiles (el {f_sol_d.strftime('%d/%m/%Y')}, mín. 10)"
-                    elif not tiene_exp_dev and not tiene_exp_sol:
-                        dias_rest_sol = int(np.busday_count(hoy_lima_v, f_ini_d)) if f_ini_d >= hoy_lima_v else -int(np.busday_count(f_ini_d, hoy_lima_v))
-                        if dias_rest_sol < 0:
-                            alerta_num7112 = f"🚨 Incumple Num. 7.1.1.2 Dir. GAF-ARF-DI002: Viaje ya inició ({f_ini_d.strftime('%d/%m/%Y')}) sin solicitud registrada"
-                        elif dias_rest_sol < 10:
-                            alerta_num7112 = f"🚨 URGENTE Num. 7.1.1.2 Dir. GAF-ARF-DI002: Quedan {dias_rest_sol} d. hábiles para viaje ({f_ini_d.strftime('%d/%m/%Y')}) sin solicitud (mín. 10)"
-                        elif dias_rest_sol <= 12:
-                            alerta_num7112 = f"⏰ Preventivo Num. 7.1.1.2: Quedan {dias_rest_sol} d. hábiles para iniciar trámite (mín. 10)"
-
-                obs_dir_viat_list.append(alerta_num7112)
-
-                pend_02 = []
-                if not tiene_exp_dev and not df_pg_v02.empty:
-                    apellidos = [p for p in pers_r.split() if len(p) > 3]
-                    for _, rpg in df_pg_v02.iterrows():
-                        exp_pg = str(rpg.get("Número de registro", "")).strip().upper()
-                        asunto_pg = str(rpg.get("Asunto", "")).lower()
-                        c_siaf = (siaf_r and len(siaf_r) >= 2 and re.search(rf"siaf[^\d]{{0,8}}0*{re.escape(siaf_r)}\b", asunto_pg))
-                        c_pers = (len(apellidos) >= 2 and sum(1 for a in apellidos if a in asunto_pg) >= 2)
-                        if c_siaf or c_pers:
-                            pend_02.append(exp_pg)
-
-                if col_gasto_est == "DEVENGADO" or m_dev > 0.005:
-                    est_viat_list.append("🟢 DEVENGADO")
-                    if m_pdev > 0.005 or col_gasto_est != "DEVENGADO" or m_dev <= 0.005:
-                        base_al = f"🚨 Descuadre: revisar GASTO vs Por Devengar (S/ {m_pdev:,.2f})"
-                    elif not tiene_exp_dev:
-                        txt_dev_act = dev_r if dev_r else "vacío"
-                        base_al = f"⚠️ Falta Exp. Devengado en GASTO (actual: {txt_dev_act})"
-                    else:
-                        base_al = "✅ OK en GASTO"
-                elif tiene_exp_dev:
-                    est_viat_list.append("🟡 SOLICITADO")
-                    if re.search(r"\bUT\b|TESORER", u_txt.upper()):
-                        base_al = f"⚠️ Alerta UT: Ya en UT, actualizar Monto.Dev. en GASTO (S/ {m_pdev:,.2f})"
-                    else:
-                        base_al = f"🔍 Hacer seguimiento: Tiene expediente por devengar (S/ {m_pdev:,.2f})"
-                else:
-                    est_viat_list.append("⚪ PROGRAMADO")
-                    if pend_02:
-                        base_al = f"⚠️ Falta registrar Exp. Devengado ({pend_02[0]})"
-                    else:
-                        base_al = "📅 Programado (en curso / sin expediente)"
-
-                alerta_viat_list.append(base_al)
-
-
-            df_v12["Estado Viático"] = est_viat_list
-            df_v12["Situación / Ajuste"] = alerta_viat_list
-            df_v12["_Obs_Dir_Viat"] = obs_dir_viat_list
-            df_v12["SIGED.Ubicación"] = ubic_viat_list
-
-            df_v12["Importe S/"] = df_v12["Importe.Devengue"]
-
-            v1, v2, v3, v4, v5, v6 = st.columns([0.85, 0.9, 0.8, 1.05, 1.2, 1.05])
-            with v1:
-                sel_mesini_v = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_v12["_Mes_Ini_V"].unique() if x != "Sin fecha"], reverse=True), key="vi_mesini")
-            with v2:
-                sel_mesdev_v = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_v12["Mes.Devengue"].unique() if x and x != "Sin mes"], reverse=True), key="vi_mesdev")
-            with v3:
-                sel_dir_v = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_v12["Dirección"].unique() if x]), key="vi_dir")
-            with v4:
-                sel_est_v = st.selectbox("Estado Viático", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO"], key="vi_est")
-            with v5:
-                sel_sit_v = st.selectbox("Situación / Ajuste", [
-                    "Todos",
-                    "🚨 Descuadres de devengue",
-                    "⚠️ Alertas UT / Pendientes",
-                    "🔍 Hacer seguimiento (Por devengar)"
-                ], key="vi_sit")
-            with v6:
-                sel_per_v = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_v12["Persona"].unique() if x]), key="vi_per")
-
-            vib_txt, vib_limp = st.columns([5.2, 0.85])
-            with vib_txt:
-                txt_busq_v = st.text_input(
-                    "Buscar en Viáticos",
-                    placeholder="🔎 Buscar en Viáticos: SIAF, PLLVN, expediente, comisionado o actividad...",
-                    key="vi_txt",
-                    label_visibility="collapsed"
-                )
-            with vib_limp:
-                if st.button("🧹 Limpiar", key="btn_limp_vi", use_container_width=True):
-                    for k in ["vi_mesini", "vi_mesdev", "vi_dir", "vi_est", "vi_sit", "vi_per", "vi_txt"]:
-                        st.session_state.pop(k, None)
-                    st.rerun()
-
-            if sel_mesini_v != "Todos":
-                df_v12 = df_v12[df_v12["_Mes_Ini_V"] == sel_mesini_v]
-            if sel_mesdev_v != "Todos":
-                df_v12 = df_v12[df_v12["Mes.Devengue"] == sel_mesdev_v]
-            if sel_dir_v != "Todas":
-                df_v12 = df_v12[df_v12["Dirección"] == sel_dir_v]
-            if sel_est_v != "Todos":
-                df_v12 = df_v12[df_v12["Estado Viático"] == sel_est_v]
-            if sel_sit_v == "🚨 Descuadres de devengue":
-                df_v12 = df_v12[df_v12["Situación / Ajuste"].str.startswith("🚨")]
-            elif sel_sit_v == "⚠️ Alertas UT / Pendientes":
-                df_v12 = df_v12[df_v12["Situación / Ajuste"].str.startswith("⚠️")]
-            elif sel_sit_v == "🔍 Hacer seguimiento (Por devengar)":
-                df_v12 = df_v12[df_v12["Situación / Ajuste"].str.startswith("🔍")]
-            if sel_per_v != "Todas":
-                df_v12 = df_v12[df_v12["Persona"] == sel_per_v]
-            if txt_busq_v and txt_busq_v.strip():
-                t_v = txt_busq_v.strip().lower()
-                blob_v = df_v12.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
-                df_v12 = df_v12[blob_v.str.contains(re.escape(t_v), na=False)]
-
-
-            df_v12 = ordenar_tabla_operativa(df_v12, "Estado Viático", "_DT_Inicio")
-
-
-
-            if df_v12.empty:
-                st.info("Sin registros de viáticos para los filtros elegidos.")
-            else:
-                cols_vi_show = [
-                    "Programa", "Fuente", "Estado Viático", "Situación / Ajuste", "Actividad",
-                    "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
-                    "SIGA", "CCP", "SIAF", "Exp.Devengado", "Fecha.Devengue",
-                    "SIGED.Ubicación", "Importe S/"
-                ]
-                df_vi_tab = df_v12[cols_vi_show].rename(columns={"SIGA": "PLLVN"}).copy()
-                tot_vi = {c: "" for c in df_vi_tab.columns}
-                tot_vi["Programa"] = "TOTAL GENERAL"
-                tot_vi["Importe S/"] = df_vi_tab["Importe S/"].sum()
-                df_vi_tab = pd.concat([df_vi_tab, pd.DataFrame([tot_vi])], ignore_index=True)
-
-                def estilo_vi(row):
-                    if str(row["Programa"]) == "TOTAL GENERAL":
-                        return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
-                    if str(row["Situación / Ajuste"]).startswith("🚨"):
-                        return ["background-color: #FEE2E2; color: #991B1B;"] * len(row)
-                    if str(row["Situación / Ajuste"]).startswith("⚠️"):
-                        return ["background-color: #FEF3C7;"] * len(row)
-                    if str(row["Situación / Ajuste"]).startswith("🔍"):
-                        return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
-                    return [""] * len(row)
-
-
-
-                df_vi_tab = limpiar_puntos_texto(df_vi_tab, ["Actividad", "PLLVN", "CCP", "SIAF", "Exp.Devengado"])
-                df_vi_tab = formatear_cabeceras_ejecutivas(df_vi_tab)
-                styler_vi = (
-                    df_vi_tab.style
-                    .format({"Importe S/": "{:,.2f}"})
-                    .apply(estilo_vi, axis=1)
-                    .set_table_styles([
-                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
-                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
-                        {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
-                        {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "230px")]}
-                    ])
-                )
-                st.caption(f"Mostrando **{len(df_v12):,}** registros detallados de Viáticos (ordenados por Fecha de Inicio descendente)")
-                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_vi.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
-
-    # =========================================================================
-    # PESTAÑA: 🧾 Rendiciones - 6 Estados (Proyectadas / T6 / Retorno al PIM)
-    # =========================================================================
-    if t_rendiciones is not None:
-        # Sensor automático en Presupuesto MEF: alerta si subió PIM o bajó Certificación en Viáticos o Pasajes
-        if not df_cons.empty and "EspecificaCompleta" in df_cons.columns:
-            mask_vp_mef = df_cons["EspecificaCompleta"].astype(str).str.startswith(("2.3.2.1.2", "2.3.2.1.1"))
-            df_mef_vp = df_cons[mask_vp_mef].copy()
-            if not df_mef_vp.empty:
-                df_mov_pim = df_mef_vp[(df_mef_vp["Dif_PIM"] > 0.01) | (df_mef_vp["Dif_Certificacion"] < -0.01)].copy()
-                if not df_mov_pim.empty:
-                    ult_fechas_pim = sorted(df_mov_pim["Fecha"].unique(), reverse=True)[:3]
-                    res_alertas_pim = []
-                    for f_p in ult_fechas_pim:
-                        sub_p = df_mov_pim[df_mov_pim["Fecha"] == f_p]
-                        d_pim_val = sub_p["Dif_PIM"].sum()
-                        d_cert_val = sub_p["Dif_Certificacion"].sum()
-                        if d_pim_val > 0.01 or d_cert_val < -0.01:
-                            res_alertas_pim.append(f"<b>{f_p}</b> (Dif PIM: {d_pim_val:+,.2f} | Dif Cert: {d_cert_val:+,.2f})")
-                    if res_alertas_pim:
-                        st.markdown(f"""
-                        <div style="background-color: #EFF6FF; border-left: 5px solid #2563EB; padding: 10px 14px; border-radius: 10px; margin-bottom: 10px; font-size: 0.86rem; color: #1E3A8A;">
-                            📡 <b>Sensor Retorno al PIM (Viáticos/Pasajes en MEF):</b> Se detectaron movimientos recientes en {' ; '.join(res_alertas_pim)}. Verifica si corresponden a rendiciones en estado <i>«🔵 Pagada (Retorno PIM Pendiente)»</i>.
-                        </div>
-                        """, unsafe_allow_html=True)
-
-        if df_gasto is None or df_gasto.empty:
-            st.info("Sube o sincroniza el archivo GASTO para visualizar Rendiciones.")
-        else:
-            df_r12 = df_gasto.copy()
-            for c_n in ["Importe.Rendición", "Monto.Dev.", "Monto.Por.Devengar", "Monto.Por.Rendir"]:
-                if c_n not in df_r12.columns:
-                    df_r12[c_n] = 0.0
-                df_r12[c_n] = pd.to_numeric(df_r12[c_n], errors="coerce").fillna(0.0)
-
-            for c_txt, def_v in [
-                ("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"),
-                ("RENDICIÓN", "SIN RENDICIÓN"), ("Mes.Proceso", ""), ("Estado.De.Retorno.Al.PIM", "Pendiente"),
-                ("Monto.Devuelto", ""), ("Monto.Pag.T6", ""), ("Actividad", ""), ("Persona", ""),
-                ("SIGA", ""), ("SIAF", ""), ("CCP", ""), ("Exp.Solicitud", ""), ("Exp.Devengado", ""), ("Exp.Rendición", "")
-            ]:
-                if c_txt not in df_r12.columns:
-                    df_r12[c_txt] = def_v
-                df_r12[c_txt] = df_r12[c_txt].fillna("").astype(str).str.strip()
-                if c_txt in ["SIGA", "SIAF", "CCP"]:
-                    df_r12[c_txt] = df_r12[c_txt].str.replace(r"\.0$", "", regex=True)
-
-            col_gen_r12 = "Genérica" if "Genérica" in df_r12.columns else ("Generica" if "Generica" in df_r12.columns else None)
-            if col_gen_r12:
-                s_genr12 = df_r12[col_gen_r12].astype(str).str.lower()
-                mask_r12 = s_genr12.str.contains("viat|viát", na=False) & (~s_genr12.str.contains("practic", na=False))
-            else:
-                mask_r12 = (df_r12["Monto.Por.Rendir"].abs() > 0) | (df_r12["Importe.Rendición"].abs() > 0)
-            df_r12 = df_r12[mask_r12].copy()
-
-
-            dt_ini_r = parsear_fecha_excel_str(df_r12["Fecha.Inicio"]) if "Fecha.Inicio" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
-            dt_fin_r = parsear_fecha_excel_str(df_r12["Fecha.Fin"]) if "Fecha.Fin" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
-            dt_dev_r = parsear_fecha_excel_str(df_r12["Fecha.Devengue"]) if "Fecha.Devengue" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
-            dt_proc_r = parsear_fecha_excel_str(df_r12["Fecha.Proceso"]) if "Fecha.Proceso" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
-            dt_mef_r = parsear_fecha_excel_str(df_r12["Fech.PagoMEF"]) if "Fech.PagoMEF" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
-
-            df_r12["_DT_Inicio"] = dt_ini_r
-            df_r12["_DT_Fin"] = dt_fin_r
-            df_r12["_DT_Dev"] = dt_dev_r
-            df_r12["Fecha.Inicio"] = dt_ini_r.dt.strftime("%d/%m/%Y").fillna("")
-            df_r12["Fecha.Fin"] = dt_fin_r.dt.strftime("%d/%m/%Y").fillna("")
-            df_r12["Fecha.Proceso"] = dt_proc_r.dt.strftime("%d/%m/%Y").fillna("")
-            df_r12["Fech.PagoMEF"] = dt_mef_r.dt.strftime("%d/%m/%Y").fillna("")
-            df_r12["_Mes_Ini_R"] = dt_ini_r.dt.strftime("%m/%Y").fillna("Sin fecha")
-            df_r12["Mes.Proceso"] = formatear_mes_anio_gasto(df_r12["Mes.Proceso"], dt_proc_r)
-            df_r12["Dirección"] = df_r12.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp.Solicitud"]), axis=1)
+                    res_tg["Detalle de Coincidencias (Brief Documental)"] = res_tg["TIPO_GESTION"].map(mapa_det_tg)
     
-            df_pg_r03 = df_pend_gasto[df_pend_gasto["TIPO_GESTION"].astype(str).str.startswith("03.")].copy() if not df_pend_gasto.empty else pd.DataFrame()
-
-            def parsear_monto_celda(val):
-                s = str(val).strip().replace(",", "")
-                try:
-                    return float(s)
-                except Exception:
-                    return None
-
-            def evaluar_rendicion_fila(row):
-                siaf_r = str(row.get("SIAF", "")).strip().lstrip("0")
-                pers_r = str(row.get("Persona", "")).strip().lower()
-                sol_r = str(row.get("Exp.Solicitud", "")).strip().upper()
-                dev_r = str(row.get("Exp.Devengado", "")).strip().upper()
-                ren_r = str(row.get("Exp.Rendición", "")).strip().upper()
-                col_gasto_est = str(row.get("GASTO", "")).strip().upper()
-                col_rend_est = str(row.get("RENDICIÓN", "")).strip().upper()
-                fech_mef = str(row.get("Fech.PagoMEF", "")).strip()
-                ret_pim = str(row.get("Estado.De.Retorno.Al.PIM", "")).strip().lower()
-
-                raw_devol = str(row.get("Monto.Devuelto", "")).strip()
-                raw_pagt6 = str(row.get("Monto.Pag.T6", "")).strip()
-                num_devol = parsear_monto_celda(raw_devol)
-                num_pagt6 = parsear_monto_celda(raw_pagt6)
-
-                m_dev = float(row.get("Monto.Dev.", 0.0))
-                m_prend = float(row.get("Monto.Por.Rendir", 0.0))
-                imp_rend = float(row.get("Importe.Rendición", 0.0))
-
-                tiene_exp_dev = dev_r.startswith("202")
-                tiene_exp_ren = ren_r.startswith("202")
-                viatico_devengado = (col_gasto_est == "DEVENGADO" or m_dev > 0.005)
-                pagado_mef = bool(fech_mef) or ("pagado" in raw_devol.lower()) or ("pagad" in col_rend_est.lower())
-
-                # Respaldo numérico para Importe S/ si Importe.Rendición estuviera vacío
-                imp_final = imp_rend if abs(imp_rend) > 0.001 else (
-                    num_pagt6 if num_pagt6 is not None else (num_devol if num_devol is not None else m_prend)
-                )
-
-                # Buscar expedientes 03. RENDICIONES en SIGED / Obs aún sin registrar en GASTO
-                hallados_03 = []
-                for cod_ref in [dev_r, sol_r]:
-                    if cod_ref.startswith("202") and cod_ref in mapa_info_siged_all:
-                        obs_txt = mapa_info_siged_all[cod_ref].get("Obs", "")
-                        for cit in extraer_expedientes_en_texto(obs_txt):
-                            if cit not in [sol_r, dev_r, ren_r] and cit not in exps_gasto_set:
-                                hallados_03.append(f"Obs: {cit}")
-
-                if not tiene_exp_ren and not df_pg_r03.empty:
-                    apellidos = [p for p in pers_r.split() if len(p) > 3]
-                    for _, rpg in df_pg_r03.iterrows():
-                        exp_pg = str(rpg.get("Número de registro", "")).strip().upper()
-                        asunto_pg = str(rpg.get("Asunto", "")).lower()
-                        tipo_pg = str(rpg.get("TIPO_GESTION", "")).strip()
-                        c_siaf = (siaf_r and len(siaf_r) >= 2 and re.search(rf"siaf[^\d]{{0,8}}0*{re.escape(siaf_r)}\b", asunto_pg))
-                        c_pers = (len(apellidos) >= 2 and sum(1 for a in apellidos if a in asunto_pg) >= 2)
-                        if c_siaf or c_pers:
-                            hallados_03.append(f"{tipo_pg}: {exp_pg}")
-                hallados_unicos = list(dict.fromkeys(hallados_03))
-
-                # Clasificación en los 6 estados + Inconsistencias (cero literal: == 0.0 / != 0.0)
-                hubo_devolucion = (
-                    (num_devol is not None and num_devol != 0.0) or
-                    (num_pagt6 is not None and num_pagt6 != 0.0) or
-                    (imp_rend != 0.0 and tiene_exp_ren)
-                )
-                sin_devolucion_real = (
-                    tiene_exp_ren and not hubo_devolucion and m_prend == 0.0
-                )
-
-                inconsistencia = ""
-                if (tiene_exp_ren or pagado_mef or hubo_devolucion) and not viatico_devengado:
-                    est_rend = "🚨 INCONSISTENCIA: Rendición sin viático devengado"
-                    inconsistencia = "🚨 Rendición/devolución registrada sin viático devengado"
-                elif tiene_exp_ren or pagado_mef:
-                    if pagado_mef:
-                        if "devuelto" in ret_pim:
-                            est_rend = "✅ 6. Pagada y Devuelta al PIM"
-                        else:
-                            est_rend = "🔵 5. Pagada (Retorno PIM Pendiente)"
-                        if fech_mef and ("pagado" not in raw_devol.lower() or "pendiente" in raw_pagt6.lower()):
-                            inconsistencia = "⚠️ Tiene Fech.PagoMEF: falta intercambiar T6.Pagado en GASTO"
-                    elif sin_devolucion_real:
-                        est_rend = "✅ 7. Rendida al 100% (Sin devolución)"
-                    elif hubo_devolucion:
-                        est_rend = "🟠 4. Devuelto - T6 Pendiente"
-                    else:
-                        est_rend = "⚠️ Exp. Rendición con saldo por rendir"
-                        inconsistencia = f"⚠️ Tiene Exp.Rendición pero queda Por Rendir S/ {m_prend:,.2f}"
+                    conteos_glob = df_tg_filt["_Donde"].value_counts()
+                    resumen_global_donde = "<b>Resumen global de coincidencias:</b> " + " | ".join([f"{k}: {v:,}" for k, v in conteos_glob.items()])
+                    tot_tg = pd.DataFrame([{
+                        "TIPO_GESTION": "TOTAL GENERAL",
+                        "Total_SIGED": int(res_tg["Total_SIGED"].sum()),
+                        "Imputados": int(res_tg["Imputados"].sum()),
+                        "Sin_Imputar": int(res_tg["Sin_Imputar"].sum()),
+                        "Detalle de Coincidencias (Brief Documental)": resumen_global_donde
+                    }])
                 else:
-                    if viatico_devengado:
-                        est_rend = "💸 3. Proyectada (Viático Devengado)"
-                    elif tiene_exp_dev:
-                        est_rend = "⏳ 2. Proyectada (Viático Solicitado)"
-                    else:
-                        est_rend = "📋 1. Proyectada (Viático Programado)"
-
-                dt_ini_fila = row.get("_DT_Inicio")
-                dt_fin_fila = row.get("_DT_Fin")
-                dt_dev_fila = row.get("_DT_Dev")
-                hoy_lima_d = pd.Timestamp.now(tz="America/Lima").date()
-                dias_hab = calcular_dias_habiles_desde(dt_fin_fila)
-                viaje_culminado = (dias_hab is not None and dias_hab > 0)
-
-                nota_dev_fecha = f" | Dev. {dt_dev_fila.strftime('%d/%m/%Y')}" if (viatico_devengado and pd.notna(dt_dev_fila)) else ""
-
-                if inconsistencia:
-                    alerta = inconsistencia
-                elif hallados_unicos:
-                    alerta = f"⚠️ Falta registrar Exp.Rendición en GASTO ({' | '.join(hallados_unicos[:2])})"
-                elif not tiene_exp_ren and (viatico_devengado or viaje_culminado or (pd.notna(dt_ini_fila) and hoy_lima_d >= dt_ini_fila.date())):
-                    nota_no_dev = " [⚠️ Viático aún fig. Por Devengar en GASTO]" if not viatico_devengado else ""
-                    if pd.isna(dt_fin_fila):
-                        alerta = f"🔍 Hacer seguimiento: Pendiente de rendición (sin Fecha Fin){nota_dev_fecha}{nota_no_dev}"
-                    else:
-                        f_fin_d = dt_fin_fila.date()
-                        f_ini_d = dt_ini_fila.date() if pd.notna(dt_ini_fila) else f_fin_d
-                        if hoy_lima_d < f_ini_d:
-                            alerta = f"📅 Viaje programado (inicia el {f_ini_d.strftime('%d/%m/%Y')}){nota_dev_fecha}"
-                        elif f_ini_d <= hoy_lima_d < f_fin_d:
-                            alerta = f"✈️ En comisión (del {f_ini_d.strftime('%d/%m')} al {f_fin_d.strftime('%d/%m/%Y')} — plazo de 5 d. hábiles inicia al retorno){nota_dev_fecha}"
-                        elif hoy_lima_d == f_fin_d:
-                            alerta = f"🛬 Retorna HOY ({f_fin_d.strftime('%d/%m/%Y')} — plazo de 5 d. hábiles para rendir viáticos inicia mañana){nota_dev_fecha}"
-                        elif dias_hab in (4, 5):
-                            aviso_dia = "¡Vence HOY (Día 5 de 5 hábiles)!" if dias_hab == 5 else "¡Vence mañana (Día 4 de 5 hábiles)!"
-                            alerta = f"⚠️ Por vencer rendición: {aviso_dia}{nota_dev_fecha}{nota_no_dev}"
-                        elif dias_hab > 5:
-                            alerta = f"🚨 Plazo vencido: {dias_hab} días hábiles sin rendir (máx. 5){nota_dev_fecha}{nota_no_dev}"
-                        else:
-                            restan = 5 - dias_hab
-                            alerta = f"🔍 Hacer seguimiento: Día {dias_hab} de 5 hábiles (quedan {restan} d. hábiles){nota_dev_fecha}{nota_no_dev}"
-                else:
-                    alerta = "✅ OK"
-
-                return pd.Series([est_rend, alerta, imp_final])
-
-
-
-
-
-
-            def obtener_ubic_r12(r):
-                for col_e in ["Exp.Rendición", "Exp.Devengado", "Exp.Solicitud"]:
-                    cod = str(r.get(col_e, "")).strip().upper()
-                    if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Ubic"]:
-                        return mapa_info_siged_all[cod]["Ubic"]
-                    if cod in mapa_ua_full and mapa_ua_full[cod]["Ubic"]:
-                        return mapa_ua_full[cod]["Ubic"]
-                return str(r.get("Dirección", "")).strip()
-
-            df_r12[["Estado Rendición", "Situación / Ajuste", "Importe S/"]] = df_r12.apply(evaluar_rendicion_fila, axis=1)
-            df_r12["SIGED.Ubicación"] = df_r12.apply(obtener_ubic_r12, axis=1)
-
-
-            r12_1, r12_2, r12_3, r12_4, r12_5, r12_6 = st.columns([0.85, 0.9, 0.8, 1.2, 1.1, 1.05])
-            with r12_1:
-                sel_mesini_r = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_r12["_Mes_Ini_R"].unique() if x != "Sin fecha"], reverse=True), key="re_mesini")
-            with r12_2:
-                sel_mesproc_r = st.selectbox("Mes Proceso", ["Todos"] + sorted([x for x in df_r12["Mes.Proceso"].unique() if x and x != "Sin mes"], reverse=True), key="re_mesproc")
-            with r12_3:
-                sel_dir_r = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_r12["Dirección"].unique() if x]), key="re_dir")
-            with r12_4:
-                sel_est_r = st.selectbox("Estado Rendición", [
-                    "Todos",
-                    "🚨 INCONSISTENCIA",
-                    "📋 1. Proyectada (Viático Programado)",
-                    "⏳ 2. Proyectada (Viático Solicitado)",
-                    "💸 3. Proyectada (Viático Devengado)",
-                    "🟠 4. Devuelto - T6 Pendiente",
-                    "🔵 5. Pagada (Retorno PIM Pendiente)",
-                    "✅ 6. Pagada y Devuelta al PIM",
-                    "✅ 7. Rendida al 100% (Sin devolución)"
-                ], key="re_est")
-            with r12_5:
-                sel_sit_r = st.selectbox("Situación / Ajuste", [
-                    "Todos",
-                    "🚨 Inconsistencias / Plazo vencido",
-                    "⚠️ Por vencer / Ajustes GASTO",
-                    "🔍 Hacer seguimiento (En plazo 5 d. hábiles)"
-                ], key="re_sit")
-            with r12_6:
-                sel_per_r = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_r12["Persona"].unique() if x]), key="re_per")
-
-            reb_txt, reb_limp = st.columns([5.2, 0.85])
-            with reb_txt:
-                txt_busq_r = st.text_input(
-                    "Buscar en Rendiciones",
-                    placeholder="🔎 Buscar en Rendiciones: SIAF, PLLVN, expediente, comisionado o actividad...",
-                    key="re_txt",
-                    label_visibility="collapsed"
+                    res_tg = df_tg_filt.groupby("TIPO_GESTION", as_index=False).agg(
+                        Total_SIGED=("Número de registro", "count"),
+                        Imputados=("_Es_Imp", "sum"),
+                        Sin_Imputar=("_Es_SinImp", "sum")
+                    ).sort_values("Total_SIGED", ascending=False)
+    
+                    tot_tg = pd.DataFrame([{
+                        "TIPO_GESTION": "TOTAL GENERAL",
+                        "Total_SIGED": int(res_tg["Total_SIGED"].sum()),
+                        "Imputados": int(res_tg["Imputados"].sum()),
+                        "Sin_Imputar": int(res_tg["Sin_Imputar"].sum())
+                    }])
+    
+                res_tg["Imputados"] = res_tg["Imputados"].astype(int)
+                res_tg["Sin_Imputar"] = res_tg["Sin_Imputar"].astype(int)
+                res_tg["_orden_num"] = pd.to_numeric(
+                    res_tg["TIPO_GESTION"].astype(str).str.extract(r"^(\d+)")[0],
+                    errors="coerce"
+                ).fillna(9999)
+                res_tg = res_tg.sort_values(
+                    by=["_orden_num", "TIPO_GESTION"],
+                    ascending=[True, True]
+                ).drop(columns=["_orden_num"])
+                res_tg["TIPO_GESTION"] = res_tg["TIPO_GESTION"].astype(str).str.replace(r"^(\d+)\.\s*", r"\1 | ", regex=True)
+                res_tg["Imputados"] = res_tg["Imputados"].astype(int)
+                res_tg["Sin_Imputar"] = res_tg["Sin_Imputar"].astype(int)
+                
+                res_tg_show = pd.concat([res_tg, tot_tg], ignore_index=True)
+    
+    
+                def estilo_fila_tg(row):
+                    if str(row["TIPO_GESTION"]) == "TOTAL GENERAL":
+                        return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                    return [""] * len(row)
+    
+                styler_tg = (
+                    res_tg_show.style
+                    .format({"Total_SIGED": "{:,}", "Imputados": "{:,}", "Sin_Imputar": "{:,}"})
+                    .apply(estilo_fila_tg, axis=1)
+                    .set_table_styles([
+                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 12px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)")]},
+                        {"selector": "th:nth-child(1), td:nth-child(1)", "props": [("text-align", "left !important"), ("font-weight", "600"), ("white-space", "nowrap"), ("vertical-align", "top")]},
+                        {"selector": "th:nth-child(2), th:nth-child(3), th:nth-child(4), td:nth-child(2), td:nth-child(3), td:nth-child(4)", "props": [("text-align", "right !important"), ("font-weight", "600"), ("white-space", "nowrap"), ("vertical-align", "top")]},
+                        {"selector": "th:nth-child(5), td:nth-child(5)", "props": [("text-align", "left !important"), ("white-space", "normal !important"), ("word-break", "normal"), ("min-width", "380px"), ("vertical-align", "top")]},
+                        {"selector": "td", "props": [("padding", "8px 12px"), ("border-bottom", "1px solid rgba(128,128,128,0.14)")]}
+                    ])
                 )
-            with reb_limp:
-                if st.button("🧹 Limpiar", key="btn_limp_re", use_container_width=True):
-                    for k in ["re_mesini", "re_mesproc", "re_dir", "re_est", "re_sit", "re_per", "re_txt"]:
-                        st.session_state.pop(k, None)
-                    st.rerun()
-
-            if sel_mesini_r != "Todos":
-                df_r12 = df_r12[df_r12["_Mes_Ini_R"] == sel_mesini_r]
-            if sel_mesproc_r != "Todos":
-                df_r12 = df_r12[df_r12["Mes.Proceso"] == sel_mesproc_r]
-            if sel_dir_r != "Todas":
-                df_r12 = df_r12[df_r12["Dirección"] == sel_dir_r]
-            if sel_est_r == "🚨 INCONSISTENCIA":
-                df_r12 = df_r12[df_r12["Estado Rendición"].str.startswith("🚨")]
-            elif sel_est_r != "Todos":
-                df_r12 = df_r12[df_r12["Estado Rendición"] == sel_est_r]
-            if sel_sit_r == "🚨 Inconsistencias / Plazo vencido":
-                df_r12 = df_r12[df_r12["Situación / Ajuste"].str.startswith("🚨")]
-            elif sel_sit_r == "⚠️ Por vencer / Ajustes GASTO":
-                df_r12 = df_r12[df_r12["Situación / Ajuste"].str.startswith("⚠️")]
-            elif sel_sit_r == "🔍 Hacer seguimiento (En plazo 5 d. hábiles)":
-                df_r12 = df_r12[df_r12["Situación / Ajuste"].str.startswith("🔍")]
-            if sel_per_r != "Todas":
-                df_r12 = df_r12[df_r12["Persona"] == sel_per_r]
-            if txt_busq_r and txt_busq_r.strip():
-                t_r = txt_busq_r.strip().lower()
-                blob_r = df_r12.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
-                df_r12 = df_r12[blob_r.str.contains(re.escape(t_r), na=False)]
-
-
-            def prioridad_orden_rend(row):
+                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_tg.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+    
+    
+        # =========================================================================
+        # FUNCIONES AUXILIARES DE FECHA, DIRECCIÓN Y TRAZABILIDAD (HOJA 8 Y HOJA 12)
+        # =========================================================================
+        def limpiar_puntos_texto(df, cols):
+            df = df.copy()
+            for c in cols:
+                if c in df.columns:
+                    df[c] = df[c].astype(str).apply(
+                        lambda s: re.sub(r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])", " ", s)
+                    )
+            return df
+    
+        RENOMBRAR_CABECERAS_WEB = {
+            "Fecha.Inicio": "Fecha Inicio",
+            "Fecha.Fin": "Fecha Fin",
+            "Exp.Solicitud": "Exp. Solicitud",
+            "Exp.Devengado": "Exp. Devengado",
+            "Exp.Rendición": "Exp. Rendición",
+            "Fecha.Devengue": "Fecha Devengue",
+            "Fecha.Proceso": "Fecha Proceso",
+            "Fech.PagoMEF": "Fecha Pago MEF",
+            "Estado.De.Retorno.Al.PIM": "Retorno PIM",
+            "SIGED.Ubicación": "Ubicación SIGED",
+            "Monto.USD": "Monto USD"
+        }
+    
+        def formatear_cabeceras_ejecutivas(df):
+            return df.rename(columns={k: v for k, v in RENOMBRAR_CABECERAS_WEB.items() if k in df.columns})
+    
+        def calcular_dias_habiles_desde(dt_fin):
+            if pd.isna(dt_fin):
+                return None
+            hoy_lima = pd.Timestamp.now(tz="America/Lima").date()
+            f_fin = dt_fin.date()
+            if hoy_lima <= f_fin:
+                return 0
+            return int(np.busday_count(f_fin, hoy_lima))
+    
+        def ordenar_tabla_operativa(df, col_estado, col_fecha):
+            def _prio(row):
                 sit = str(row.get("Situación / Ajuste", ""))
-                est = str(row.get("Estado Rendición", ""))
+                est = str(row.get(col_estado, ""))
                 if sit.startswith("🚨") or est.startswith("🚨"):
                     return 0
                 if sit.startswith("⚠️"):
                     return 1
                 if sit.startswith("🔍"):
                     return 2
-                m_num = re.search(r"\b([1-7])\.", est)
-                return int(m_num.group(1)) + 2 if m_num else 99
-
-
-            df_r12["_Prio_R"] = df_r12.apply(prioridad_orden_rend, axis=1)
-            df_r12 = df_r12.sort_values(
-                by=["_Prio_R", "_DT_Inicio", "SIAF"],
+                if "SOLICITADO" in est:
+                    return 3
+                if "PROGRAMADO" in est:
+                    return 4
+                return 5
+    
+            df = df.copy()
+            df["_Prio_Op"] = df.apply(_prio, axis=1)
+            df = df.sort_values(
+                by=["_Prio_Op", col_fecha, "SIAF"],
                 ascending=[True, False, False],
                 na_position="last"
-            ).drop(columns=["_Prio_R"])
-
-
-            if df_r12.empty:
-                st.info("Sin registros de rendiciones para los filtros elegidos.")
+            ).drop(columns=["_Prio_Op"])
+            return df
+    
+    
+        
+        def parsear_fecha_excel_str(serie):
+            return serie.apply(
+                lambda x: pd.to_datetime(x, unit="D", origin="1899-12-30")
+                if isinstance(x, (int, float)) and x > 20000
+                else pd.to_datetime(str(x).strip(), dayfirst=True, errors="coerce")
+            )
+    
+        def formatear_mes_anio_gasto(serie_mes, serie_fecha_respaldo=None):
+            def _conv(val, fec_dt):
+                anio_str = str(fec_dt.year) if pd.notna(fec_dt) else str(datetime.now().year)
+                s = str(val).strip()
+                if s.endswith(".0"):
+                    s = s[:-2]
+                if s.isdigit() and 1 <= int(s) <= 12:
+                    return f"{int(s):02d}/{anio_str}"
+                if pd.notna(fec_dt):
+                    return fec_dt.strftime("%m/%Y")
+                return s if s and s.lower() not in ["nan", "none", "sin mes"] else "Sin mes"
+    
+            if serie_fecha_respaldo is not None:
+                return pd.Series([_conv(v, f) for v, f in zip(serie_mes, serie_fecha_respaldo)], index=serie_mes.index)
+            return serie_mes.apply(lambda v: _conv(v, pd.NaT))
+    
+        
+        mapa_info_siged_all = {}
+        if not df_siged.empty and "Número de registro" in df_siged.columns:
+            for _, rs in df_siged.iterrows():
+                cod_s = str(rs.get("Número de registro", "")).strip().upper()
+                mapa_info_siged_all[cod_s] = {
+                    "Area": str(rs.get("Área", "")).strip().upper(),
+                    "Obs": str(rs.get("Observación", "")).strip(),
+                    "Ubic": f"{rs.get('Ubicación Área', '')} ({rs.get('Ubicación Persona', '')})".strip(" ()")
+                }
+    
+        df_ua_full = leer_hoja_segura("UA_Vuelos")
+        mapa_ua_full = {}
+        if not df_ua_full.empty and "Número de registro" in df_ua_full.columns:
+            for _, rua in df_ua_full.iterrows():
+                cod_u = str(rua.get("Número de registro", "")).strip().upper()
+                mapa_ua_full[cod_u] = {
+                    "Asunto": str(rua.get("Asunto", "")).strip(),
+                    "Ubic": f"{rua.get('Ubicación Área', '')} ({rua.get('Ubicación Persona', '')})".strip(" ()")
+                }
+    
+        def resolver_direccion_fila(row, prioridad_cols):
+            # 1. Si algún expediente vinculado en SIGED tiene explícitamente SDEM o SRT, respetarlo
+            for col_e in prioridad_cols:
+                cod = str(row.get(col_e, "")).strip().upper()
+                if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Area"] in ["SDEM", "SRT"]:
+                    return mapa_info_siged_all[cod]["Area"]
+            # 2. Regla presupuestal por Programa: APNOP = SDEM, PNSU = SRT
+            prog = str(row.get("Programa", "")).strip().upper()
+            if "APNOP" in prog:
+                return "SDEM"
+            if "PNSU" in prog or "082" in prog:
+                return "SRT"
+            # 3. Respaldo por área de creación en SIGED
+            for col_e in prioridad_cols:
+                cod = str(row.get(col_e, "")).strip().upper()
+                if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Area"] in ["DRE", "UA"]:
+                    return mapa_info_siged_all[cod]["Area"]
+            return "DRE"
+    
+    
+        
+        if t_cuadre is not None:
+            if df_gasto is None or df_gasto.empty:
+                st.info("Carga o sincroniza la hoja GASTO para visualizar el Cuadre Mensual.")
             else:
-                df_r12["Fecha.Proceso"] = df_r12["Fech.PagoMEF"].where(df_r12["Fech.PagoMEF"] != "", df_r12["Fecha.Proceso"])
-
-                cols_re_show = [
-                    "Programa", "Fuente", "Estado Rendición", "Situación / Ajuste", "Actividad",
-                    "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
-                    "SIGA", "CCP", "SIAF", "Exp.Devengado", "Exp.Rendición",
-                    "Fecha.Proceso", "Estado.De.Retorno.Al.PIM",
-                    "SIGED.Ubicación", "Importe S/"
-                ]
-                df_re_tab = df_r12[cols_re_show].rename(columns={"SIGA": "PLLVN"}).copy()
-                tot_re = {c: "" for c in df_re_tab.columns}
-                tot_re["Programa"] = "TOTAL GENERAL"
-                tot_re["Importe S/"] = df_re_tab["Importe S/"].sum()
-                df_re_tab = pd.concat([df_re_tab, pd.DataFrame([tot_re])], ignore_index=True)
-
-                def estilo_re(row):
-                    if str(row["Programa"]) == "TOTAL GENERAL":
+                df_cg = df_gasto.copy()
+                for cn in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar", "Importe.Rendición", "Monto.Devuelto", "Monto.Pag.T6"]:
+                    if cn not in df_cg.columns:
+                        df_cg[cn] = 0.0
+                    df_cg[cn] = pd.to_numeric(df_cg[cn], errors="coerce").fillna(0.0)
+    
+                mask_d0 = df_cg["Importe.Devengue"].abs() <= 0.001
+                df_cg.loc[mask_d0, "Importe.Devengue"] = df_cg.loc[mask_d0, "Monto.Dev."] + df_cg.loc[mask_d0, "Monto.Por.Devengar"]
+    
+                for ct in ["Programa", "Fuente", "GASTO", "RENDICIÓN", "Mes.Devengue", "Mes.Proceso", "Genérica", "Persona", "SIAF", "OS", "Exp.Solicitud", "Exp.Devengado", "Exp.Rendición"]:
+                    if ct not in df_cg.columns:
+                        df_cg[ct] = ""
+                    df_cg[ct] = df_cg[ct].fillna("").astype(str).str.strip()
+    
+                df_cg["Dirección"] = df_cg.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp.Solicitud"]), axis=1)
+    
+                c_q1, c_q2, c_q3 = st.columns([1.0, 1.0, 1.2])
+                with c_q1:
+                    sel_dir_q = st.selectbox("Dirección", ["Todas", "SRT", "SDEM", "DRE"], key="cuadre_dir")
+                with c_q2:
+                    sel_fue_q = st.selectbox("Fuente", ["Todas", "RO", "RDR"], key="cuadre_fue")
+                with c_q3:
+                    gens_q = ["Todas"] + sorted([g for g in df_cg["Genérica"].unique() if g and g.lower() not in ["nan", "none"]])
+                    sel_gen_q = st.selectbox("Genérica / Rubro", gens_q, key="cuadre_gen")
+    
+                if sel_dir_q != "Todas":
+                    df_cg = df_cg[df_cg["Dirección"] == sel_dir_q]
+                if sel_fue_q != "Todas":
+                    df_cg = df_cg[df_cg["Fuente"].str.upper() == sel_fue_q]
+                if sel_gen_q != "Todas":
+                    df_cg = df_cg[df_cg["Genérica"] == sel_gen_q]
+    
+                orden_meses_nom = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"]
+                mapa_num_mes = {f"{i:02d}": nom for i, nom in enumerate(orden_meses_nom, 1)}
+                mapa_num_mes.update({str(i): nom for i, nom in enumerate(orden_meses_nom, 1)})
+                mapa_num_mes.update({nom.lower(): nom for nom in orden_meses_nom})
+    
+                def _normalizar_mes_nombre(val_m, val_f):
+                    s = str(val_m or "").strip()
+                    if s.endswith(".0"):
+                        s = s[:-2]
+                    if "/" in s:
+                        p0 = s.split("/")[0].strip()
+                        if p0 in mapa_num_mes:
+                            return mapa_num_mes[p0]
+                    if s.lower() in mapa_num_mes:
+                        return mapa_num_mes[s.lower()]
+                    dt_f = parsear_fecha_excel_str(pd.Series([val_f])).iloc[0]
+                    if pd.notna(dt_f):
+                        return orden_meses_nom[dt_f.month - 1]
+                    return "Sin mes"
+    
+                df_cg["_Mes_Dev_Nom"] = [_normalizar_mes_nombre(m, f) for m, f in zip(df_cg["Mes.Devengue"], df_cg.get("Fecha.Devengue", pd.Series("", index=df_cg.index)))]
+                df_cg["_Mes_Proc_Nom"] = [_normalizar_mes_nombre(m, f) for m, f in zip(df_cg["Mes.Proceso"], df_cg.get("Fecha.Proceso", pd.Series("", index=df_cg.index)))]
+    
+                # Base MEF Mensual (2.3) para comparar ejecución real mes a mes
+                df_mef_c = df_mens.copy() if not df_mens.empty else pd.DataFrame()
+                if not df_mef_c.empty:
+                    df_mef_c = df_mef_c[df_mef_c["Generica"].astype(str).str.startswith("2.3")]
+                    if sel_dir_q in ["SRT", "SDEM"]:
+                        df_mef_c = df_mef_c[df_mef_c["Unidad"] == sel_dir_q]
+                    if sel_fue_q != "Todas":
+                        df_mef_c = df_mef_c[df_mef_c["Fuente"] == sel_fue_q]
+    
+                filas_cuadre = []
+                for mes_n in orden_meses_nom:
+                    sub_d = df_cg[df_cg["_Mes_Dev_Nom"] == mes_n]
+                    sub_r = df_cg[df_cg["_Mes_Proc_Nom"] == mes_n]
+    
+                    dev_ejec = sub_d[sub_d["GASTO"].str.upper() == "DEVENGADO"]["Importe.Devengue"].sum()
+                    dev_proy = sub_d[sub_d["GASTO"].str.upper() != "DEVENGADO"]["Importe.Devengue"].sum()
+    
+                    rend_pag = sub_r[sub_r["RENDICIÓN"].str.upper().str.contains("PAGAD", na=False)]["Importe.Rendición"].sum()
+                    rend_por_pag = sub_r[~sub_r["RENDICIÓN"].str.upper().str.contains("PAGAD", na=False)]["Importe.Rendición"].sum()
+    
+                    neto_ejec_gasto = dev_ejec + rend_pag
+                    proy_total_gasto = neto_ejec_gasto + dev_proy + rend_por_pag
+                    mef_dev_mes = df_mef_c[df_mef_c["Mes"] == mes_n]["Devengado"].sum() if not df_mef_c.empty else 0.0
+                    dif_mef = neto_ejec_gasto - mef_dev_mes
+    
+                    filas_cuadre.append({
+                        "Mes": mes_n,
+                        "Devengado (GASTO)": dev_ejec,
+                        "Por Devengar (Proy.)": dev_proy,
+                        "Rend. Pagadas (T6)": rend_pag,
+                        "Rend. Por Pagar (Proy.)": rend_por_pag,
+                        "Neto Ejecutado GASTO": neto_ejec_gasto,
+                        "Proyectado Cierre GASTO": proy_total_gasto,
+                        "Devengado MEF (2.3)": mef_dev_mes,
+                        "Dif. (GASTO - MEF)": dif_mef
+                    })
+    
+                df_tab_c = pd.DataFrame(filas_cuadre)
+                tot_c_row = {"Mes": "TOTAL ANUAL"}
+                for col_num_c in df_tab_c.columns[1:]:
+                    tot_c_row[col_num_c] = df_tab_c[col_num_c].sum()
+                df_tab_c = pd.concat([df_tab_c, pd.DataFrame([tot_c_row])], ignore_index=True)
+    
+                def _fmt_c_cero(v, signo=False):
+                    val = float(v)
+                    if abs(val) < 0.005:
+                        return ""
+                    return f"{val:+,.2f}" if signo else f"{val:,.2f}"
+    
+                def _estilo_fila_cuadre(row):
+                    if str(row["Mes"]) == "TOTAL ANUAL":
                         return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
-                    if str(row["Situación / Ajuste"]).startswith("🚨"):
-                        return ["background-color: #FEE2E2; color: #991B1B;"] * len(row)
-                    if str(row["Situación / Ajuste"]).startswith("⚠️"):
-                        return ["background-color: #FEF3C7;"] * len(row)
-                    if str(row["Situación / Ajuste"]).startswith("🔍"):
-                        return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
                     return [""] * len(row)
-
-
-                df_re_tab = limpiar_puntos_texto(df_re_tab, ["Actividad", "PLLVN", "CCP", "SIAF", "Exp.Devengado", "Exp.Rendición"])
-                df_re_tab = formatear_cabeceras_ejecutivas(df_re_tab)
-                styler_re = (
-                    df_re_tab.style
-                    .format({"Importe S/": "{:,.2f}"})
-                    .apply(estilo_re, axis=1)
+    
+                cols_mon_c = ["Devengado (GASTO)", "Por Devengar (Proy.)", "Rend. Pagadas (T6)", "Rend. Por Pagar (Proy.)", "Neto Ejecutado GASTO", "Proyectado Cierre GASTO", "Devengado MEF (2.3)"]
+                fmt_cuadre = {c: (lambda x: _fmt_c_cero(x, False)) for c in cols_mon_c}
+                fmt_cuadre["Dif. (GASTO - MEF)"] = lambda x: _fmt_c_cero(x, True)
+    
+                styler_cuadre = (
+                    df_tab_c.style
+                    .format(fmt_cuadre)
+                    .map(lambda v: "color: #DC2626; font-weight: 700;" if float(v) < -0.005 else "", subset=["Rend. Pagadas (T6)", "Rend. Por Pagar (Proy.)"])
+                    .map(lambda v: "color: #DC2626; font-weight: 800;" if abs(float(v)) >= 0.01 else "color: #059669;", subset=["Dif. (GASTO - MEF)"])
+                    .apply(_estilo_fila_cuadre, axis=1)
                     .set_table_styles([
-                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
-                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
-                        {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
-                        {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(3), td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(17)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
+                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem")]},
+                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                        {"selector": "th:nth-child(n+2), td:nth-child(n+2)", "props": [("text-align", "right !important"), ("white-space", "nowrap"), ("font-weight", "600")]},
+                        {"selector": "td", "props": [("padding", "7px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
                     ])
                 )
-                st.caption(f"Mostrando **{len(df_r12):,}** registros detallados de Rendiciones (ordenados por Fecha de Inicio descendente)")
-                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_re.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
-
-    # =========================================================================
-    # PESTAÑA: 🛡️ Bitácora Observaciones (Historial Normativo y Mejora Continua)
-    # =========================================================================
-    if t_bitacora_obs is not None:
-        st.markdown("##### 🛡️ Bitácora de Observaciones Normativas (Directiva GAF-ARF-DI002)")
-        st.caption("Historial de cierre y control preventivo de plazos en **Viáticos** (solicitud y oportunidad de devengue) y **Rendiciones** (días hábiles de presentación post-comisión).")
-
-        hallazgos_bit = []
-
-        if df_gasto is not None and not df_gasto.empty:
-            df_bg = df_gasto.copy()
-            for c_nb in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar", "Importe.Rendición", "Monto.Devuelto", "Monto.Por.Rendir"]:
-                if c_nb not in df_bg.columns:
-                    df_bg[c_nb] = 0.0
-                df_bg[c_nb] = pd.to_numeric(df_bg[c_nb], errors="coerce").fillna(0.0)
-
-            m_imp_b0 = df_bg["Importe.Devengue"].abs() <= 0.001
-            df_bg.loc[m_imp_b0, "Importe.Devengue"] = df_bg.loc[m_imp_b0, "Monto.Dev."] + df_bg.loc[m_imp_b0, "Monto.Por.Devengar"]
-
-            for c_tb in ["GASTO", "RENDICIÓN", "Persona", "SIAF", "Exp.Solicitud", "Exp.Devengado", "Exp.Rendición", "Fecha.Proceso", "Estado.De.Retorno.Al.PIM"]:
-                if c_tb not in df_bg.columns:
-                    df_bg[c_tb] = ""
-                df_bg[c_tb] = df_bg[c_tb].fillna("").astype(str).str.strip()
-                if c_tb == "SIAF":
-                    df_bg[c_tb] = df_bg[c_tb].str.replace(r"\.0$", "", regex=True)
-
-            col_gen_b = "Genérica" if "Genérica" in df_bg.columns else ("Generica" if "Generica" in df_bg.columns else None)
-            if col_gen_b:
-                s_gb = df_bg[col_gen_b].astype(str).str.lower()
-                df_bg = df_bg[s_gb.str.contains("viat|viát", na=False) & (~s_gb.str.contains("practic", na=False))].copy()
-            else:
-                df_bg = df_bg[(df_bg["Monto.Por.Rendir"].abs() > 0) | (df_bg["Monto.Devuelto"].abs() > 0)].copy()
-
-            if not df_bg.empty:
-                dt_ini_b = parsear_fecha_excel_str(df_bg["Fecha.Inicio"]) if "Fecha.Inicio" in df_bg.columns else pd.Series(pd.NaT, index=df_bg.index)
-                dt_fin_b = parsear_fecha_excel_str(df_bg["Fecha.Fin"]) if "Fecha.Fin" in df_bg.columns else pd.Series(pd.NaT, index=df_bg.index)
-                dt_dev_b = parsear_fecha_excel_str(df_bg["Fecha.Devengue"]) if "Fecha.Devengue" in df_bg.columns else pd.Series(pd.NaT, index=df_bg.index)
-                dt_proc_b = parsear_fecha_excel_str(df_bg["Fecha.Proceso"]) if "Fecha.Proceso" in df_bg.columns else pd.Series(pd.NaT, index=df_bg.index)
-                col_f_tram_b = next((c for c in df_bg.columns if any(k in c.lower() for k in ["fecha.tram", "fecha.trám", "fecha.sol", "fech.sol", "fech.tram"])), None)
-                dt_tram_b = parsear_fecha_excel_str(df_bg[col_f_tram_b]) if col_f_tram_b else pd.Series(pd.NaT, index=df_bg.index)
-
-                mapa_fcrea_b = {}
-                if not df_siged.empty and "Número de registro" in df_siged.columns and "Fecha_Creacion_DT" in df_siged.columns:
-                    mapa_fcrea_b = df_siged.drop_duplicates("Número de registro").set_index("Número de registro")["Fecha_Creacion_DT"].to_dict()
-
-                hoy_lima_b = pd.Timestamp.now(tz="America/Lima").date()
-                for idx_b, rb in df_bg.iterrows():
-                    dir_b = resolver_direccion_fila(rb, ["Exp.Devengado", "Exp.Solicitud"])
-                    per_b = rb["Persona"]
-                    siaf_b = rb["SIAF"]
-                    sol_b = rb["Exp.Solicitud"].upper()
-                    dev_b = rb["Exp.Devengado"].upper()
-                    ren_b = rb["Exp.Rendición"].upper()
-                    exp_viat_b = dev_b or sol_b
-                    exp_rend_b = ren_b or dev_b or sol_b
-                    imp_viat_b = float(rb["Importe.Devengue"])
-                    imp_rend_b = float(rb["Importe.Rendición"]) if abs(float(rb["Importe.Rendición"])) > 0.001 else float(rb["Monto.Por.Rendir"])
-
-                    di = dt_ini_b.loc[idx_b]
-                    dfi = dt_fin_b.loc[idx_b]
-                    ddv = dt_dev_b.loc[idx_b]
-                    dpr = dt_proc_b.loc[idx_b]
-                    f_ini_txt = di.strftime("%d/%m/%Y") if pd.notna(di) else ""
-                    f_fin_txt = dfi.strftime("%d/%m/%Y") if pd.notna(dfi) else ""
-                    rango_b = f"{f_ini_txt} al {f_fin_txt}".strip(" al")
-
-                    obs_sol_b = ""
-                    dt_sol_b = mapa_fcrea_b.get(sol_b) or mapa_fcrea_b.get(dev_b) or dt_tram_b.loc[idx_b]
-                    if pd.notna(di):
-                        fi_d = di.date()
-                        if pd.notna(dt_sol_b):
-                            fs_d = dt_sol_b.date()
-                            d_ant = int(np.busday_count(fs_d, fi_d)) if fi_d >= fs_d else -int(np.busday_count(fi_d, fs_d))
-                            if d_ant < 10:
-                                obs_sol_b = f"Incumple Num. 7.1.1.2 Dir. GAF-ARF-DI002: Solicitado con {d_ant} d. hábiles (el {fs_d.strftime('%d/%m/%Y')}, mín. 10)"
-                                sev_b = "⚠️ OBSERVABLE"
-                        elif not dev_b.startswith("202") and not sol_b.startswith("202"):
-                            d_rest = int(np.busday_count(hoy_lima_b, fi_d)) if fi_d >= hoy_lima_b else -int(np.busday_count(fi_d, hoy_lima_b))
-                            if d_rest < 0:
-                                obs_sol_b = f"Incumple Num. 7.1.1.2 Dir. GAF-ARF-DI002: Viaje ya inició ({fi_d.strftime('%d/%m/%Y')}) sin solicitud registrada"
-                                sev_b = "🚨 CRÍTICO"
-                            elif d_rest < 10:
-                                obs_sol_b = f"URGENTE Num. 7.1.1.2 Dir. GAF-ARF-DI002: Quedan {d_rest} d. hábiles para viaje ({fi_d.strftime('%d/%m/%Y')}) sin solicitud (mín. 10)"
-                                sev_b = "🚨 CRÍTICO"
-
-                    if obs_sol_b:
-                        hallazgos_bit.append({
-                            "Concepto": "🧳 Viáticos",
-                            "Severidad": sev_b,
-                            "Base Normativa": "Num. 7.1.1.2 (Anticipación mín. 10 d. hábiles)",
-                            "Dirección": dir_b,
-                            "SIAF": siaf_b,
-                            "Exp. SIGED": exp_viat_b,
-                            "Comisionado": per_b,
-                            "Periodo / Hito": rango_b,
-                            "Detalle del Desvío": obs_sol_b,
-                            "Oportunidad de Mejora": "Presentar solicitud de viáticos a OAF con mínimo 10 días hábiles de anticipación (o adjuntar autorización de urgencia Num. 8.7).",
-                            "Importe S/": imp_viat_b
+                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 14px;'>{styler_cuadre.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+                # =================================================================
+                # CRUCE AUTOMÁTICO SIAF POR SIAF: POWER BI OLAP vs GASTO
+                # =================================================================
+                df_pbi = leer_hoja_segura("SIAF_PowerBI")
+                if not df_pbi.empty and "expediente" in df_pbi.columns:
+                    df_p = df_pbi.copy()
+                    df_p["SIAF_Norm"] = df_p["expediente"].fillna("").astype(str).str.strip().str.replace(r"\.0$", "", regex=True).str.lstrip("0")
+                    df_p = df_p[df_p["SIAF_Norm"] != ""].copy()
+    
+                    for c_num_p in ["Suma de Compromiso", "Suma de Devengado"]:
+                        if c_num_p not in df_p.columns:
+                            df_p[c_num_p] = 0.0
+                        df_p[c_num_p] = pd.to_numeric(df_p[c_num_p], errors="coerce").fillna(0.0)
+    
+                    def _dir_pbi(u_val):
+                        u_up = str(u_val or "").upper()
+                        if "APNOP" in u_up:
+                            return "SDEM"
+                        if "PP-082" in u_up or "082" in u_up:
+                            return "SRT"
+                        return "DRE"
+    
+                    df_p["Dirección_PBI"] = df_p["Unidad"].apply(_dir_pbi) if "Unidad" in df_p.columns else "DRE"
+                    if sel_dir_q in ["SRT", "SDEM"]:
+                        df_p = df_p[df_p["Dirección_PBI"] == sel_dir_q]
+    
+                    dt_pbi = parsear_fecha_excel_str(df_p["fechaProceso"]) if "fechaProceso" in df_p.columns else pd.Series(pd.NaT, index=df_p.index)
+                    df_p["_DT_PBI"] = dt_pbi
+                    df_p["_Fec_PBI"] = dt_pbi.dt.strftime("%d/%m/%Y").fillna("")
+    
+                    # Agrupar Power BI por SIAF
+                    grp_pbi = df_p.groupby("SIAF_Norm", as_index=False).agg(
+                        Unidad_PBI=("Dirección_PBI", "first"),
+                        Sec_PBI=("sec", "first") if "sec" in df_p.columns else ("Dirección_PBI", "first"),
+                        Ult_Fecha_PBI=("_Fec_PBI", "max"),
+                        Glosa_PBI=("Glosa", "first") if "Glosa" in df_p.columns else ("SIAF_Norm", "first"),
+                        Dev_Pos_PBI=("Suma de Devengado", lambda s: float(s[s > 0].sum())),
+                        Dev_Neg_PBI=("Suma de Devengado", lambda s: float(s[s < 0].sum())),
+                        Neto_Dev_PBI=("Suma de Devengado", "sum")
+                    )
+    
+                    # Agrupar GASTO por SIAF (en el universo completo de df_gasto para evitar falsos "no hallados")
+                    df_g_all = df_gasto.copy()
+                    for cn_g in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar", "Importe.Rendición"]:
+                        if cn_g not in df_g_all.columns:
+                            df_g_all[cn_g] = 0.0
+                        df_g_all[cn_g] = pd.to_numeric(df_g_all[cn_g], errors="coerce").fillna(0.0)
+                    m_g0 = df_g_all["Importe.Devengue"].abs() <= 0.001
+                    df_g_all.loc[m_g0, "Importe.Devengue"] = df_g_all.loc[m_g0, "Monto.Dev."] + df_g_all.loc[m_g0, "Monto.Por.Devengar"]
+    
+                    df_g_all["SIAF_Norm"] = df_g_all["SIAF"].fillna("").astype(str).str.strip().str.replace(r"\.0$", "", regex=True).str.lstrip("0")
+                    df_g_siaf = df_g_all[df_g_all["SIAF_Norm"] != ""].copy()
+    
+                    mapa_g_siaf = {}
+                    for siaf_k, sub_gs in df_g_siaf.groupby("SIAF_Norm"):
+                        dev_ej_g = float(sub_gs[sub_gs["GASTO"].fillna("").astype(str).str.upper() == "DEVENGADO"]["Importe.Devengue"].sum())
+                        dev_pd_g = float(sub_gs[sub_gs["GASTO"].fillna("").astype(str).str.upper() != "DEVENGADO"]["Importe.Devengue"].sum())
+                        rend_pg_g = float(sub_gs[sub_gs["RENDICIÓN"].fillna("").astype(str).str.upper().str.contains("PAGAD", na=False)]["Importe.Rendición"].sum())
+                        rend_pp_g = float(sub_gs[~sub_gs["RENDICIÓN"].fillna("").astype(str).str.upper().str.contains("PAGAD", na=False)]["Importe.Rendición"].sum())
+                        mapa_g_siaf[siaf_k] = {
+                            "Persona": " / ".join(dict.fromkeys(x for x in sub_gs["Persona"].fillna("").astype(str).str.strip() if x)),
+                            "Generica": " / ".join(dict.fromkeys(x for x in sub_gs["Genérica"].fillna("").astype(str).str.strip() if x)),
+                            "OS": ", ".join(dict.fromkeys(x for x in sub_gs["OS"].fillna("").astype(str).str.strip() if x)),
+                            "Exp_Dev": ", ".join(dict.fromkeys(x for x in sub_gs["Exp.Devengado"].fillna("").astype(str).str.strip() if x)),
+                            "Exp_Sol": ", ".join(dict.fromkeys(x for x in sub_gs["Exp.Solicitud"].fillna("").astype(str).str.strip() if x)),
+                            "Exp_Ren": ", ".join(dict.fromkeys(x for x in sub_gs["Exp.Rendición"].fillna("").astype(str).str.strip() if x)),
+                            "Dev_Ej": dev_ej_g,
+                            "Dev_Pd": dev_pd_g,
+                            "Rend_Pg": rend_pg_g,
+                            "Rend_Pp": rend_pp_g,
+                            "Neto_G": dev_ej_g + rend_pg_g
+                        }
+    
+                    hallazgos_siaf = []
+                    siafs_vistos_pbi = set()
+                    for _, rp in grp_pbi.iterrows():
+                        sk = rp["SIAF_Norm"]
+                        siafs_vistos_pbi.add(sk)
+                        info_g = mapa_g_siaf.get(sk)
+                        neto_pbi = float(rp["Neto_Dev_PBI"])
+                        dev_pos_pbi = float(rp["Dev_Pos_PBI"])
+                        dev_neg_pbi = float(rp["Dev_Neg_PBI"])
+    
+                        if info_g is None:
+                            if abs(neto_pbi) >= 0.01:
+                                hallazgos_siaf.append({
+                                    "Diagnóstico": "🚨 SIAF en Power BI no hallado en GASTO",
+                                    "Dirección": rp["Unidad_PBI"],
+                                    "SIAF": sk,
+                                    "Fecha PBI": rp["Ult_Fecha_PBI"],
+                                    "Persona / Glosa": str(rp["Glosa_PBI"])[:45],
+                                    "Genérica / OS": "",
+                                    "Exp. SIGED": "",
+                                    "Dev. Power BI": neto_pbi,
+                                    "Neto GASTO": 0.0,
+                                    "Diferencia": neto_pbi
+                                })
+                            continue
+    
+                        dif_s = round(neto_pbi - info_g["Neto_G"], 2)
+                        if abs(dif_s) >= 0.01:
+                            if dev_pos_pbi > info_g["Dev_Ej"] + 0.01 and info_g["Dev_Pd"] > 0.01:
+                                diag = "🟡 Actualizar DEVENGADO en GASTO (sigue Por Devengar)"
+                            elif dev_neg_pbi < info_g["Rend_Pg"] - 0.01 and info_g["Rend_Pp"] < -0.01:
+                                diag = "🔴 Actualizar T6.Pagado en GASTO (sigue T6.Pendiente)"
+                            elif dev_neg_pbi < info_g["Rend_Pg"] - 0.01:
+                                diag = "🔴 Devolución T6 en Power BI sin registrar en GASTO"
+                            else:
+                                diag = "⚠️ Diferencia de monto entre Power BI y GASTO"
+    
+                            exp_vis_s = info_g["Exp_Ren"] if "T6" in diag and info_g["Exp_Ren"] else (info_g["Exp_Dev"] or info_g["Exp_Sol"])
+                            hallazgos_siaf.append({
+                                "Diagnóstico": diag,
+                                "Dirección": rp["Unidad_PBI"],
+                                "SIAF": sk,
+                                "Fecha PBI": rp["Ult_Fecha_PBI"],
+                                "Persona / Glosa": info_g["Persona"] or str(rp["Glosa_PBI"])[:45],
+                                "Genérica / OS": f"{info_g['Generica']} ({info_g['OS']})".strip(" ()"),
+                                "Exp. SIGED": exp_vis_s,
+                                "Dev. Power BI": neto_pbi,
+                                "Neto GASTO": info_g["Neto_G"],
+                                "Diferencia": dif_s
+                            })
+    
+                    st.markdown("##### 🔗 Conciliación Automática SIAF por SIAF (Power BI OLAP vs Hoja GASTO)")
+                    if not hallazgos_siaf:
+                        st.success("✅ ¡Conciliación perfecta al 100%! Todos los SIAF de Power BI cuadran al céntimo con tu hoja GASTO.")
+                    else:
+                        df_hs = pd.DataFrame(hallazgos_siaf).sort_values(by=["Diagnóstico", "SIAF"])
+                        tot_hs = {c: "" for c in df_hs.columns}
+                        tot_hs["Diagnóstico"] = f"TOTAL DIFERENCIAS ({len(df_hs)} SIAF)"
+                        tot_hs["Dev. Power BI"] = df_hs["Dev. Power BI"].sum()
+                        tot_hs["Neto GASTO"] = df_hs["Neto GASTO"].sum()
+                        tot_hs["Diferencia"] = df_hs["Diferencia"].sum()
+                        df_hs_show = pd.concat([df_hs, pd.DataFrame([tot_hs])], ignore_index=True)
+    
+                        st.warning(f"🎯 Se detectaron exactamente **{len(df_hs)} SIAF** que explican la diferencia contra Power BI (Neto: **S/ {df_hs['Diferencia'].sum():+,.2f}**):")
+                        styler_hs = (
+                            df_hs_show.style
+                            .format({"Dev. Power BI": "{:,.2f}", "Neto GASTO": "{:,.2f}", "Diferencia": "{:+,.2f}"})
+                            .apply(lambda r: ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(r) if str(r["Diagnóstico"]).startswith("TOTAL") else [""] * len(r), axis=1)
+                            .map(lambda v: "color: #DC2626; font-weight: 800;" if float(v) < -0.005 else "color: #1D4ED8; font-weight: 800;", subset=["Diferencia"])
+                            .set_table_styles([
+                                {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                                {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                                {"selector": "th:nth-last-child(-n+3), td:nth-last-child(-n+3)", "props": [("text-align", "right !important"), ("white-space", "nowrap")]},
+                                {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                                {"selector": "td:nth-child(1), td:nth-child(5)", "props": [("white-space", "normal !important"), ("min-width", "180px"), ("max-width", "270px")]}
+                            ])
+                        )
+                        st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 14px;'>{styler_hs.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+    
+                # Desglose agrupado por etapa y estado documental para explicar diferencias vs MEF
+                meses_con_dif = [r["Mes"] for r in filas_cuadre if abs(r["Dif. (GASTO - MEF)"]) >= 0.01]
+                if meses_con_dif:
+                    st.markdown("##### 🔍 Desglose Completo de Partidas Abiertas por Etapa (Conciliación GASTO vs MEF)")
+                    c_md1, c_md2 = st.columns([1.15, 2.85])
+                    with c_md1:
+                        mes_aud_sel = st.selectbox("Mes con diferencia a auditar", ["Todos los meses con diferencia"] + meses_con_dif, key="cuadre_mes_aud")
+                    meses_eval = meses_con_dif if mes_aud_sel == "Todos los meses con diferencia" else [mes_aud_sel]
+    
+                    if not df_mef_c.empty:
+                        df_mef_sub = df_mef_c[df_mef_c["Mes"].isin(meses_eval)].copy()
+                        if not df_mef_sub.empty:
+                            grp_esp_mef = df_mef_sub.groupby(["Mes", "Unidad", "Fuente", "EspecificaCompleta"], as_index=False)["Devengado"].sum()
+                            grp_esp_mef = grp_esp_mef[grp_esp_mef["Devengado"].abs() >= 0.01].rename(columns={"EspecificaCompleta": "Específica MEF", "Devengado": "Devengado MEF S/"})
+                            if not grp_esp_mef.empty:
+                                with st.expander(f"📐 Ver desglose por Específica MEF en {', '.join(meses_eval)} (S/ {grp_esp_mef['Devengado MEF S/'].sum():,.2f})", expanded=False):
+                                    styler_em = (
+                                        grp_esp_mef.style
+                                        .format({"Devengado MEF S/": "{:,.2f}"})
+                                        .set_table_styles([
+                                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 9px")]},
+                                            {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important")]},
+                                            {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                                        ])
+                                    )
+                                    st.markdown(f"<div style='overflow-x: auto; border-radius: 10px; border: 1px solid rgba(128,128,128,0.18);'>{styler_em.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+    
+                    filas_exp_dif = []
+                    for _, rx in df_cg.iterrows():
+                        est_d_x = str(rx.get("GASTO", "")).strip().upper()
+                        est_r_x = str(rx.get("RENDICIÓN", "")).strip().upper()
+                        imp_d_x = float(rx.get("Importe.Devengue", 0.0))
+                        imp_r_x = float(rx.get("Importe.Rendición", 0.0))
+                        mes_d_x = rx["_Mes_Dev_Nom"]
+                        mes_r_x = rx["_Mes_Proc_Nom"]
+    
+                        siaf_x = str(rx.get("SIAF", "")).strip()
+                        if siaf_x.endswith(".0"):
+                            siaf_x = siaf_x[:-2]
+    
+                        exp_dev_x = str(rx.get("Exp.Devengado", "")).strip().upper()
+                        exp_sol_x = str(rx.get("Exp.Solicitud", "")).strip().upper()
+                        exp_ren_x = str(rx.get("Exp.Rendición", "")).strip().upper()
+    
+                        dt_dev_x = parsear_fecha_excel_str(pd.Series([rx.get("Fecha.Devengue", "")])).iloc[0]
+                        fec_dev_str = dt_dev_x.strftime("%d/%m/%Y") if pd.notna(dt_dev_x) else ""
+    
+                        dt_proc_x = parsear_fecha_excel_str(pd.Series([rx.get("Fecha.Proceso", "")])).iloc[0]
+                        fec_proc_str = dt_proc_x.strftime("%d/%m/%Y") if pd.notna(dt_proc_x) else ""
+    
+                        # Bloque Devengues Por Confirmar (Grupo 1 con Exp SIGED vs Grupo 2 sin Exp SIGED)
+                        if mes_d_x in meses_eval and est_d_x != "DEVENGADO" and abs(imp_d_x) > 0.005:
+                            exp_d_ok = exp_dev_x if exp_dev_x.startswith("202") else (exp_sol_x if exp_sol_x.startswith("202") else "")
+                            if exp_d_ok:
+                                ord_g, nom_g = 1, "1. 🟡 Devengues con Exp. SIGED (Por confirmar en GASTO)"
+                                exp_vis = exp_d_ok
+                            else:
+                                ord_g, nom_g = 2, "2. ⚪ Devengues Proyectados (Aún sin Exp. SIGED)"
+                                exp_vis = exp_dev_x or exp_sol_x or "Sin expediente"
+                            filas_exp_dif.append({
+                                "_Orden": ord_g,
+                                "_Grupo": nom_g,
+                                "Mes": mes_d_x,
+                                "Dirección": rx["Dirección"],
+                                "Fuente": rx["Fuente"],
+                                "SIAF": siaf_x,
+                                "OS / Doc": rx["OS"] or rx.get("SIGA", ""),
+                                "Persona / Proveedor": rx["Persona"],
+                                "Genérica": rx["Genérica"],
+                                "Exp. SIGED / Estado": exp_vis,
+                                "Fecha Proy.": fec_dev_str,
+                                "Monto S/": imp_d_x
+                            })
+    
+                        # Bloque Rendiciones Por Pagar (Grupo 3 con Exp.Rendición SIGED vs Grupo 4 proyectadas sin Exp)
+                        if mes_r_x in meses_eval and ("PAGAD" not in est_r_x) and abs(imp_r_x) > 0.005:
+                            if exp_ren_x.startswith("202"):
+                                ord_g, nom_g = 3, "3. 🔴 Rendiciones T6 con Exp. SIGED (Por pagar T6)"
+                                exp_vis = exp_ren_x
+                            else:
+                                ord_g, nom_g = 4, "4. 🟠 Rendiciones T6 Proyectadas (Sin Exp. Rendición aún)"
+                                exp_vis = exp_ren_x or exp_dev_x or "Pendiente de rendición"
+                            filas_exp_dif.append({
+                                "_Orden": ord_g,
+                                "_Grupo": nom_g,
+                                "Mes": mes_r_x,
+                                "Dirección": rx["Dirección"],
+                                "Fuente": rx["Fuente"],
+                                "SIAF": siaf_x,
+                                "OS / Doc": rx["OS"] or rx.get("SIGA", ""),
+                                "Persona / Proveedor": rx["Persona"],
+                                "Genérica": rx["Genérica"],
+                                "Exp. SIGED / Estado": exp_vis,
+                                "Fecha Proy.": fec_proc_str,
+                                "Monto S/": imp_r_x
+                            })
+                    if filas_exp_dif:
+                        df_ed = pd.DataFrame(filas_exp_dif).sort_values(by=["_Orden", "Mes", "SIAF"], ascending=[True, True, True])
+                        cols_vis_ed = ["Mes", "Dirección", "Fuente", "SIAF", "OS / Doc", "Persona / Proveedor", "Genérica", "Exp. SIGED / Estado", "Fecha Proy.", "Monto S/"]
+    
+                        filas_con_subtot = []
+                        for (ord_k, grp_nom), sub_g in df_ed.groupby(["_Orden", "_Grupo"], sort=True):
+                            cab = {c: "" for c in cols_vis_ed}
+                            cab["Mes"] = f"{grp_nom} — {len(sub_g)} reg."
+                            cab["Monto S/"] = sub_g["Monto S/"].sum()
+                            cab["_TipoFila"] = "SUBGRUPO"
+                            filas_con_subtot.append(cab)
+    
+                            for _, r_it in sub_g.iterrows():
+                                d_it = {c: r_it[c] for c in cols_vis_ed}
+                                d_it["_TipoFila"] = "ITEM"
+                                filas_con_subtot.append(d_it)
+    
+                        tot_ed = {c: "" for c in cols_vis_ed}
+                        tot_ed["Mes"] = "TOTAL GENERAL PROYECTADO (Cuadra con Por Devengar + Rend. Por Pagar)"
+                        tot_ed["Monto S/"] = df_ed["Monto S/"].sum()
+                        tot_ed["_TipoFila"] = "TOTAL"
+                        filas_con_subtot.append(tot_ed)
+    
+                        df_ed_show = pd.DataFrame(filas_con_subtot)
+                        tipos_fila_ed = df_ed_show["_TipoFila"].tolist()
+                        df_ed_render = df_ed_show[cols_vis_ed].copy()
+    
+                        def _estilo_filas_ed(row):
+                            tf = tipos_fila_ed[row.name]
+                            if tf == "TOTAL":
+                                return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                            if tf == "SUBGRUPO":
+                                return ["background-color: #F1F5F9; color: #0F172A; font-weight: 800; border-top: 1px solid #CBD5E1;"] * len(row)
+                            return [""] * len(row)
+    
+                        styler_ed = (
+                            df_ed_render.style
+                            .format({"Monto S/": "{:+,.2f}"})
+                            .apply(_estilo_filas_ed, axis=1)
+                            .map(lambda v: "color: #DC2626; font-weight: 700;" if float(v) < -0.005 else "color: #D97706; font-weight: 700;", subset=["Monto S/"])
+                            .set_table_styles([
+                                {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                                {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                                {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("white-space", "nowrap")]},
+                                {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                                {"selector": "td:nth-child(6)", "props": [("white-space", "normal !important"), ("min-width", "160px"), ("max-width", "260px")]}
+                            ])
+                        )
+                        with c_md2:
+                            st.caption(f"Mostrando **{len(df_ed)}** partidas abiertas agrupadas en 4 subgrupos dentro de **{', '.join(meses_eval)}**:")
+                        st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 14px;'>{styler_ed.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+    
+    
+                # Alertas de inconsistencias en GASTO que impiden el cuadre
+                incons_list = []
+                for idx_i, ri in df_cg.iterrows():
+                    alertas_fila = []
+                    imp_d = float(ri["Importe.Devengue"])
+                    imp_r = float(ri["Importe.Rendición"])
+                    if abs(imp_d) > 0.005 and ri["_Mes_Dev_Nom"] == "Sin mes":
+                        alertas_fila.append("Tiene Importe.Devengue pero falta Mes/Fecha.Devengue")
+                    if abs(imp_r) > 0.005 and ri["_Mes_Proc_Nom"] == "Sin mes":
+                        alertas_fila.append("Tiene Importe.Rendición pero falta Mes/Fecha.Proceso")
+                    if imp_r > 0.005:
+                        alertas_fila.append(f"Importe.Rendición positivo ({imp_r:,.2f}) — debe ser negativo")
+                    if alertas_fila:
+                        incons_list.append({
+                            "SIAF": ri["SIAF"],
+                            "OS": ri["OS"],
+                            "Persona": ri["Persona"],
+                            "Genérica": ri["Genérica"],
+                            "Exp. Devengado": ri["Exp.Devengado"],
+                            "Exp. Rendición": ri["Exp.Rendición"],
+                            "Alerta de Cuadre": " | ".join(alertas_fila)
                         })
-
-                    if rb["GASTO"].upper() == "DEVENGADO" and pd.notna(ddv) and pd.notna(dfi):
-                        fd_d, ff_d = ddv.date(), dfi.date()
-                        fi_d = di.date() if pd.notna(di) else ff_d
-                        causa_b = " (originado por solicitud < 10 d. hábiles)" if obs_sol_b else " (solicitado a tiempo — demora en trámite interno)"
-                        if fd_d == ff_d:
+    
+                if incons_list:
+                    st.warning(f"⚠️ Se detectaron **{len(incons_list)}** filas en GASTO con datos incompletos que afectan el cuadre mensual:")
+                    df_inc_show = pd.DataFrame(incons_list)
+                    st.dataframe(df_inc_show, use_container_width=True, hide_index=True)
+                else:
+                    st.success("✅ Cero inconsistencias de fechas o signos en los registros filtrados de GASTO.")
+    
+    
+    
+        # =========================================================================
+        # PESTAÑA: ✈️ Vuelos (USD/PEN) - 3 Estados (PROGRAMADO / SOLICITADO / DEVENGADO)
+        # =========================================================================
+        if t_vuelos is not None:
+            if df_gasto is None or df_gasto.empty:
+                st.info("Sube o sincroniza el archivo GASTO para visualizar Vuelos.")
+            else:
+                df_h8 = df_gasto.copy()
+                col_gen_8 = "Genérica" if "Genérica" in df_h8.columns else ("Generica" if "Generica" in df_h8.columns else None)
+                for c_n in ["Monto.USD", "Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar"]:
+                    if c_n not in df_h8.columns:
+                        df_h8[c_n] = 0.0
+                    df_h8[c_n] = pd.to_numeric(df_h8[c_n], errors="coerce").fillna(0.0)
+    
+                mask_imp_v8 = df_h8["Importe.Devengue"].abs() <= 0.001
+                df_h8.loc[mask_imp_v8, "Importe.Devengue"] = df_h8.loc[mask_imp_v8, "Monto.Dev."] + df_h8.loc[mask_imp_v8, "Monto.Por.Devengar"]
+    
+                if col_gen_8:
+                    s_gen8 = df_h8[col_gen_8].astype(str).str.lower()
+                    mask_vuelos = (s_gen8.str.contains("vuelo", na=False) | (df_h8["Monto.USD"].abs() > 0)) & (~s_gen8.str.contains("viat|viát|practic", na=False))
+                    df_h8 = df_h8[mask_vuelos].copy()
+                else:
+                    df_h8 = df_h8[df_h8["Monto.USD"].abs() > 0].copy()
+    
+    
+                for c_txt in ["Programa", "Fuente", "GASTO", "Mes.Devengue", "Actividad", "Persona", "SIGA", "SIAF", "CCP", "OS", "Exp.Solicitud", "Exp.Devengado"]:
+                    if c_txt not in df_h8.columns:
+                        df_h8[c_txt] = ""
+                    df_h8[c_txt] = df_h8[c_txt].fillna("").astype(str).str.strip()
+                    if c_txt in ["SIAF", "CCP", "SIGA"]:
+                        df_h8[c_txt] = df_h8[c_txt].str.replace(r"\.0$", "", regex=True)
+    
+                dt_ini8 = parsear_fecha_excel_str(df_h8["Fecha.Inicio"]) if "Fecha.Inicio" in df_h8.columns else pd.Series(pd.NaT, index=df_h8.index)
+                dt_fin8 = parsear_fecha_excel_str(df_h8["Fecha.Fin"]) if "Fecha.Fin" in df_h8.columns else pd.Series(pd.NaT, index=df_h8.index)
+                dt_dev8 = parsear_fecha_excel_str(df_h8["Fecha.Devengue"]) if "Fecha.Devengue" in df_h8.columns else pd.Series(pd.NaT, index=df_h8.index)
+                df_h8["_DT_Inicio"] = dt_ini8
+                df_h8["Fecha.Inicio"] = dt_ini8.dt.strftime("%d/%m/%Y").fillna("")
+                df_h8["Fecha.Fin"] = dt_fin8.dt.strftime("%d/%m/%Y").fillna("")
+                df_h8["Fecha.Devengue"] = dt_dev8.dt.strftime("%d/%m/%Y").fillna("")
+                df_h8["Mes.Devengue"] = formatear_mes_anio_gasto(df_h8["Mes.Devengue"], dt_dev8)
+                df_h8["Dirección"] = df_h8.apply(lambda r: resolver_direccion_fila(r, ["Exp.Solicitud", "Exp.Devengado"]), axis=1)
+    
+                estados_v, dev_detectados, alertas_v, ubic_h8 = [], [], [], []
+                for _, r in df_h8.iterrows():
+                    est_orig = str(r.get("GASTO", "")).strip().upper()
+                    sol = str(r.get("Exp.Solicitud", "")).strip().upper()
+                    dev = str(r.get("Exp.Devengado", "")).strip().upper()
+                    m_dev8 = float(r.get("Monto.Dev.", 0.0))
+                    m_pdev8 = float(r.get("Monto.Por.Devengar", 0.0))
+                    obs_sol = mapa_info_siged_all.get(sol, {}).get("Obs", "")
+    
+                    exp_dev_hallado = ""
+                    if not dev.startswith("202") and sol.startswith("202") and obs_sol:
+                        cits = [c for c in extraer_expedientes_en_texto(obs_sol) if c != sol]
+                        if cits:
+                            exp_dev_hallado = cits[0]
+    
+                    if est_orig == "DEVENGADO" or dev.startswith("202") or m_dev8 > 0.005:
+                        estados_v.append("🟢 DEVENGADO")
+                        dev_detectados.append(dev)
+                        if m_pdev8 > 0.005 or m_dev8 <= 0.005:
+                            alertas_v.append(f"🚨 Descuadre: tiene Exp/Estado Devengado pero queda Por Devengar S/ {m_pdev8:,.2f}")
+                        elif est_orig != "DEVENGADO" or not dev.startswith("202"):
+                            alertas_v.append("⚠️ Falta ajustar estado/expediente en GASTO")
+                        else:
+                            alertas_v.append("✅ OK en GASTO")
+                    elif exp_dev_hallado:
+                        estados_v.append("🟢 DEVENGADO")
+                        dev_detectados.append(f"{exp_dev_hallado} (Obs)")
+                        alertas_v.append(f"⚠️ Falta ajustar en GASTO (Devengado en Obs: {exp_dev_hallado})")
+                    elif sol.startswith("202"):
+                        estados_v.append("🟡 SOLICITADO")
+                        dev_detectados.append("")
+                        alertas_v.append("⏳ En curso (sin Exp. Devengado)")
+                    else:
+                        estados_v.append("⚪ PROGRAMADO")
+                        dev_detectados.append("")
+                        alertas_v.append("📅 Programado (sin expediente)")
+    
+                    cod_ubic = exp_dev_hallado if exp_dev_hallado else (dev if dev.startswith("202") else sol)
+                    u_txt = mapa_info_siged_all.get(cod_ubic, {}).get("Ubic") or mapa_ua_full.get(cod_ubic, {}).get("Ubic") or r["Dirección"]
+                    ubic_h8.append(u_txt)
+    
+                df_h8["Estado Vuelo"] = estados_v
+                df_h8["Exp.Devengado"] = dev_detectados
+                df_h8["Situación / Ajuste"] = alertas_v
+                df_h8["SIGED.Ubicación"] = ubic_h8
+                df_h8["Importe S/"] = df_h8["Importe.Devengue"]
+    
+                df_h8["_Mes_Ini8"] = dt_ini8.dt.strftime("%m/%Y").fillna("Sin fecha")
+    
+                h8_1, h8_2, h8_3, h8_4, h8_5, h8_6 = st.columns([0.85, 0.9, 0.8, 1.05, 1.2, 1.05])
+                with h8_1:
+                    sel_mesini_8 = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_h8["_Mes_Ini8"].unique() if x != "Sin fecha"], reverse=True), key="h8_mesini")
+                with h8_2:
+                    sel_mesdev_8 = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_h8["Mes.Devengue"].unique() if x and x != "Sin mes"], reverse=True), key="h8_mesdev")
+                with h8_3:
+                    sel_dir_8 = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_h8["Dirección"].unique() if x]), key="h8_dir")
+                with h8_4:
+                    sel_est_8 = st.selectbox("Estado Vuelo", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO"], key="h8_est")
+                with h8_5:
+                    sel_sit_8 = st.selectbox("Situación / Ajuste", [
+                        "Todos",
+                        "🚨 Descuadres de devengue",
+                        "⚠️ Pendientes de ajuste en GASTO",
+                        "🔍 Hacer seguimiento (Por devengar)"
+                    ], key="h8_sit")
+                with h8_6:
+                    sel_per_8 = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_h8["Persona"].unique() if x]), key="h8_per")
+    
+                vb_txt, vb_limp = st.columns([5.2, 0.85])
+                with vb_txt:
+                    txt_busq_8 = st.text_input(
+                        "Buscar en Vuelos",
+                        placeholder="🔎 Buscar en Vuelos: SIAF, SIGA, OS, expediente, persona o actividad...",
+                        key="h8_txt",
+                        label_visibility="collapsed"
+                    )
+                with vb_limp:
+                    if st.button("🧹 Limpiar", key="btn_limp_h8", use_container_width=True):
+                        for k in ["h8_mesini", "h8_mesdev", "h8_dir", "h8_est", "h8_sit", "h8_per", "h8_txt"]:
+                            st.session_state.pop(k, None)
+                        st.rerun()
+    
+                if sel_mesini_8 != "Todos":
+                    df_h8 = df_h8[df_h8["_Mes_Ini8"] == sel_mesini_8]
+                if sel_mesdev_8 != "Todos":
+                    df_h8 = df_h8[df_h8["Mes.Devengue"] == sel_mesdev_8]
+                if sel_dir_8 != "Todas":
+                    df_h8 = df_h8[df_h8["Dirección"] == sel_dir_8]
+                if sel_est_8 != "Todos":
+                    df_h8 = df_h8[df_h8["Estado Vuelo"] == sel_est_8]
+                if sel_sit_8 == "🚨 Descuadres de devengue":
+                    df_h8 = df_h8[df_h8["Situación / Ajuste"].str.startswith("🚨")]
+                elif sel_sit_8 == "⚠️ Pendientes de ajuste en GASTO":
+                    df_h8 = df_h8[df_h8["Situación / Ajuste"].str.startswith("⚠️")]
+                elif sel_sit_8 == "🔍 Hacer seguimiento (Por devengar)":
+                    df_h8 = df_h8[df_h8["Situación / Ajuste"].str.startswith("🔍")]
+                if sel_per_8 != "Todas":
+                    df_h8 = df_h8[df_h8["Persona"] == sel_per_8]
+                if txt_busq_8 and txt_busq_8.strip():
+                    t_8 = txt_busq_8.strip().lower()
+                    blob_8 = df_h8.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
+                    df_h8 = df_h8[blob_8.str.contains(re.escape(t_8), na=False)]
+    
+    
+                df_h8 = ordenar_tabla_operativa(df_h8, "Estado Vuelo", "_DT_Inicio")
+    
+    
+    
+                if df_h8.empty:
+                    st.info("Sin registros de vuelos para los filtros seleccionados.")
+                else:
+                    cols_h8_show = [
+                        "Programa", "Fuente", "Estado Vuelo", "Situación / Ajuste", "Actividad",
+                        "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona", "SIGA", "CCP", "SIAF", "OS",
+                        "Exp.Solicitud", "Exp.Devengado", "Fecha.Devengue", "SIGED.Ubicación", "Monto.USD", "Importe S/"
+                    ]
+                    df_h8_tab = df_h8[cols_h8_show].copy()
+                    tot_h8 = {c: "" for c in df_h8_tab.columns}
+                    tot_h8["Programa"] = "TOTAL GENERAL"
+                    tot_h8["Monto.USD"] = df_h8_tab["Monto.USD"].sum()
+                    tot_h8["Importe S/"] = df_h8_tab["Importe S/"].sum()
+                    df_h8_tab = pd.concat([df_h8_tab, pd.DataFrame([tot_h8])], ignore_index=True)
+    
+                    def estilo_h8(row):
+                        if str(row["Programa"]) == "TOTAL GENERAL":
+                            return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                        if str(row["Situación / Ajuste"]).startswith("🚨"):
+                            return ["background-color: #FEE2E2; color: #991B1B;"] * len(row)
+                        if str(row["Situación / Ajuste"]).startswith("⚠️"):
+                            return ["background-color: #FEF3C7;"] * len(row)
+                        if str(row["Situación / Ajuste"]).startswith("🔍"):
+                            return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
+                        return [""] * len(row)
+    
+    
+                    df_h8_tab = limpiar_puntos_texto(df_h8_tab, ["Actividad", "SIGA", "SIAF", "CCP", "OS", "Exp.Solicitud", "Exp.Devengado"])
+                    df_h8_tab = formatear_cabeceras_ejecutivas(df_h8_tab)
+                    styler_h8 = (
+                        df_h8_tab.style
+                        .format({"Monto USD": "{:,.3f}", "Importe S/": "{:,.2f}"})
+    
+                        .apply(estilo_h8, axis=1)
+                        .set_table_styles([
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
+                            {"selector": "th:nth-last-child(-n+2), td:nth-last-child(-n+2)", "props": [("text-align", "right !important"), ("font-weight", "700")]},
+                            {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                            {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(17)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "230px")]}
+                        ])
+                    )
+                    st.caption(f"Mostrando **{len(df_h8):,}** registros detallados de Vuelos (ordenados por Fecha de Inicio descendente)")
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_h8.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+    
+    
+        # =========================================================================
+        # PESTAÑA: 🧳 Viáticos - 3 Estados (PROGRAMADO / SOLICITADO / DEVENGADO)
+        # =========================================================================
+        if t_viaticos is not None:
+            if df_gasto is None or df_gasto.empty:
+                st.info("Sube o sincroniza el archivo GASTO para visualizar Viáticos.")
+            else:
+                df_v12 = df_gasto.copy()
+                for c_n in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar", "Monto.Devuelto", "Monto.Por.Rendir"]:
+                    if c_n not in df_v12.columns:
+                        df_v12[c_n] = 0.0
+                    df_v12[c_n] = pd.to_numeric(df_v12[c_n], errors="coerce").fillna(0.0)
+    
+                mask_imp_v12 = df_v12["Importe.Devengue"].abs() <= 0.001
+                df_v12.loc[mask_imp_v12, "Importe.Devengue"] = df_v12.loc[mask_imp_v12, "Monto.Dev."] + df_v12.loc[mask_imp_v12, "Monto.Por.Devengar"]
+    
+                for c_txt, def_v in [("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"), ("RENDICIÓN", "SIN RENDICIÓN"), ("Mes.Devengue", ""), ("Actividad", ""), ("Persona", ""), ("SIGA", ""), ("SIAF", ""), ("CCP", ""), ("Exp.Solicitud", ""), ("Exp.Devengado", ""), ("Exp.Rendición", "")]:
+                    if c_txt not in df_v12.columns:
+                        df_v12[c_txt] = def_v
+                    df_v12[c_txt] = df_v12[c_txt].fillna("").astype(str).str.strip()
+                    if c_txt in ["SIGA", "SIAF", "CCP"]:
+                        df_v12[c_txt] = df_v12[c_txt].str.replace(r"\.0$", "", regex=True)
+    
+                col_gen_12 = "Genérica" if "Genérica" in df_v12.columns else ("Generica" if "Generica" in df_v12.columns else None)
+                if col_gen_12:
+                    s_gen12 = df_v12[col_gen_12].astype(str).str.lower()
+                    mask_v12 = s_gen12.str.contains("viat|viát", na=False) & (~s_gen12.str.contains("practic", na=False))
+                else:
+                    mask_v12 = (df_v12["Monto.Por.Rendir"].abs() > 0) | (df_v12["Monto.Devuelto"].abs() > 0)
+                df_v12 = df_v12[mask_v12].copy()
+    
+                dt_ini_v = parsear_fecha_excel_str(df_v12["Fecha.Inicio"]) if "Fecha.Inicio" in df_v12.columns else pd.Series(pd.NaT, index=df_v12.index)
+                dt_fin_v = parsear_fecha_excel_str(df_v12["Fecha.Fin"]) if "Fecha.Fin" in df_v12.columns else pd.Series(pd.NaT, index=df_v12.index)
+                dt_dev_v = parsear_fecha_excel_str(df_v12["Fecha.Devengue"]) if "Fecha.Devengue" in df_v12.columns else pd.Series(pd.NaT, index=df_v12.index)
+                df_v12["_DT_Inicio"] = dt_ini_v
+                df_v12["Fecha.Inicio"] = dt_ini_v.dt.strftime("%d/%m/%Y").fillna("")
+                df_v12["Fecha.Fin"] = dt_fin_v.dt.strftime("%d/%m/%Y").fillna("")
+                df_v12["Fecha.Devengue"] = dt_dev_v.dt.strftime("%d/%m/%Y").fillna("")
+                df_v12["_Mes_Ini_V"] = dt_ini_v.dt.strftime("%m/%Y").fillna("Sin fecha")
+                df_v12["Mes.Devengue"] = formatear_mes_anio_gasto(df_v12["Mes.Devengue"], dt_dev_v)
+                df_v12["Dirección"] = df_v12.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp.Solicitud"]), axis=1)
+    
+                df_pg_v02 = df_pend_gasto[df_pend_gasto["TIPO_GESTION"].astype(str).str.startswith("02.")].copy() if not df_pend_gasto.empty else pd.DataFrame()
+    
+                col_f_tram_v = next((c for c in df_v12.columns if any(k in c.lower() for k in ["fecha.tram", "fecha.trám", "fecha.sol", "fech.sol", "fech.tram"])), None)
+                dt_tram_v = parsear_fecha_excel_str(df_v12[col_f_tram_v]) if col_f_tram_v else pd.Series(pd.NaT, index=df_v12.index)
+                df_v12["_DT_Tram"] = dt_tram_v
+    
+                mapa_fcrea_siged = {}
+                if not df_siged.empty and "Número de registro" in df_siged.columns and "Fecha_Creacion_DT" in df_siged.columns:
+                    mapa_fcrea_siged = df_siged.drop_duplicates("Número de registro").set_index("Número de registro")["Fecha_Creacion_DT"].to_dict()
+    
+                hoy_lima_v = pd.Timestamp.now(tz="America/Lima").date()
+                est_viat_list, alerta_viat_list, ubic_viat_list, obs_dir_viat_list = [], [], [], []
+    
+                for idx_v, r in df_v12.iterrows():
+                    col_gasto_est = str(r.get("GASTO", "")).strip().upper()
+                    dev_r = str(r.get("Exp.Devengado", "")).strip().upper()
+                    sol_r = str(r.get("Exp.Solicitud", "")).strip().upper()
+                    siaf_r = str(r.get("SIAF", "")).strip().lstrip("0")
+                    pers_r = str(r.get("Persona", "")).strip().lower()
+                    m_dev = float(r.get("Monto.Dev.", 0.0))
+                    m_pdev = float(r.get("Monto.Por.Devengar", 0.0))
+                    tiene_exp_dev = dev_r.startswith("202")
+                    tiene_exp_sol = sol_r.startswith("202")
+    
+                    cod_ub = dev_r if tiene_exp_dev else sol_r
+                    u_txt = mapa_info_siged_all.get(cod_ub, {}).get("Ubic") or mapa_ua_full.get(cod_ub, {}).get("Ubic") or r["Dirección"]
+                    ubic_viat_list.append(u_txt)
+    
+                    # Directiva GAF-ARF-DI002 Num. 7.1.1.2 (10 días hábiles de anticipación)
+                    dt_ini_row = dt_ini_v.loc[idx_v]
+                    dt_sol_real = mapa_fcrea_siged.get(sol_r) or mapa_fcrea_siged.get(dev_r) or dt_tram_v.loc[idx_v]
+                    alerta_num7112 = ""
+                    if pd.notna(dt_ini_row):
+                        f_ini_d = dt_ini_row.date()
+                        if pd.notna(dt_sol_real):
+                            f_sol_d = dt_sol_real.date()
+                            dias_ant = int(np.busday_count(f_sol_d, f_ini_d)) if f_ini_d >= f_sol_d else -int(np.busday_count(f_ini_d, f_sol_d))
+                            if dias_ant < 10:
+                                alerta_num7112 = f"⚠️ Incumple Num. 7.1.1.2 Dir. GAF-ARF-DI002: Solicitado con {dias_ant} d. hábiles (el {f_sol_d.strftime('%d/%m/%Y')}, mín. 10)"
+                        elif not tiene_exp_dev and not tiene_exp_sol:
+                            dias_rest_sol = int(np.busday_count(hoy_lima_v, f_ini_d)) if f_ini_d >= hoy_lima_v else -int(np.busday_count(f_ini_d, hoy_lima_v))
+                            if dias_rest_sol < 0:
+                                alerta_num7112 = f"🚨 Incumple Num. 7.1.1.2 Dir. GAF-ARF-DI002: Viaje ya inició ({f_ini_d.strftime('%d/%m/%Y')}) sin solicitud registrada"
+                            elif dias_rest_sol < 10:
+                                alerta_num7112 = f"🚨 URGENTE Num. 7.1.1.2 Dir. GAF-ARF-DI002: Quedan {dias_rest_sol} d. hábiles para viaje ({f_ini_d.strftime('%d/%m/%Y')}) sin solicitud (mín. 10)"
+                            elif dias_rest_sol <= 12:
+                                alerta_num7112 = f"⏰ Preventivo Num. 7.1.1.2: Quedan {dias_rest_sol} d. hábiles para iniciar trámite (mín. 10)"
+    
+                    obs_dir_viat_list.append(alerta_num7112)
+    
+                    pend_02 = []
+                    if not tiene_exp_dev and not df_pg_v02.empty:
+                        apellidos = [p for p in pers_r.split() if len(p) > 3]
+                        for _, rpg in df_pg_v02.iterrows():
+                            exp_pg = str(rpg.get("Número de registro", "")).strip().upper()
+                            asunto_pg = str(rpg.get("Asunto", "")).lower()
+                            c_siaf = (siaf_r and len(siaf_r) >= 2 and re.search(rf"siaf[^\d]{{0,8}}0*{re.escape(siaf_r)}\b", asunto_pg))
+                            c_pers = (len(apellidos) >= 2 and sum(1 for a in apellidos if a in asunto_pg) >= 2)
+                            if c_siaf or c_pers:
+                                pend_02.append(exp_pg)
+    
+                    if col_gasto_est == "DEVENGADO" or m_dev > 0.005:
+                        est_viat_list.append("🟢 DEVENGADO")
+                        if m_pdev > 0.005 or col_gasto_est != "DEVENGADO" or m_dev <= 0.005:
+                            base_al = f"🚨 Descuadre: revisar GASTO vs Por Devengar (S/ {m_pdev:,.2f})"
+                        elif not tiene_exp_dev:
+                            txt_dev_act = dev_r if dev_r else "vacío"
+                            base_al = f"⚠️ Falta Exp. Devengado en GASTO (actual: {txt_dev_act})"
+                        else:
+                            base_al = "✅ OK en GASTO"
+                    elif tiene_exp_dev:
+                        est_viat_list.append("🟡 SOLICITADO")
+                        if re.search(r"\bUT\b|TESORER", u_txt.upper()):
+                            base_al = f"⚠️ Alerta UT: Ya en UT, actualizar Monto.Dev. en GASTO (S/ {m_pdev:,.2f})"
+                        else:
+                            base_al = f"🔍 Hacer seguimiento: Tiene expediente por devengar (S/ {m_pdev:,.2f})"
+                    else:
+                        est_viat_list.append("⚪ PROGRAMADO")
+                        if pend_02:
+                            base_al = f"⚠️ Falta registrar Exp. Devengado ({pend_02[0]})"
+                        else:
+                            base_al = "📅 Programado (en curso / sin expediente)"
+    
+                    alerta_viat_list.append(base_al)
+    
+    
+                df_v12["Estado Viático"] = est_viat_list
+                df_v12["Situación / Ajuste"] = alerta_viat_list
+                df_v12["_Obs_Dir_Viat"] = obs_dir_viat_list
+                df_v12["SIGED.Ubicación"] = ubic_viat_list
+    
+                df_v12["Importe S/"] = df_v12["Importe.Devengue"]
+    
+                v1, v2, v3, v4, v5, v6 = st.columns([0.85, 0.9, 0.8, 1.05, 1.2, 1.05])
+                with v1:
+                    sel_mesini_v = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_v12["_Mes_Ini_V"].unique() if x != "Sin fecha"], reverse=True), key="vi_mesini")
+                with v2:
+                    sel_mesdev_v = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_v12["Mes.Devengue"].unique() if x and x != "Sin mes"], reverse=True), key="vi_mesdev")
+                with v3:
+                    sel_dir_v = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_v12["Dirección"].unique() if x]), key="vi_dir")
+                with v4:
+                    sel_est_v = st.selectbox("Estado Viático", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO"], key="vi_est")
+                with v5:
+                    sel_sit_v = st.selectbox("Situación / Ajuste", [
+                        "Todos",
+                        "🚨 Descuadres de devengue",
+                        "⚠️ Alertas UT / Pendientes",
+                        "🔍 Hacer seguimiento (Por devengar)"
+                    ], key="vi_sit")
+                with v6:
+                    sel_per_v = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_v12["Persona"].unique() if x]), key="vi_per")
+    
+                vib_txt, vib_limp = st.columns([5.2, 0.85])
+                with vib_txt:
+                    txt_busq_v = st.text_input(
+                        "Buscar en Viáticos",
+                        placeholder="🔎 Buscar en Viáticos: SIAF, PLLVN, expediente, comisionado o actividad...",
+                        key="vi_txt",
+                        label_visibility="collapsed"
+                    )
+                with vib_limp:
+                    if st.button("🧹 Limpiar", key="btn_limp_vi", use_container_width=True):
+                        for k in ["vi_mesini", "vi_mesdev", "vi_dir", "vi_est", "vi_sit", "vi_per", "vi_txt"]:
+                            st.session_state.pop(k, None)
+                        st.rerun()
+    
+                if sel_mesini_v != "Todos":
+                    df_v12 = df_v12[df_v12["_Mes_Ini_V"] == sel_mesini_v]
+                if sel_mesdev_v != "Todos":
+                    df_v12 = df_v12[df_v12["Mes.Devengue"] == sel_mesdev_v]
+                if sel_dir_v != "Todas":
+                    df_v12 = df_v12[df_v12["Dirección"] == sel_dir_v]
+                if sel_est_v != "Todos":
+                    df_v12 = df_v12[df_v12["Estado Viático"] == sel_est_v]
+                if sel_sit_v == "🚨 Descuadres de devengue":
+                    df_v12 = df_v12[df_v12["Situación / Ajuste"].str.startswith("🚨")]
+                elif sel_sit_v == "⚠️ Alertas UT / Pendientes":
+                    df_v12 = df_v12[df_v12["Situación / Ajuste"].str.startswith("⚠️")]
+                elif sel_sit_v == "🔍 Hacer seguimiento (Por devengar)":
+                    df_v12 = df_v12[df_v12["Situación / Ajuste"].str.startswith("🔍")]
+                if sel_per_v != "Todas":
+                    df_v12 = df_v12[df_v12["Persona"] == sel_per_v]
+                if txt_busq_v and txt_busq_v.strip():
+                    t_v = txt_busq_v.strip().lower()
+                    blob_v = df_v12.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
+                    df_v12 = df_v12[blob_v.str.contains(re.escape(t_v), na=False)]
+    
+    
+                df_v12 = ordenar_tabla_operativa(df_v12, "Estado Viático", "_DT_Inicio")
+    
+    
+    
+                if df_v12.empty:
+                    st.info("Sin registros de viáticos para los filtros elegidos.")
+                else:
+                    cols_vi_show = [
+                        "Programa", "Fuente", "Estado Viático", "Situación / Ajuste", "Actividad",
+                        "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
+                        "SIGA", "CCP", "SIAF", "Exp.Devengado", "Fecha.Devengue",
+                        "SIGED.Ubicación", "Importe S/"
+                    ]
+                    df_vi_tab = df_v12[cols_vi_show].rename(columns={"SIGA": "PLLVN"}).copy()
+                    tot_vi = {c: "" for c in df_vi_tab.columns}
+                    tot_vi["Programa"] = "TOTAL GENERAL"
+                    tot_vi["Importe S/"] = df_vi_tab["Importe S/"].sum()
+                    df_vi_tab = pd.concat([df_vi_tab, pd.DataFrame([tot_vi])], ignore_index=True)
+    
+                    def estilo_vi(row):
+                        if str(row["Programa"]) == "TOTAL GENERAL":
+                            return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                        if str(row["Situación / Ajuste"]).startswith("🚨"):
+                            return ["background-color: #FEE2E2; color: #991B1B;"] * len(row)
+                        if str(row["Situación / Ajuste"]).startswith("⚠️"):
+                            return ["background-color: #FEF3C7;"] * len(row)
+                        if str(row["Situación / Ajuste"]).startswith("🔍"):
+                            return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
+                        return [""] * len(row)
+    
+    
+    
+                    df_vi_tab = limpiar_puntos_texto(df_vi_tab, ["Actividad", "PLLVN", "CCP", "SIAF", "Exp.Devengado"])
+                    df_vi_tab = formatear_cabeceras_ejecutivas(df_vi_tab)
+                    styler_vi = (
+                        df_vi_tab.style
+                        .format({"Importe S/": "{:,.2f}"})
+                        .apply(estilo_vi, axis=1)
+                        .set_table_styles([
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
+                            {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
+                            {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                            {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "230px")]}
+                        ])
+                    )
+                    st.caption(f"Mostrando **{len(df_v12):,}** registros detallados de Viáticos (ordenados por Fecha de Inicio descendente)")
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_vi.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+    
+        # =========================================================================
+        # PESTAÑA: 🧾 Rendiciones - 6 Estados (Proyectadas / T6 / Retorno al PIM)
+        # =========================================================================
+        if t_rendiciones is not None:
+            # Sensor automático en Presupuesto MEF: alerta si subió PIM o bajó Certificación en Viáticos o Pasajes
+            if not df_cons.empty and "EspecificaCompleta" in df_cons.columns:
+                mask_vp_mef = df_cons["EspecificaCompleta"].astype(str).str.startswith(("2.3.2.1.2", "2.3.2.1.1"))
+                df_mef_vp = df_cons[mask_vp_mef].copy()
+                if not df_mef_vp.empty:
+                    df_mov_pim = df_mef_vp[(df_mef_vp["Dif_PIM"] > 0.01) | (df_mef_vp["Dif_Certificacion"] < -0.01)].copy()
+                    if not df_mov_pim.empty:
+                        ult_fechas_pim = sorted(df_mov_pim["Fecha"].unique(), reverse=True)[:3]
+                        res_alertas_pim = []
+                        for f_p in ult_fechas_pim:
+                            sub_p = df_mov_pim[df_mov_pim["Fecha"] == f_p]
+                            d_pim_val = sub_p["Dif_PIM"].sum()
+                            d_cert_val = sub_p["Dif_Certificacion"].sum()
+                            if d_pim_val > 0.01 or d_cert_val < -0.01:
+                                res_alertas_pim.append(f"<b>{f_p}</b> (Dif PIM: {d_pim_val:+,.2f} | Dif Cert: {d_cert_val:+,.2f})")
+                        if res_alertas_pim:
+                            st.markdown(f"""
+                            <div style="background-color: #EFF6FF; border-left: 5px solid #2563EB; padding: 10px 14px; border-radius: 10px; margin-bottom: 10px; font-size: 0.86rem; color: #1E3A8A;">
+                                📡 <b>Sensor Retorno al PIM (Viáticos/Pasajes en MEF):</b> Se detectaron movimientos recientes en {' ; '.join(res_alertas_pim)}. Verifica si corresponden a rendiciones en estado <i>«🔵 Pagada (Retorno PIM Pendiente)»</i>.
+                            </div>
+                            """, unsafe_allow_html=True)
+    
+            if df_gasto is None or df_gasto.empty:
+                st.info("Sube o sincroniza el archivo GASTO para visualizar Rendiciones.")
+            else:
+                df_r12 = df_gasto.copy()
+                for c_n in ["Importe.Rendición", "Monto.Dev.", "Monto.Por.Devengar", "Monto.Por.Rendir"]:
+                    if c_n not in df_r12.columns:
+                        df_r12[c_n] = 0.0
+                    df_r12[c_n] = pd.to_numeric(df_r12[c_n], errors="coerce").fillna(0.0)
+    
+                for c_txt, def_v in [
+                    ("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"),
+                    ("RENDICIÓN", "SIN RENDICIÓN"), ("Mes.Proceso", ""), ("Estado.De.Retorno.Al.PIM", "Pendiente"),
+                    ("Monto.Devuelto", ""), ("Monto.Pag.T6", ""), ("Actividad", ""), ("Persona", ""),
+                    ("SIGA", ""), ("SIAF", ""), ("CCP", ""), ("Exp.Solicitud", ""), ("Exp.Devengado", ""), ("Exp.Rendición", "")
+                ]:
+                    if c_txt not in df_r12.columns:
+                        df_r12[c_txt] = def_v
+                    df_r12[c_txt] = df_r12[c_txt].fillna("").astype(str).str.strip()
+                    if c_txt in ["SIGA", "SIAF", "CCP"]:
+                        df_r12[c_txt] = df_r12[c_txt].str.replace(r"\.0$", "", regex=True)
+    
+                col_gen_r12 = "Genérica" if "Genérica" in df_r12.columns else ("Generica" if "Generica" in df_r12.columns else None)
+                if col_gen_r12:
+                    s_genr12 = df_r12[col_gen_r12].astype(str).str.lower()
+                    mask_r12 = s_genr12.str.contains("viat|viát", na=False) & (~s_genr12.str.contains("practic", na=False))
+                else:
+                    mask_r12 = (df_r12["Monto.Por.Rendir"].abs() > 0) | (df_r12["Importe.Rendición"].abs() > 0)
+                df_r12 = df_r12[mask_r12].copy()
+    
+    
+                dt_ini_r = parsear_fecha_excel_str(df_r12["Fecha.Inicio"]) if "Fecha.Inicio" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
+                dt_fin_r = parsear_fecha_excel_str(df_r12["Fecha.Fin"]) if "Fecha.Fin" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
+                dt_dev_r = parsear_fecha_excel_str(df_r12["Fecha.Devengue"]) if "Fecha.Devengue" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
+                dt_proc_r = parsear_fecha_excel_str(df_r12["Fecha.Proceso"]) if "Fecha.Proceso" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
+                dt_mef_r = parsear_fecha_excel_str(df_r12["Fech.PagoMEF"]) if "Fech.PagoMEF" in df_r12.columns else pd.Series(pd.NaT, index=df_r12.index)
+    
+                df_r12["_DT_Inicio"] = dt_ini_r
+                df_r12["_DT_Fin"] = dt_fin_r
+                df_r12["_DT_Dev"] = dt_dev_r
+                df_r12["Fecha.Inicio"] = dt_ini_r.dt.strftime("%d/%m/%Y").fillna("")
+                df_r12["Fecha.Fin"] = dt_fin_r.dt.strftime("%d/%m/%Y").fillna("")
+                df_r12["Fecha.Proceso"] = dt_proc_r.dt.strftime("%d/%m/%Y").fillna("")
+                df_r12["Fech.PagoMEF"] = dt_mef_r.dt.strftime("%d/%m/%Y").fillna("")
+                df_r12["_Mes_Ini_R"] = dt_ini_r.dt.strftime("%m/%Y").fillna("Sin fecha")
+                df_r12["Mes.Proceso"] = formatear_mes_anio_gasto(df_r12["Mes.Proceso"], dt_proc_r)
+                df_r12["Dirección"] = df_r12.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp.Solicitud"]), axis=1)
+        
+                df_pg_r03 = df_pend_gasto[df_pend_gasto["TIPO_GESTION"].astype(str).str.startswith("03.")].copy() if not df_pend_gasto.empty else pd.DataFrame()
+    
+                def parsear_monto_celda(val):
+                    s = str(val).strip().replace(",", "")
+                    try:
+                        return float(s)
+                    except Exception:
+                        return None
+    
+                def evaluar_rendicion_fila(row):
+                    siaf_r = str(row.get("SIAF", "")).strip().lstrip("0")
+                    pers_r = str(row.get("Persona", "")).strip().lower()
+                    sol_r = str(row.get("Exp.Solicitud", "")).strip().upper()
+                    dev_r = str(row.get("Exp.Devengado", "")).strip().upper()
+                    ren_r = str(row.get("Exp.Rendición", "")).strip().upper()
+                    col_gasto_est = str(row.get("GASTO", "")).strip().upper()
+                    col_rend_est = str(row.get("RENDICIÓN", "")).strip().upper()
+                    fech_mef = str(row.get("Fech.PagoMEF", "")).strip()
+                    ret_pim = str(row.get("Estado.De.Retorno.Al.PIM", "")).strip().lower()
+    
+                    raw_devol = str(row.get("Monto.Devuelto", "")).strip()
+                    raw_pagt6 = str(row.get("Monto.Pag.T6", "")).strip()
+                    num_devol = parsear_monto_celda(raw_devol)
+                    num_pagt6 = parsear_monto_celda(raw_pagt6)
+    
+                    m_dev = float(row.get("Monto.Dev.", 0.0))
+                    m_prend = float(row.get("Monto.Por.Rendir", 0.0))
+                    imp_rend = float(row.get("Importe.Rendición", 0.0))
+    
+                    tiene_exp_dev = dev_r.startswith("202")
+                    tiene_exp_ren = ren_r.startswith("202")
+                    viatico_devengado = (col_gasto_est == "DEVENGADO" or m_dev > 0.005)
+                    pagado_mef = bool(fech_mef) or ("pagado" in raw_devol.lower()) or ("pagad" in col_rend_est.lower())
+    
+                    # Respaldo numérico para Importe S/ si Importe.Rendición estuviera vacío
+                    imp_final = imp_rend if abs(imp_rend) > 0.001 else (
+                        num_pagt6 if num_pagt6 is not None else (num_devol if num_devol is not None else m_prend)
+                    )
+    
+                    # Buscar expedientes 03. RENDICIONES en SIGED / Obs aún sin registrar en GASTO
+                    hallados_03 = []
+                    for cod_ref in [dev_r, sol_r]:
+                        if cod_ref.startswith("202") and cod_ref in mapa_info_siged_all:
+                            obs_txt = mapa_info_siged_all[cod_ref].get("Obs", "")
+                            for cit in extraer_expedientes_en_texto(obs_txt):
+                                if cit not in [sol_r, dev_r, ren_r] and cit not in exps_gasto_set:
+                                    hallados_03.append(f"Obs: {cit}")
+    
+                    if not tiene_exp_ren and not df_pg_r03.empty:
+                        apellidos = [p for p in pers_r.split() if len(p) > 3]
+                        for _, rpg in df_pg_r03.iterrows():
+                            exp_pg = str(rpg.get("Número de registro", "")).strip().upper()
+                            asunto_pg = str(rpg.get("Asunto", "")).lower()
+                            tipo_pg = str(rpg.get("TIPO_GESTION", "")).strip()
+                            c_siaf = (siaf_r and len(siaf_r) >= 2 and re.search(rf"siaf[^\d]{{0,8}}0*{re.escape(siaf_r)}\b", asunto_pg))
+                            c_pers = (len(apellidos) >= 2 and sum(1 for a in apellidos if a in asunto_pg) >= 2)
+                            if c_siaf or c_pers:
+                                hallados_03.append(f"{tipo_pg}: {exp_pg}")
+                    hallados_unicos = list(dict.fromkeys(hallados_03))
+    
+                    # Clasificación en los 6 estados + Inconsistencias (cero literal: == 0.0 / != 0.0)
+                    hubo_devolucion = (
+                        (num_devol is not None and num_devol != 0.0) or
+                        (num_pagt6 is not None and num_pagt6 != 0.0) or
+                        (imp_rend != 0.0 and tiene_exp_ren)
+                    )
+                    sin_devolucion_real = (
+                        tiene_exp_ren and not hubo_devolucion and m_prend == 0.0
+                    )
+    
+                    inconsistencia = ""
+                    if (tiene_exp_ren or pagado_mef or hubo_devolucion) and not viatico_devengado:
+                        est_rend = "🚨 INCONSISTENCIA: Rendición sin viático devengado"
+                        inconsistencia = "🚨 Rendición/devolución registrada sin viático devengado"
+                    elif tiene_exp_ren or pagado_mef:
+                        if pagado_mef:
+                            if "devuelto" in ret_pim:
+                                est_rend = "✅ 6. Pagada y Devuelta al PIM"
+                            else:
+                                est_rend = "🔵 5. Pagada (Retorno PIM Pendiente)"
+                            if fech_mef and ("pagado" not in raw_devol.lower() or "pendiente" in raw_pagt6.lower()):
+                                inconsistencia = "⚠️ Tiene Fech.PagoMEF: falta intercambiar T6.Pagado en GASTO"
+                        elif sin_devolucion_real:
+                            est_rend = "✅ 7. Rendida al 100% (Sin devolución)"
+                        elif hubo_devolucion:
+                            est_rend = "🟠 4. Devuelto - T6 Pendiente"
+                        else:
+                            est_rend = "⚠️ Exp. Rendición con saldo por rendir"
+                            inconsistencia = f"⚠️ Tiene Exp.Rendición pero queda Por Rendir S/ {m_prend:,.2f}"
+                    else:
+                        if viatico_devengado:
+                            est_rend = "💸 3. Proyectada (Viático Devengado)"
+                        elif tiene_exp_dev:
+                            est_rend = "⏳ 2. Proyectada (Viático Solicitado)"
+                        else:
+                            est_rend = "📋 1. Proyectada (Viático Programado)"
+    
+                    dt_ini_fila = row.get("_DT_Inicio")
+                    dt_fin_fila = row.get("_DT_Fin")
+                    dt_dev_fila = row.get("_DT_Dev")
+                    hoy_lima_d = pd.Timestamp.now(tz="America/Lima").date()
+                    dias_hab = calcular_dias_habiles_desde(dt_fin_fila)
+                    viaje_culminado = (dias_hab is not None and dias_hab > 0)
+    
+                    nota_dev_fecha = f" | Dev. {dt_dev_fila.strftime('%d/%m/%Y')}" if (viatico_devengado and pd.notna(dt_dev_fila)) else ""
+    
+                    if inconsistencia:
+                        alerta = inconsistencia
+                    elif hallados_unicos:
+                        alerta = f"⚠️ Falta registrar Exp.Rendición en GASTO ({' | '.join(hallados_unicos[:2])})"
+                    elif not tiene_exp_ren and (viatico_devengado or viaje_culminado or (pd.notna(dt_ini_fila) and hoy_lima_d >= dt_ini_fila.date())):
+                        nota_no_dev = " [⚠️ Viático aún fig. Por Devengar en GASTO]" if not viatico_devengado else ""
+                        if pd.isna(dt_fin_fila):
+                            alerta = f"🔍 Hacer seguimiento: Pendiente de rendición (sin Fecha Fin){nota_dev_fecha}{nota_no_dev}"
+                        else:
+                            f_fin_d = dt_fin_fila.date()
+                            f_ini_d = dt_ini_fila.date() if pd.notna(dt_ini_fila) else f_fin_d
+                            if hoy_lima_d < f_ini_d:
+                                alerta = f"📅 Viaje programado (inicia el {f_ini_d.strftime('%d/%m/%Y')}){nota_dev_fecha}"
+                            elif f_ini_d <= hoy_lima_d < f_fin_d:
+                                alerta = f"✈️ En comisión (del {f_ini_d.strftime('%d/%m')} al {f_fin_d.strftime('%d/%m/%Y')} — plazo de 5 d. hábiles inicia al retorno){nota_dev_fecha}"
+                            elif hoy_lima_d == f_fin_d:
+                                alerta = f"🛬 Retorna HOY ({f_fin_d.strftime('%d/%m/%Y')} — plazo de 5 d. hábiles para rendir viáticos inicia mañana){nota_dev_fecha}"
+                            elif dias_hab in (4, 5):
+                                aviso_dia = "¡Vence HOY (Día 5 de 5 hábiles)!" if dias_hab == 5 else "¡Vence mañana (Día 4 de 5 hábiles)!"
+                                alerta = f"⚠️ Por vencer rendición: {aviso_dia}{nota_dev_fecha}{nota_no_dev}"
+                            elif dias_hab > 5:
+                                alerta = f"🚨 Plazo vencido: {dias_hab} días hábiles sin rendir (máx. 5){nota_dev_fecha}{nota_no_dev}"
+                            else:
+                                restan = 5 - dias_hab
+                                alerta = f"🔍 Hacer seguimiento: Día {dias_hab} de 5 hábiles (quedan {restan} d. hábiles){nota_dev_fecha}{nota_no_dev}"
+                    else:
+                        alerta = "✅ OK"
+    
+                    return pd.Series([est_rend, alerta, imp_final])
+    
+    
+    
+    
+    
+    
+                def obtener_ubic_r12(r):
+                    for col_e in ["Exp.Rendición", "Exp.Devengado", "Exp.Solicitud"]:
+                        cod = str(r.get(col_e, "")).strip().upper()
+                        if cod in mapa_info_siged_all and mapa_info_siged_all[cod]["Ubic"]:
+                            return mapa_info_siged_all[cod]["Ubic"]
+                        if cod in mapa_ua_full and mapa_ua_full[cod]["Ubic"]:
+                            return mapa_ua_full[cod]["Ubic"]
+                    return str(r.get("Dirección", "")).strip()
+    
+                df_r12[["Estado Rendición", "Situación / Ajuste", "Importe S/"]] = df_r12.apply(evaluar_rendicion_fila, axis=1)
+                df_r12["SIGED.Ubicación"] = df_r12.apply(obtener_ubic_r12, axis=1)
+    
+    
+                r12_1, r12_2, r12_3, r12_4, r12_5, r12_6 = st.columns([0.85, 0.9, 0.8, 1.2, 1.1, 1.05])
+                with r12_1:
+                    sel_mesini_r = st.selectbox("Mes Inicio", ["Todos"] + sorted([x for x in df_r12["_Mes_Ini_R"].unique() if x != "Sin fecha"], reverse=True), key="re_mesini")
+                with r12_2:
+                    sel_mesproc_r = st.selectbox("Mes Proceso", ["Todos"] + sorted([x for x in df_r12["Mes.Proceso"].unique() if x and x != "Sin mes"], reverse=True), key="re_mesproc")
+                with r12_3:
+                    sel_dir_r = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_r12["Dirección"].unique() if x]), key="re_dir")
+                with r12_4:
+                    sel_est_r = st.selectbox("Estado Rendición", [
+                        "Todos",
+                        "🚨 INCONSISTENCIA",
+                        "📋 1. Proyectada (Viático Programado)",
+                        "⏳ 2. Proyectada (Viático Solicitado)",
+                        "💸 3. Proyectada (Viático Devengado)",
+                        "🟠 4. Devuelto - T6 Pendiente",
+                        "🔵 5. Pagada (Retorno PIM Pendiente)",
+                        "✅ 6. Pagada y Devuelta al PIM",
+                        "✅ 7. Rendida al 100% (Sin devolución)"
+                    ], key="re_est")
+                with r12_5:
+                    sel_sit_r = st.selectbox("Situación / Ajuste", [
+                        "Todos",
+                        "🚨 Inconsistencias / Plazo vencido",
+                        "⚠️ Por vencer / Ajustes GASTO",
+                        "🔍 Hacer seguimiento (En plazo 5 d. hábiles)"
+                    ], key="re_sit")
+                with r12_6:
+                    sel_per_r = st.selectbox("Persona", ["Todas"] + sorted([x for x in df_r12["Persona"].unique() if x]), key="re_per")
+    
+                reb_txt, reb_limp = st.columns([5.2, 0.85])
+                with reb_txt:
+                    txt_busq_r = st.text_input(
+                        "Buscar en Rendiciones",
+                        placeholder="🔎 Buscar en Rendiciones: SIAF, PLLVN, expediente, comisionado o actividad...",
+                        key="re_txt",
+                        label_visibility="collapsed"
+                    )
+                with reb_limp:
+                    if st.button("🧹 Limpiar", key="btn_limp_re", use_container_width=True):
+                        for k in ["re_mesini", "re_mesproc", "re_dir", "re_est", "re_sit", "re_per", "re_txt"]:
+                            st.session_state.pop(k, None)
+                        st.rerun()
+    
+                if sel_mesini_r != "Todos":
+                    df_r12 = df_r12[df_r12["_Mes_Ini_R"] == sel_mesini_r]
+                if sel_mesproc_r != "Todos":
+                    df_r12 = df_r12[df_r12["Mes.Proceso"] == sel_mesproc_r]
+                if sel_dir_r != "Todas":
+                    df_r12 = df_r12[df_r12["Dirección"] == sel_dir_r]
+                if sel_est_r == "🚨 INCONSISTENCIA":
+                    df_r12 = df_r12[df_r12["Estado Rendición"].str.startswith("🚨")]
+                elif sel_est_r != "Todos":
+                    df_r12 = df_r12[df_r12["Estado Rendición"] == sel_est_r]
+                if sel_sit_r == "🚨 Inconsistencias / Plazo vencido":
+                    df_r12 = df_r12[df_r12["Situación / Ajuste"].str.startswith("🚨")]
+                elif sel_sit_r == "⚠️ Por vencer / Ajustes GASTO":
+                    df_r12 = df_r12[df_r12["Situación / Ajuste"].str.startswith("⚠️")]
+                elif sel_sit_r == "🔍 Hacer seguimiento (En plazo 5 d. hábiles)":
+                    df_r12 = df_r12[df_r12["Situación / Ajuste"].str.startswith("🔍")]
+                if sel_per_r != "Todas":
+                    df_r12 = df_r12[df_r12["Persona"] == sel_per_r]
+                if txt_busq_r and txt_busq_r.strip():
+                    t_r = txt_busq_r.strip().lower()
+                    blob_r = df_r12.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
+                    df_r12 = df_r12[blob_r.str.contains(re.escape(t_r), na=False)]
+    
+    
+                def prioridad_orden_rend(row):
+                    sit = str(row.get("Situación / Ajuste", ""))
+                    est = str(row.get("Estado Rendición", ""))
+                    if sit.startswith("🚨") or est.startswith("🚨"):
+                        return 0
+                    if sit.startswith("⚠️"):
+                        return 1
+                    if sit.startswith("🔍"):
+                        return 2
+                    m_num = re.search(r"\b([1-7])\.", est)
+                    return int(m_num.group(1)) + 2 if m_num else 99
+    
+    
+                df_r12["_Prio_R"] = df_r12.apply(prioridad_orden_rend, axis=1)
+                df_r12 = df_r12.sort_values(
+                    by=["_Prio_R", "_DT_Inicio", "SIAF"],
+                    ascending=[True, False, False],
+                    na_position="last"
+                ).drop(columns=["_Prio_R"])
+    
+    
+                if df_r12.empty:
+                    st.info("Sin registros de rendiciones para los filtros elegidos.")
+                else:
+                    df_r12["Fecha.Proceso"] = df_r12["Fech.PagoMEF"].where(df_r12["Fech.PagoMEF"] != "", df_r12["Fecha.Proceso"])
+    
+                    cols_re_show = [
+                        "Programa", "Fuente", "Estado Rendición", "Situación / Ajuste", "Actividad",
+                        "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
+                        "SIGA", "CCP", "SIAF", "Exp.Devengado", "Exp.Rendición",
+                        "Fecha.Proceso", "Estado.De.Retorno.Al.PIM",
+                        "SIGED.Ubicación", "Importe S/"
+                    ]
+                    df_re_tab = df_r12[cols_re_show].rename(columns={"SIGA": "PLLVN"}).copy()
+                    tot_re = {c: "" for c in df_re_tab.columns}
+                    tot_re["Programa"] = "TOTAL GENERAL"
+                    tot_re["Importe S/"] = df_re_tab["Importe S/"].sum()
+                    df_re_tab = pd.concat([df_re_tab, pd.DataFrame([tot_re])], ignore_index=True)
+    
+                    def estilo_re(row):
+                        if str(row["Programa"]) == "TOTAL GENERAL":
+                            return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                        if str(row["Situación / Ajuste"]).startswith("🚨"):
+                            return ["background-color: #FEE2E2; color: #991B1B;"] * len(row)
+                        if str(row["Situación / Ajuste"]).startswith("⚠️"):
+                            return ["background-color: #FEF3C7;"] * len(row)
+                        if str(row["Situación / Ajuste"]).startswith("🔍"):
+                            return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
+                        return [""] * len(row)
+    
+    
+                    df_re_tab = limpiar_puntos_texto(df_re_tab, ["Actividad", "PLLVN", "CCP", "SIAF", "Exp.Devengado", "Exp.Rendición"])
+                    df_re_tab = formatear_cabeceras_ejecutivas(df_re_tab)
+                    styler_re = (
+                        df_re_tab.style
+                        .format({"Importe S/": "{:,.2f}"})
+                        .apply(estilo_re, axis=1)
+                        .set_table_styles([
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
+                            {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
+                            {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                            {"selector": "td:nth-child(3), td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(17)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
+                        ])
+                    )
+                    st.caption(f"Mostrando **{len(df_r12):,}** registros detallados de Rendiciones (ordenados por Fecha de Inicio descendente)")
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_re.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+    
+        # =========================================================================
+        # PESTAÑA: 🛡️ Bitácora Observaciones (Historial Normativo y Mejora Continua)
+        # =========================================================================
+        if t_bitacora_obs is not None:
+            st.markdown("##### 🛡️ Bitácora de Observaciones Normativas (Directiva GAF-ARF-DI002)")
+            st.caption("Historial de cierre y control preventivo de plazos en **Viáticos** (solicitud y oportunidad de devengue) y **Rendiciones** (días hábiles de presentación post-comisión).")
+    
+            hallazgos_bit = []
+    
+            if df_gasto is not None and not df_gasto.empty:
+                df_bg = df_gasto.copy()
+                for c_nb in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar", "Importe.Rendición", "Monto.Devuelto", "Monto.Por.Rendir"]:
+                    if c_nb not in df_bg.columns:
+                        df_bg[c_nb] = 0.0
+                    df_bg[c_nb] = pd.to_numeric(df_bg[c_nb], errors="coerce").fillna(0.0)
+    
+                m_imp_b0 = df_bg["Importe.Devengue"].abs() <= 0.001
+                df_bg.loc[m_imp_b0, "Importe.Devengue"] = df_bg.loc[m_imp_b0, "Monto.Dev."] + df_bg.loc[m_imp_b0, "Monto.Por.Devengar"]
+    
+                for c_tb in ["GASTO", "RENDICIÓN", "Persona", "SIAF", "Exp.Solicitud", "Exp.Devengado", "Exp.Rendición", "Fecha.Proceso", "Estado.De.Retorno.Al.PIM"]:
+                    if c_tb not in df_bg.columns:
+                        df_bg[c_tb] = ""
+                    df_bg[c_tb] = df_bg[c_tb].fillna("").astype(str).str.strip()
+                    if c_tb == "SIAF":
+                        df_bg[c_tb] = df_bg[c_tb].str.replace(r"\.0$", "", regex=True)
+    
+                col_gen_b = "Genérica" if "Genérica" in df_bg.columns else ("Generica" if "Generica" in df_bg.columns else None)
+                if col_gen_b:
+                    s_gb = df_bg[col_gen_b].astype(str).str.lower()
+                    df_bg = df_bg[s_gb.str.contains("viat|viát", na=False) & (~s_gb.str.contains("practic", na=False))].copy()
+                else:
+                    df_bg = df_bg[(df_bg["Monto.Por.Rendir"].abs() > 0) | (df_bg["Monto.Devuelto"].abs() > 0)].copy()
+    
+                if not df_bg.empty:
+                    dt_ini_b = parsear_fecha_excel_str(df_bg["Fecha.Inicio"]) if "Fecha.Inicio" in df_bg.columns else pd.Series(pd.NaT, index=df_bg.index)
+                    dt_fin_b = parsear_fecha_excel_str(df_bg["Fecha.Fin"]) if "Fecha.Fin" in df_bg.columns else pd.Series(pd.NaT, index=df_bg.index)
+                    dt_dev_b = parsear_fecha_excel_str(df_bg["Fecha.Devengue"]) if "Fecha.Devengue" in df_bg.columns else pd.Series(pd.NaT, index=df_bg.index)
+                    dt_proc_b = parsear_fecha_excel_str(df_bg["Fecha.Proceso"]) if "Fecha.Proceso" in df_bg.columns else pd.Series(pd.NaT, index=df_bg.index)
+                    col_f_tram_b = next((c for c in df_bg.columns if any(k in c.lower() for k in ["fecha.tram", "fecha.trám", "fecha.sol", "fech.sol", "fech.tram"])), None)
+                    dt_tram_b = parsear_fecha_excel_str(df_bg[col_f_tram_b]) if col_f_tram_b else pd.Series(pd.NaT, index=df_bg.index)
+    
+                    mapa_fcrea_b = {}
+                    if not df_siged.empty and "Número de registro" in df_siged.columns and "Fecha_Creacion_DT" in df_siged.columns:
+                        mapa_fcrea_b = df_siged.drop_duplicates("Número de registro").set_index("Número de registro")["Fecha_Creacion_DT"].to_dict()
+    
+                    hoy_lima_b = pd.Timestamp.now(tz="America/Lima").date()
+                    for idx_b, rb in df_bg.iterrows():
+                        dir_b = resolver_direccion_fila(rb, ["Exp.Devengado", "Exp.Solicitud"])
+                        per_b = rb["Persona"]
+                        siaf_b = rb["SIAF"]
+                        sol_b = rb["Exp.Solicitud"].upper()
+                        dev_b = rb["Exp.Devengado"].upper()
+                        ren_b = rb["Exp.Rendición"].upper()
+                        exp_viat_b = dev_b or sol_b
+                        exp_rend_b = ren_b or dev_b or sol_b
+                        imp_viat_b = float(rb["Importe.Devengue"])
+                        imp_rend_b = float(rb["Importe.Rendición"]) if abs(float(rb["Importe.Rendición"])) > 0.001 else float(rb["Monto.Por.Rendir"])
+    
+                        di = dt_ini_b.loc[idx_b]
+                        dfi = dt_fin_b.loc[idx_b]
+                        ddv = dt_dev_b.loc[idx_b]
+                        dpr = dt_proc_b.loc[idx_b]
+                        f_ini_txt = di.strftime("%d/%m/%Y") if pd.notna(di) else ""
+                        f_fin_txt = dfi.strftime("%d/%m/%Y") if pd.notna(dfi) else ""
+                        rango_b = f"{f_ini_txt} al {f_fin_txt}".strip(" al")
+    
+                        obs_sol_b = ""
+                        dt_sol_b = mapa_fcrea_b.get(sol_b) or mapa_fcrea_b.get(dev_b) or dt_tram_b.loc[idx_b]
+                        if pd.notna(di):
+                            fi_d = di.date()
+                            if pd.notna(dt_sol_b):
+                                fs_d = dt_sol_b.date()
+                                d_ant = int(np.busday_count(fs_d, fi_d)) if fi_d >= fs_d else -int(np.busday_count(fi_d, fs_d))
+                                if d_ant < 10:
+                                    obs_sol_b = f"Incumple Num. 7.1.1.2 Dir. GAF-ARF-DI002: Solicitado con {d_ant} d. hábiles (el {fs_d.strftime('%d/%m/%Y')}, mín. 10)"
+                                    sev_b = "⚠️ OBSERVABLE"
+                            elif not dev_b.startswith("202") and not sol_b.startswith("202"):
+                                d_rest = int(np.busday_count(hoy_lima_b, fi_d)) if fi_d >= hoy_lima_b else -int(np.busday_count(fi_d, hoy_lima_b))
+                                if d_rest < 0:
+                                    obs_sol_b = f"Incumple Num. 7.1.1.2 Dir. GAF-ARF-DI002: Viaje ya inició ({fi_d.strftime('%d/%m/%Y')}) sin solicitud registrada"
+                                    sev_b = "🚨 CRÍTICO"
+                                elif d_rest < 10:
+                                    obs_sol_b = f"URGENTE Num. 7.1.1.2 Dir. GAF-ARF-DI002: Quedan {d_rest} d. hábiles para viaje ({fi_d.strftime('%d/%m/%Y')}) sin solicitud (mín. 10)"
+                                    sev_b = "🚨 CRÍTICO"
+    
+                        if obs_sol_b:
                             hallazgos_bit.append({
                                 "Concepto": "🧳 Viáticos",
-                                "Severidad": "🚨 CRÍTICO",
-                                "Base Normativa": "Num. 4.8, 6.2 y 7.1.3.5 (Asignación previa al viaje)",
+                                "Severidad": sev_b,
+                                "Base Normativa": "Num. 7.1.1.2 (Anticipación mín. 10 d. hábiles)",
                                 "Dirección": dir_b,
                                 "SIAF": siaf_b,
                                 "Exp. SIGED": exp_viat_b,
                                 "Comisionado": per_b,
                                 "Periodo / Hito": rango_b,
-                                "Detalle del Desvío": f"Viático devengado el último día de la comisión ({fd_d.strftime('%d/%m/%Y')}){causa_b}.",
-                                "Oportunidad de Mejora": "Asegurar el devengue y abono (Num. 7.1.3.4–7.1.3.5) antes del inicio del desplazamiento para evitar reembolsos encubiertos.",
+                                "Detalle del Desvío": obs_sol_b,
+                                "Oportunidad de Mejora": "Presentar solicitud de viáticos a OAF con mínimo 10 días hábiles de anticipación (o adjuntar autorización de urgencia Num. 8.7).",
                                 "Importe S/": imp_viat_b
                             })
-                        elif fd_d > ff_d:
-                            hallazgos_bit.append({
-                                "Concepto": "🧳 Viáticos",
-                                "Severidad": "🚨 CRÍTICO",
-                                "Base Normativa": "Num. 4.8, 6.2 y 8.6 (Devengue post-comisión)",
-                                "Dirección": dir_b,
-                                "SIAF": siaf_b,
-                                "Exp. SIGED": exp_viat_b,
-                                "Comisionado": per_b,
-                                "Periodo / Hito": rango_b,
-                                "Detalle del Desvío": f"Viático devengado en regularización ({fd_d.strftime('%d/%m/%Y')}) después de culminar el viaje ({ff_d.strftime('%d/%m/%Y')}){causa_b}.",
-                                "Oportunidad de Mejora": "Evitar comisiones sin provisión previa de fondos; aplicar estrictamente los plazos de programación.",
-                                "Importe S/": imp_viat_b
-                            })
-                        elif fi_d <= fd_d < ff_d:
-                            hallazgos_bit.append({
-                                "Concepto": "🧳 Viáticos",
-                                "Severidad": "⚠️ OBSERVABLE",
-                                "Base Normativa": "Num. 4.8, 6.2 y 6.10 (Devengue con viaje iniciado)",
-                                "Dirección": dir_b,
-                                "SIAF": siaf_b,
-                                "Exp. SIGED": exp_viat_b,
-                                "Comisionado": per_b,
-                                "Periodo / Hito": rango_b,
-                                "Detalle del Desvío": f"Viático devengado el {fd_d.strftime('%d/%m/%Y')} cuando la comisión ya había iniciado ({fi_d.strftime('%d/%m/%Y')}){causa_b}.",
-                                "Oportunidad de Mejora": "Anticipar la gestión de CCP y giro ante UC/UT antes de la partida del comisionado.",
-                                "Importe S/": imp_viat_b
-                            })
-                    if ren_b.startswith("202") and pd.notna(dfi):
-                        dt_pr = mapa_fcrea_b.get(ren_b)
-                        if pd.notna(dt_pr):
-                            ff_d, fp_d = dfi.date(), dt_pr.date()
-                            d_dem = int(np.busday_count(ff_d, fp_d)) if fp_d > ff_d else 0
-                            if d_dem > 5:
+    
+                        if rb["GASTO"].upper() == "DEVENGADO" and pd.notna(ddv) and pd.notna(dfi):
+                            fd_d, ff_d = ddv.date(), dfi.date()
+                            fi_d = di.date() if pd.notna(di) else ff_d
+                            causa_b = " (originado por solicitud < 10 d. hábiles)" if obs_sol_b else " (solicitado a tiempo — demora en trámite interno)"
+                            if fd_d == ff_d:
                                 hallazgos_bit.append({
-                                    "Concepto": "🧾 Rendiciones",
-                                    "Severidad": "⚠️ OBSERVABLE",
-                                    "Base Normativa": "Num. 7.1.4.1 (Plazo máx. 5 d. hábiles post-retorno)",
+                                    "Concepto": "🧳 Viáticos",
+                                    "Severidad": "🚨 CRÍTICO",
+                                    "Base Normativa": "Num. 4.8, 6.2 y 7.1.3.5 (Asignación previa al viaje)",
                                     "Dirección": dir_b,
                                     "SIAF": siaf_b,
-                                    "Exp. SIGED": ren_b,
+                                    "Exp. SIGED": exp_viat_b,
                                     "Comisionado": per_b,
-                                    "Periodo / Hito": f"Fin: {f_fin_txt} → Rendido: {fp_d.strftime('%d/%m/%Y')}",
-                                    "Detalle del Desvío": f"Rendición presentada fuera de plazo: se rindió al día {d_dem} hábil ({d_dem - 5} d. hábiles de exceso sobre el máx. de 5).",
-                                    "Oportunidad de Mejora": "Reforzar alertas preventivas al día 3 hábil post-retorno para asegurar la presentación dentro de los 5 días hábiles.",
+                                    "Periodo / Hito": rango_b,
+                                    "Detalle del Desvío": f"Viático devengado el último día de la comisión ({fd_d.strftime('%d/%m/%Y')}){causa_b}.",
+                                    "Oportunidad de Mejora": "Asegurar el devengue y abono (Num. 7.1.3.4–7.1.3.5) antes del inicio del desplazamiento para evitar reembolsos encubiertos.",
+                                    "Importe S/": imp_viat_b
+                                })
+                            elif fd_d > ff_d:
+                                hallazgos_bit.append({
+                                    "Concepto": "🧳 Viáticos",
+                                    "Severidad": "🚨 CRÍTICO",
+                                    "Base Normativa": "Num. 4.8, 6.2 y 8.6 (Devengue post-comisión)",
+                                    "Dirección": dir_b,
+                                    "SIAF": siaf_b,
+                                    "Exp. SIGED": exp_viat_b,
+                                    "Comisionado": per_b,
+                                    "Periodo / Hito": rango_b,
+                                    "Detalle del Desvío": f"Viático devengado en regularización ({fd_d.strftime('%d/%m/%Y')}) después de culminar el viaje ({ff_d.strftime('%d/%m/%Y')}){causa_b}.",
+                                    "Oportunidad de Mejora": "Evitar comisiones sin provisión previa de fondos; aplicar estrictamente los plazos de programación.",
+                                    "Importe S/": imp_viat_b
+                                })
+                            elif fi_d <= fd_d < ff_d:
+                                hallazgos_bit.append({
+                                    "Concepto": "🧳 Viáticos",
+                                    "Severidad": "⚠️ OBSERVABLE",
+                                    "Base Normativa": "Num. 4.8, 6.2 y 6.10 (Devengue con viaje iniciado)",
+                                    "Dirección": dir_b,
+                                    "SIAF": siaf_b,
+                                    "Exp. SIGED": exp_viat_b,
+                                    "Comisionado": per_b,
+                                    "Periodo / Hito": rango_b,
+                                    "Detalle del Desvío": f"Viático devengado el {fd_d.strftime('%d/%m/%Y')} cuando la comisión ya había iniciado ({fi_d.strftime('%d/%m/%Y')}){causa_b}.",
+                                    "Oportunidad de Mejora": "Anticipar la gestión de CCP y giro ante UC/UT antes de la partida del comisionado.",
+                                    "Importe S/": imp_viat_b
+                                })
+                        if ren_b.startswith("202") and pd.notna(dfi):
+                            dt_pr = mapa_fcrea_b.get(ren_b)
+                            if pd.notna(dt_pr):
+                                ff_d, fp_d = dfi.date(), dt_pr.date()
+                                d_dem = int(np.busday_count(ff_d, fp_d)) if fp_d > ff_d else 0
+                                if d_dem > 5:
+                                    hallazgos_bit.append({
+                                        "Concepto": "🧾 Rendiciones",
+                                        "Severidad": "⚠️ OBSERVABLE",
+                                        "Base Normativa": "Num. 7.1.4.1 (Plazo máx. 5 d. hábiles post-retorno)",
+                                        "Dirección": dir_b,
+                                        "SIAF": siaf_b,
+                                        "Exp. SIGED": ren_b,
+                                        "Comisionado": per_b,
+                                        "Periodo / Hito": f"Fin: {f_fin_txt} → Rendido: {fp_d.strftime('%d/%m/%Y')}",
+                                        "Detalle del Desvío": f"Rendición presentada fuera de plazo: se rindió al día {d_dem} hábil ({d_dem - 5} d. hábiles de exceso sobre el máx. de 5).",
+                                        "Oportunidad de Mejora": "Reforzar alertas preventivas al día 3 hábil post-retorno para asegurar la presentación dentro de los 5 días hábiles.",
+                                        "Importe S/": imp_rend_b
+                                    })
+                        elif not ren_b.startswith("202") and pd.notna(dfi):
+                            d_hab_b = calcular_dias_habiles_desde(dfi)
+                            if d_hab_b is not None and d_hab_b > 5:
+                                hallazgos_bit.append({
+                                    "Concepto": "🧾 Rendiciones",
+                                    "Severidad": "🚨 CRÍTICO",
+                                    "Base Normativa": "Num. 7.1.4.1 y 6.5 (Rendición vencida pendiente)",
+                                    "Dirección": dir_b,
+                                    "SIAF": siaf_b,
+                                    "Exp. SIGED": exp_rend_b,
+                                    "Comisionado": per_b,
+                                    "Periodo / Hito": rango_b,
+                                    "Detalle del Desvío": f"Plazo vencido: {d_hab_b} días hábiles sin rendir (máx. 5).",
+                                    "Oportunidad de Mejora": "Exigir presentación inmediata de rendición (Num. 6.5: restringe nuevas comisiones con rendiciones pendientes).",
                                     "Importe S/": imp_rend_b
                                 })
-                    elif not ren_b.startswith("202") and pd.notna(dfi):
-                        d_hab_b = calcular_dias_habiles_desde(dfi)
-                        if d_hab_b is not None and d_hab_b > 5:
+    
+                        if "pagad" in rb["RENDICIÓN"].lower() and "devuelto" not in rb["Estado.De.Retorno.Al.PIM"].lower():
                             hallazgos_bit.append({
                                 "Concepto": "🧾 Rendiciones",
-                                "Severidad": "🚨 CRÍTICO",
-                                "Base Normativa": "Num. 7.1.4.1 y 6.5 (Rendición vencida pendiente)",
+                                "Severidad": "🔵 SEGUIMIENTO",
+                                "Base Normativa": "Control Presupuestal (Rebaja / Retorno al PIM)",
                                 "Dirección": dir_b,
                                 "SIAF": siaf_b,
                                 "Exp. SIGED": exp_rend_b,
                                 "Comisionado": per_b,
-                                "Periodo / Hito": rango_b,
-                                "Detalle del Desvío": f"Plazo vencido: {d_hab_b} días hábiles sin rendir (máx. 5).",
-                                "Oportunidad de Mejora": "Exigir presentación inmediata de rendición (Num. 6.5: restringe nuevas comisiones con rendiciones pendientes).",
+                                "Periodo / Hito": dpr.strftime("%d/%m/%Y") if pd.notna(dpr) else "",
+                                "Detalle del Desvío": "Devolución T6 pagada en SIAF, pendiente de rebaja/incorporación en PIM.",
+                                "Oportunidad de Mejora": "Coordinar con OPPM la habilitación del saldo devuelto al PIM de la Dirección.",
                                 "Importe S/": imp_rend_b
                             })
-
-                    if "pagad" in rb["RENDICIÓN"].lower() and "devuelto" not in rb["Estado.De.Retorno.Al.PIM"].lower():
-                        hallazgos_bit.append({
-                            "Concepto": "🧾 Rendiciones",
-                            "Severidad": "🔵 SEGUIMIENTO",
-                            "Base Normativa": "Control Presupuestal (Rebaja / Retorno al PIM)",
-                            "Dirección": dir_b,
-                            "SIAF": siaf_b,
-                            "Exp. SIGED": exp_rend_b,
-                            "Comisionado": per_b,
-                            "Periodo / Hito": dpr.strftime("%d/%m/%Y") if pd.notna(dpr) else "",
-                            "Detalle del Desvío": "Devolución T6 pagada en SIAF, pendiente de rebaja/incorporación en PIM.",
-                            "Oportunidad de Mejora": "Coordinar con OPPM la habilitación del saldo devuelto al PIM de la Dirección.",
-                            "Importe S/": imp_rend_b
-                        })
-
-        
-
-        if not hallazgos_bit:
-            st.success("🌟 ¡Excelente gestión! No se registran observaciones normativas abiertas en la bitácora.")
-        else:
-            df_bit = pd.DataFrame(hallazgos_bit)
-
-            b_c1, b_c2, b_c3, b_c4 = st.columns([0.95, 0.9, 1.35, 1.05])
-            with b_c1:
-                sel_con_bit = st.selectbox("Concepto", ["Todos", "🧳 Viáticos", "🧾 Rendiciones"], key="bit_con")
-            with b_c2:
-                sel_dir_bit = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_bit["Dirección"].unique() if x]), key="bit_dir")
-            with b_c3:
-                sel_cat_bit = st.selectbox("Base Normativa", ["Todas"] + sorted(df_bit["Base Normativa"].unique().tolist()), key="bit_cat")
-            with b_c4:
-                sel_sev_bit = st.selectbox("Severidad", ["Todas", "🚨 CRÍTICO", "⚠️ OBSERVABLE", "🔵 SEGUIMIENTO"], key="bit_sev")
-
-            if sel_con_bit != "Todos":
-                df_bit = df_bit[df_bit["Concepto"] == sel_con_bit]
-            if sel_dir_bit != "Todas":
-                df_bit = df_bit[df_bit["Dirección"] == sel_dir_bit]
-            if sel_cat_bit != "Todas":
-                df_bit = df_bit[df_bit["Base Normativa"] == sel_cat_bit]
-            if sel_sev_bit != "Todas":
-                df_bit = df_bit[df_bit["Severidad"] == sel_sev_bit]
-
-            n_crit = int((df_bit["Severidad"] == "🚨 CRÍTICO").sum())
-            n_obs = int((df_bit["Severidad"] == "⚠️ OBSERVABLE").sum())
-            n_seg = int((df_bit["Severidad"] == "🔵 SEGUIMIENTO").sum())
-
-            st.markdown(f"""
-            <div style="display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 12px 0;">
-                <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 14px; padding: 10px 14px;">
-                    <div style="font-size: 0.78rem; opacity: 0.8;">Total Hallazgos</div>
-                    <div style="font-size: 1.25rem; font-weight: 800;">{len(df_bit):,}</div>
-                </div>
-                <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #EF4444; border-radius: 14px; padding: 10px 14px;">
-                    <div style="font-size: 0.78rem; opacity: 0.8;">🚨 Casos Críticos</div>
-                    <div style="font-size: 1.25rem; font-weight: 800; color: #DC2626;">{n_crit:,}</div>
-                </div>
-                <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #F59E0B; border-radius: 14px; padding: 10px 14px;">
-                    <div style="font-size: 0.78rem; opacity: 0.8;">⚠️ Observables</div>
-                    <div style="font-size: 1.25rem; font-weight: 800; color: #D97706;">{n_obs:,}</div>
-                </div>
-                <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #2563EB; border-radius: 14px; padding: 10px 14px;">
-                    <div style="font-size: 0.78rem; opacity: 0.8;">🔵 Retorno PIM / Seg.</div>
-                    <div style="font-size: 1.25rem; font-weight: 800; color: #1D4ED8;">{n_seg:,}</div>
-                </div>
-            </div>
-            """, unsafe_allow_html=True)
-
-            def _estilo_bit(row):
-                sv = str(row["Severidad"])
-                if sv.startswith("🚨"):
-                    return ["background-color: #FEF2F2;"] * len(row)
-                if sv.startswith("⚠️"):
-                    return ["background-color: #FFFBEB;"] * len(row)
-                return [""] * len(row)
-
-            styler_bit = (
-                df_bit.style
-                .format({"Importe S/": "{:,.2f}"})
-                .apply(_estilo_bit, axis=1)
-                .set_table_styles([
-                    {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
-                    {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
-                    {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
-                    {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "nowrap")]},
-                    {"selector": "td:nth-child(3), td:nth-child(7), td:nth-child(9), td:nth-child(10)", "props": [("white-space", "normal !important"), ("min-width", "160px"), ("max-width", "260px")]}
-                ])
-            )
-            st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_bit.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
-
     
+            
     
-    # =========================================================================
-    # PESTAÑAS DINÁMICAS POR GENÉRICA (RESTO DE RUBROS EN GASTO)
-    # =========================================================================
-    for idx_g, (nom_gen, tab_gen_obj) in enumerate(tabs_otras_genericas):
-        if tab_gen_obj is not None:
-            df_og = df_gasto[df_gasto[col_gen_dyn].fillna("").astype(str).str.strip() == nom_gen].copy()
-            for c_n in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar"]:
-                if c_n not in df_og.columns:
-                    df_og[c_n] = 0.0
-                df_og[c_n] = pd.to_numeric(df_og[c_n], errors="coerce").fillna(0.0)
-
-            mask_imp_og = df_og["Importe.Devengue"].abs() <= 0.001
-            df_og.loc[mask_imp_og, "Importe.Devengue"] = df_og.loc[mask_imp_og, "Monto.Dev."] + df_og.loc[mask_imp_og, "Monto.Por.Devengar"]
-
-            for c_txt, def_v in [
-                ("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"),
-                ("Mes.Devengue", ""), ("Actividad", ""), ("Detalle", ""), ("Concepto", ""),
-                ("Persona", ""), ("SIGA", ""), ("SIAF", ""), ("CCP", ""), ("OS", ""),
-                ("Exp.Solicitud", ""), ("Exp.Revisión.TDR", ""), ("Exp.Trámite.Presupuestal", ""), ("Exp.Devengado", "")
-            ]:
-                if c_txt not in df_og.columns:
-                    df_og[c_txt] = def_v
-                df_og[c_txt] = df_og[c_txt].fillna("").astype(str).str.strip()
-                if c_txt in ["SIGA", "SIAF", "CCP"]:
-                    df_og[c_txt] = df_og[c_txt].str.replace(r"\.0$", "", regex=True)
-
-            # Usar Detalle o Concepto como respaldo si Actividad está vacía
-            df_og["Actividad"] = df_og["Actividad"].where(df_og["Actividad"] != "", df_og["Detalle"].where(df_og["Detalle"] != "", df_og["Concepto"]))
-
-            # Unificar expediente de solicitud/inicio (Solicitud -> TDR -> Trámite Presupuestal)
-            df_og["Exp_Tramite_Ini"] = df_og["Exp.Solicitud"].where(
-                df_og["Exp.Solicitud"].str.startswith("202"),
-                df_og["Exp.Revisión.TDR"].where(df_og["Exp.Revisión.TDR"].str.startswith("202"), df_og["Exp.Trámite.Presupuestal"])
-            )
-
-            dt_dev_og = parsear_fecha_excel_str(df_og["Fecha.Devengue"]) if "Fecha.Devengue" in df_og.columns else pd.Series(pd.NaT, index=df_og.index)
-            df_og["_DT_Dev"] = dt_dev_og
-            df_og["Fecha.Devengue"] = dt_dev_og.dt.strftime("%d/%m/%Y").fillna("")
-            df_og["Mes.Devengue"] = formatear_mes_anio_gasto(df_og["Mes.Devengue"], dt_dev_og)
-            df_og["Dirección"] = df_og.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp_Tramite_Ini"]), axis=1)
-
-            est_og_list, alerta_og_list, ubic_og_list = [], [], []
-            for _, r in df_og.iterrows():
-                col_gasto_est = str(r.get("GASTO", "")).strip().upper()
-                dev_r = str(r.get("Exp.Devengado", "")).strip().upper()
-                ini_r = str(r.get("Exp_Tramite_Ini", "")).strip().upper()
-                m_dev = float(r.get("Monto.Dev.", 0.0))
-                m_pdev = float(r.get("Monto.Por.Devengar", 0.0))
-
-                tiene_exp_dev = dev_r.startswith("202")
-                tiene_exp_ini = ini_r.startswith("202")
-
-                cod_ub = dev_r if tiene_exp_dev else ini_r
-                u_txt = mapa_info_siged_all.get(cod_ub, {}).get("Ubic") or mapa_ua_full.get(cod_ub, {}).get("Ubic") or r["Dirección"]
-                ubic_og_list.append(u_txt)
-
-                if col_gasto_est == "DEVENGADO" or m_dev > 0.005:
-                    est_og_list.append("🟢 DEVENGADO")
-                    if m_pdev > 0.005 or col_gasto_est != "DEVENGADO" or m_dev <= 0.005:
-                        alerta_og_list.append(f"🚨 Descuadre: revisar GASTO vs Por Devengar (S/ {m_pdev:,.2f})")
-                    elif not tiene_exp_dev:
-                        txt_dev_act = dev_r if dev_r else "vacío"
-                        alerta_og_list.append(f"⚠️ Falta Exp. Devengado en GASTO (actual: {txt_dev_act})")
-                    else:
-                        alerta_og_list.append("✅ OK en GASTO")
-
-                elif tiene_exp_dev:
-                    est_og_list.append("🟡 SOLICITADO")
-                    if re.search(r"\bUT\b|TESORER", u_txt.upper()):
-                        alerta_og_list.append(f"⚠️ Alerta UT: Ya en UT, actualizar Monto.Dev. en GASTO (S/ {m_pdev:,.2f})")
-                    else:
-                        alerta_og_list.append(f"🔍 Hacer seguimiento: Tiene expediente por devengar (S/ {m_pdev:,.2f})")
-                elif tiene_exp_ini:
-                    est_og_list.append("🟡 SOLICITADO")
-                    alerta_og_list.append("⏳ En curso (sin Exp. Devengado)")
-                else:
-                    est_og_list.append("⚪ PROGRAMADO")
-                    alerta_og_list.append("📅 Programado (sin expediente)")
-
-            df_og["Estado"] = est_og_list
-            df_og["Situación / Ajuste"] = alerta_og_list
-            df_og["SIGED.Ubicación"] = ubic_og_list
-            df_og["Importe S/"] = df_og["Importe.Devengue"]
-
-            og1, og2, og3, og4, og5 = st.columns([0.95, 0.85, 1.05, 1.2, 1.2])
-            with og1:
-                sel_mesdev_og = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_og["Mes.Devengue"].unique() if x and x != "Sin mes"], reverse=True), key=f"og_mesdev_{idx_g}")
-            with og2:
-                sel_dir_og = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_og["Dirección"].unique() if x]), key=f"og_dir_{idx_g}")
-            with og3:
-                sel_est_og = st.selectbox("Estado", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO"], key=f"og_est_{idx_g}")
-            with og4:
-                sel_sit_og = st.selectbox("Situación / Ajuste", [
-                    "Todos",
-                    "🚨 Descuadres de devengue",
-                    "⚠️ Alertas UT / Pendientes",
-                    "🔍 Hacer seguimiento (Por devengar)"
-                ], key=f"og_sit_{idx_g}")
-            with og5:
-                sel_per_og = st.selectbox("Persona / Proveedor", ["Todas"] + sorted([x for x in df_og["Persona"].unique() if x]), key=f"og_per_{idx_g}")
-
-            ogb_txt, ogb_limp = st.columns([5.2, 0.85])
-            with ogb_txt:
-                txt_busq_og = st.text_input(
-                    f"Buscar en {nom_gen}",
-                    placeholder=f"🔎 Buscar en {nom_gen}: SIAF, SIGA, OS, expediente, proveedor o actividad...",
-                    key=f"og_txt_{idx_g}",
-                    label_visibility="collapsed"
-                )
-            with ogb_limp:
-                if st.button("🧹 Limpiar", key=f"btn_limp_og_{idx_g}", use_container_width=True):
-                    for k in [f"og_mesdev_{idx_g}", f"og_dir_{idx_g}", f"og_est_{idx_g}", f"og_sit_{idx_g}", f"og_per_{idx_g}", f"og_txt_{idx_g}"]:
-                        st.session_state.pop(k, None)
-                    st.rerun()
-
-            if sel_mesdev_og != "Todos":
-                df_og = df_og[df_og["Mes.Devengue"] == sel_mesdev_og]
-            if sel_dir_og != "Todas":
-                df_og = df_og[df_og["Dirección"] == sel_dir_og]
-            if sel_est_og != "Todos":
-                df_og = df_og[df_og["Estado"] == sel_est_og]
-            if sel_sit_og == "🚨 Descuadres de devengue":
-                df_og = df_og[df_og["Situación / Ajuste"].str.startswith("🚨")]
-            elif sel_sit_og == "⚠️ Alertas UT / Pendientes":
-                df_og = df_og[df_og["Situación / Ajuste"].str.startswith("⚠️")]
-            elif sel_sit_og == "🔍 Hacer seguimiento (Por devengar)":
-                df_og = df_og[df_og["Situación / Ajuste"].str.startswith("🔍")]
-            if sel_per_og != "Todas":
-                df_og = df_og[df_og["Persona"] == sel_per_og]
-            if txt_busq_og and txt_busq_og.strip():
-                t_og = txt_busq_og.strip().lower()
-                blob_og = df_og.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
-                df_og = df_og[blob_og.str.contains(re.escape(t_og), na=False)]
-
-
-            df_og = ordenar_tabla_operativa(df_og, "Estado", "_DT_Dev")
-
-
-            if df_og.empty:
-                st.info(f"Sin registros en {nom_gen} para los filtros elegidos.")
+            if not hallazgos_bit:
+                st.success("🌟 ¡Excelente gestión! No se registran observaciones normativas abiertas en la bitácora.")
             else:
-                cols_og_show = [
-                    "Programa", "Fuente", "Estado", "Situación / Ajuste", "Actividad",
-                    "Dirección", "Persona", "SIGA", "CCP", "SIAF", "OS",
-                    "Exp_Tramite_Ini", "Exp.Devengado", "Fecha.Devengue",
-                    "SIGED.Ubicación", "Importe S/"
-                ]
-                df_og_tab = df_og[cols_og_show].rename(columns={"Exp_Tramite_Ini": "Exp. Solicitud"}).copy()
-                tot_og = {c: "" for c in df_og_tab.columns}
-                tot_og["Programa"] = "TOTAL GENERAL"
-                tot_og["Importe S/"] = df_og_tab["Importe S/"].sum()
-                df_og_tab = pd.concat([df_og_tab, pd.DataFrame([tot_og])], ignore_index=True)
-
-                def estilo_og(row):
-                    if str(row["Programa"]) == "TOTAL GENERAL":
-                        return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
-                    if str(row["Situación / Ajuste"]).startswith("🚨"):
-                        return ["background-color: #FEE2E2; color: #991B1B;"] * len(row)
-                    if str(row["Situación / Ajuste"]).startswith("⚠️"):
-                        return ["background-color: #FEF3C7;"] * len(row)
-                    if str(row["Situación / Ajuste"]).startswith("🔍"):
-                        return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
+                df_bit = pd.DataFrame(hallazgos_bit)
+    
+                b_c1, b_c2, b_c3, b_c4 = st.columns([0.95, 0.9, 1.35, 1.05])
+                with b_c1:
+                    sel_con_bit = st.selectbox("Concepto", ["Todos", "🧳 Viáticos", "🧾 Rendiciones"], key="bit_con")
+                with b_c2:
+                    sel_dir_bit = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_bit["Dirección"].unique() if x]), key="bit_dir")
+                with b_c3:
+                    sel_cat_bit = st.selectbox("Base Normativa", ["Todas"] + sorted(df_bit["Base Normativa"].unique().tolist()), key="bit_cat")
+                with b_c4:
+                    sel_sev_bit = st.selectbox("Severidad", ["Todas", "🚨 CRÍTICO", "⚠️ OBSERVABLE", "🔵 SEGUIMIENTO"], key="bit_sev")
+    
+                if sel_con_bit != "Todos":
+                    df_bit = df_bit[df_bit["Concepto"] == sel_con_bit]
+                if sel_dir_bit != "Todas":
+                    df_bit = df_bit[df_bit["Dirección"] == sel_dir_bit]
+                if sel_cat_bit != "Todas":
+                    df_bit = df_bit[df_bit["Base Normativa"] == sel_cat_bit]
+                if sel_sev_bit != "Todas":
+                    df_bit = df_bit[df_bit["Severidad"] == sel_sev_bit]
+    
+                n_crit = int((df_bit["Severidad"] == "🚨 CRÍTICO").sum())
+                n_obs = int((df_bit["Severidad"] == "⚠️ OBSERVABLE").sum())
+                n_seg = int((df_bit["Severidad"] == "🔵 SEGUIMIENTO").sum())
+    
+                st.markdown(f"""
+                <div style="display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 12px 0;">
+                    <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #3B82F6; border-radius: 14px; padding: 10px 14px;">
+                        <div style="font-size: 0.78rem; opacity: 0.8;">Total Hallazgos</div>
+                        <div style="font-size: 1.25rem; font-weight: 800;">{len(df_bit):,}</div>
+                    </div>
+                    <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #EF4444; border-radius: 14px; padding: 10px 14px;">
+                        <div style="font-size: 0.78rem; opacity: 0.8;">🚨 Casos Críticos</div>
+                        <div style="font-size: 1.25rem; font-weight: 800; color: #DC2626;">{n_crit:,}</div>
+                    </div>
+                    <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #F59E0B; border-radius: 14px; padding: 10px 14px;">
+                        <div style="font-size: 0.78rem; opacity: 0.8;">⚠️ Observables</div>
+                        <div style="font-size: 1.25rem; font-weight: 800; color: #D97706;">{n_obs:,}</div>
+                    </div>
+                    <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #2563EB; border-radius: 14px; padding: 10px 14px;">
+                        <div style="font-size: 0.78rem; opacity: 0.8;">🔵 Retorno PIM / Seg.</div>
+                        <div style="font-size: 1.25rem; font-weight: 800; color: #1D4ED8;">{n_seg:,}</div>
+                    </div>
+                </div>
+                """, unsafe_allow_html=True)
+    
+                def _estilo_bit(row):
+                    sv = str(row["Severidad"])
+                    if sv.startswith("🚨"):
+                        return ["background-color: #FEF2F2;"] * len(row)
+                    if sv.startswith("⚠️"):
+                        return ["background-color: #FFFBEB;"] * len(row)
                     return [""] * len(row)
-
-
-                df_og_tab = limpiar_puntos_texto(df_og_tab, ["Actividad", "SIGA", "SIAF", "CCP", "OS", "Exp. Solicitud", "Exp.Devengado"])
-                df_og_tab = formatear_cabeceras_ejecutivas(df_og_tab)
-                styler_og = (
-                    df_og_tab.style
+    
+                styler_bit = (
+                    df_bit.style
                     .format({"Importe S/": "{:,.2f}"})
-                    .apply(estilo_og, axis=1)
+                    .apply(_estilo_bit, axis=1)
                     .set_table_styles([
                         {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
                         {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
                         {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
-                        {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                        {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(7), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
+                        {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "nowrap")]},
+                        {"selector": "td:nth-child(3), td:nth-child(7), td:nth-child(9), td:nth-child(10)", "props": [("white-space", "normal !important"), ("min-width", "160px"), ("max-width", "260px")]}
                     ])
                 )
-                st.caption(f"Mostrando **{len(df_og):,}** registros detallados en **{nom_gen}**")
-                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_og.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_bit.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+    
+        
+        
+        # =========================================================================
+        # PESTAÑAS DINÁMICAS POR GENÉRICA (RESTO DE RUBROS EN GASTO)
+        # =========================================================================
+        for idx_g, (nom_gen, tab_gen_obj) in enumerate(tabs_otras_genericas):
+            if tab_gen_obj is not None:
+                df_og = df_gasto[df_gasto[col_gen_dyn].fillna("").astype(str).str.strip() == nom_gen].copy()
+                for c_n in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar"]:
+                    if c_n not in df_og.columns:
+                        df_og[c_n] = 0.0
+                    df_og[c_n] = pd.to_numeric(df_og[c_n], errors="coerce").fillna(0.0)
+    
+                mask_imp_og = df_og["Importe.Devengue"].abs() <= 0.001
+                df_og.loc[mask_imp_og, "Importe.Devengue"] = df_og.loc[mask_imp_og, "Monto.Dev."] + df_og.loc[mask_imp_og, "Monto.Por.Devengar"]
+    
+                for c_txt, def_v in [
+                    ("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"),
+                    ("Mes.Devengue", ""), ("Actividad", ""), ("Detalle", ""), ("Concepto", ""),
+                    ("Persona", ""), ("SIGA", ""), ("SIAF", ""), ("CCP", ""), ("OS", ""),
+                    ("Exp.Solicitud", ""), ("Exp.Revisión.TDR", ""), ("Exp.Trámite.Presupuestal", ""), ("Exp.Devengado", "")
+                ]:
+                    if c_txt not in df_og.columns:
+                        df_og[c_txt] = def_v
+                    df_og[c_txt] = df_og[c_txt].fillna("").astype(str).str.strip()
+                    if c_txt in ["SIGA", "SIAF", "CCP"]:
+                        df_og[c_txt] = df_og[c_txt].str.replace(r"\.0$", "", regex=True)
+    
+                # Usar Detalle o Concepto como respaldo si Actividad está vacía
+                df_og["Actividad"] = df_og["Actividad"].where(df_og["Actividad"] != "", df_og["Detalle"].where(df_og["Detalle"] != "", df_og["Concepto"]))
+    
+                # Unificar expediente de solicitud/inicio (Solicitud -> TDR -> Trámite Presupuestal)
+                df_og["Exp_Tramite_Ini"] = df_og["Exp.Solicitud"].where(
+                    df_og["Exp.Solicitud"].str.startswith("202"),
+                    df_og["Exp.Revisión.TDR"].where(df_og["Exp.Revisión.TDR"].str.startswith("202"), df_og["Exp.Trámite.Presupuestal"])
+                )
+    
+                dt_dev_og = parsear_fecha_excel_str(df_og["Fecha.Devengue"]) if "Fecha.Devengue" in df_og.columns else pd.Series(pd.NaT, index=df_og.index)
+                df_og["_DT_Dev"] = dt_dev_og
+                df_og["Fecha.Devengue"] = dt_dev_og.dt.strftime("%d/%m/%Y").fillna("")
+                df_og["Mes.Devengue"] = formatear_mes_anio_gasto(df_og["Mes.Devengue"], dt_dev_og)
+                df_og["Dirección"] = df_og.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp_Tramite_Ini"]), axis=1)
+    
+                est_og_list, alerta_og_list, ubic_og_list = [], [], []
+                for _, r in df_og.iterrows():
+                    col_gasto_est = str(r.get("GASTO", "")).strip().upper()
+                    dev_r = str(r.get("Exp.Devengado", "")).strip().upper()
+                    ini_r = str(r.get("Exp_Tramite_Ini", "")).strip().upper()
+                    m_dev = float(r.get("Monto.Dev.", 0.0))
+                    m_pdev = float(r.get("Monto.Por.Devengar", 0.0))
+    
+                    tiene_exp_dev = dev_r.startswith("202")
+                    tiene_exp_ini = ini_r.startswith("202")
+    
+                    cod_ub = dev_r if tiene_exp_dev else ini_r
+                    u_txt = mapa_info_siged_all.get(cod_ub, {}).get("Ubic") or mapa_ua_full.get(cod_ub, {}).get("Ubic") or r["Dirección"]
+                    ubic_og_list.append(u_txt)
+    
+                    if col_gasto_est == "DEVENGADO" or m_dev > 0.005:
+                        est_og_list.append("🟢 DEVENGADO")
+                        if m_pdev > 0.005 or col_gasto_est != "DEVENGADO" or m_dev <= 0.005:
+                            alerta_og_list.append(f"🚨 Descuadre: revisar GASTO vs Por Devengar (S/ {m_pdev:,.2f})")
+                        elif not tiene_exp_dev:
+                            txt_dev_act = dev_r if dev_r else "vacío"
+                            alerta_og_list.append(f"⚠️ Falta Exp. Devengado en GASTO (actual: {txt_dev_act})")
+                        else:
+                            alerta_og_list.append("✅ OK en GASTO")
+    
+                    elif tiene_exp_dev:
+                        est_og_list.append("🟡 SOLICITADO")
+                        if re.search(r"\bUT\b|TESORER", u_txt.upper()):
+                            alerta_og_list.append(f"⚠️ Alerta UT: Ya en UT, actualizar Monto.Dev. en GASTO (S/ {m_pdev:,.2f})")
+                        else:
+                            alerta_og_list.append(f"🔍 Hacer seguimiento: Tiene expediente por devengar (S/ {m_pdev:,.2f})")
+                    elif tiene_exp_ini:
+                        est_og_list.append("🟡 SOLICITADO")
+                        alerta_og_list.append("⏳ En curso (sin Exp. Devengado)")
+                    else:
+                        est_og_list.append("⚪ PROGRAMADO")
+                        alerta_og_list.append("📅 Programado (sin expediente)")
+    
+                df_og["Estado"] = est_og_list
+                df_og["Situación / Ajuste"] = alerta_og_list
+                df_og["SIGED.Ubicación"] = ubic_og_list
+                df_og["Importe S/"] = df_og["Importe.Devengue"]
+    
+                og1, og2, og3, og4, og5 = st.columns([0.95, 0.85, 1.05, 1.2, 1.2])
+                with og1:
+                    sel_mesdev_og = st.selectbox("Mes Devengue", ["Todos"] + sorted([x for x in df_og["Mes.Devengue"].unique() if x and x != "Sin mes"], reverse=True), key=f"og_mesdev_{idx_g}")
+                with og2:
+                    sel_dir_og = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_og["Dirección"].unique() if x]), key=f"og_dir_{idx_g}")
+                with og3:
+                    sel_est_og = st.selectbox("Estado", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO"], key=f"og_est_{idx_g}")
+                with og4:
+                    sel_sit_og = st.selectbox("Situación / Ajuste", [
+                        "Todos",
+                        "🚨 Descuadres de devengue",
+                        "⚠️ Alertas UT / Pendientes",
+                        "🔍 Hacer seguimiento (Por devengar)"
+                    ], key=f"og_sit_{idx_g}")
+                with og5:
+                    sel_per_og = st.selectbox("Persona / Proveedor", ["Todas"] + sorted([x for x in df_og["Persona"].unique() if x]), key=f"og_per_{idx_g}")
+    
+                ogb_txt, ogb_limp = st.columns([5.2, 0.85])
+                with ogb_txt:
+                    txt_busq_og = st.text_input(
+                        f"Buscar en {nom_gen}",
+                        placeholder=f"🔎 Buscar en {nom_gen}: SIAF, SIGA, OS, expediente, proveedor o actividad...",
+                        key=f"og_txt_{idx_g}",
+                        label_visibility="collapsed"
+                    )
+                with ogb_limp:
+                    if st.button("🧹 Limpiar", key=f"btn_limp_og_{idx_g}", use_container_width=True):
+                        for k in [f"og_mesdev_{idx_g}", f"og_dir_{idx_g}", f"og_est_{idx_g}", f"og_sit_{idx_g}", f"og_per_{idx_g}", f"og_txt_{idx_g}"]:
+                            st.session_state.pop(k, None)
+                        st.rerun()
+    
+                if sel_mesdev_og != "Todos":
+                    df_og = df_og[df_og["Mes.Devengue"] == sel_mesdev_og]
+                if sel_dir_og != "Todas":
+                    df_og = df_og[df_og["Dirección"] == sel_dir_og]
+                if sel_est_og != "Todos":
+                    df_og = df_og[df_og["Estado"] == sel_est_og]
+                if sel_sit_og == "🚨 Descuadres de devengue":
+                    df_og = df_og[df_og["Situación / Ajuste"].str.startswith("🚨")]
+                elif sel_sit_og == "⚠️ Alertas UT / Pendientes":
+                    df_og = df_og[df_og["Situación / Ajuste"].str.startswith("⚠️")]
+                elif sel_sit_og == "🔍 Hacer seguimiento (Por devengar)":
+                    df_og = df_og[df_og["Situación / Ajuste"].str.startswith("🔍")]
+                if sel_per_og != "Todas":
+                    df_og = df_og[df_og["Persona"] == sel_per_og]
+                if txt_busq_og and txt_busq_og.strip():
+                    t_og = txt_busq_og.strip().lower()
+                    blob_og = df_og.fillna("").astype(str).agg(" ".join, axis=1).str.lower()
+                    df_og = df_og[blob_og.str.contains(re.escape(t_og), na=False)]
+    
+    
+                df_og = ordenar_tabla_operativa(df_og, "Estado", "_DT_Dev")
+    
+    
+                if df_og.empty:
+                    st.info(f"Sin registros en {nom_gen} para los filtros elegidos.")
+                else:
+                    cols_og_show = [
+                        "Programa", "Fuente", "Estado", "Situación / Ajuste", "Actividad",
+                        "Dirección", "Persona", "SIGA", "CCP", "SIAF", "OS",
+                        "Exp_Tramite_Ini", "Exp.Devengado", "Fecha.Devengue",
+                        "SIGED.Ubicación", "Importe S/"
+                    ]
+                    df_og_tab = df_og[cols_og_show].rename(columns={"Exp_Tramite_Ini": "Exp. Solicitud"}).copy()
+                    tot_og = {c: "" for c in df_og_tab.columns}
+                    tot_og["Programa"] = "TOTAL GENERAL"
+                    tot_og["Importe S/"] = df_og_tab["Importe S/"].sum()
+                    df_og_tab = pd.concat([df_og_tab, pd.DataFrame([tot_og])], ignore_index=True)
+    
+                    def estilo_og(row):
+                        if str(row["Programa"]) == "TOTAL GENERAL":
+                            return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                        if str(row["Situación / Ajuste"]).startswith("🚨"):
+                            return ["background-color: #FEE2E2; color: #991B1B;"] * len(row)
+                        if str(row["Situación / Ajuste"]).startswith("⚠️"):
+                            return ["background-color: #FEF3C7;"] * len(row)
+                        if str(row["Situación / Ajuste"]).startswith("🔍"):
+                            return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
+                        return [""] * len(row)
+    
+    
+                    df_og_tab = limpiar_puntos_texto(df_og_tab, ["Actividad", "SIGA", "SIAF", "CCP", "OS", "Exp. Solicitud", "Exp.Devengado"])
+                    df_og_tab = formatear_cabeceras_ejecutivas(df_og_tab)
+                    styler_og = (
+                        df_og_tab.style
+                        .format({"Importe S/": "{:,.2f}"})
+                        .apply(estilo_og, axis=1)
+                        .set_table_styles([
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
+                            {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
+                            {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                            {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(7), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
+                        ])
+                    )
+                    st.caption(f"Mostrando **{len(df_og):,}** registros detallados en **{nom_gen}**")
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_og.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
   
-    
+    _render_subtabs_siged()
+
     
     @st.cache_data(ttl=600)
     def generar_excel_siged_bytes(_df_pg, _df_imp, _df_ot, _df_sig, _df_gas):
