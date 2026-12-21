@@ -919,12 +919,22 @@ def ejecutar_actualizacion_mef_completa():
 # =====================================================================
 # NAVEGACIÓN PRINCIPAL (PRESUPUESTO MEF vs SIGED & GASTO)
 # =====================================================================
-tab_mod_mef, tab_mod_siged = st.tabs(["💰 Presupuesto MEF", "📂 SIGED & Gasto"])
+mod_activo = st.segmented_control(
+    "Módulo",
+    ["💰 Presupuesto MEF", "📂 SIGED & Gasto"],
+    default="💰 Presupuesto MEF",
+    key="nav_mod_principal",
+    label_visibility="collapsed"
+)
+if not mod_activo:
+    mod_activo = "💰 Presupuesto MEF"
+
 
 # =====================================================================
 # MÓDULO 1: MONITOR PRESUPUESTAL MEF (INTACTO)
 # =====================================================================
-with tab_mod_mef:
+if mod_activo == "💰 Presupuesto MEF":
+
 
 
     def mapear_unidad(meta):
@@ -2032,7 +2042,8 @@ with tab_mod_mef:
 # =====================================================================
 # MÓDULO 2: SIGED & PROGRAMACIÓN DE GASTO (CRUCE INTELIGENTE)
 # =====================================================================
-with tab_mod_siged:
+if mod_activo == "📂 SIGED & Gasto":
+
     @st.cache_data(ttl=600)
     def leer_hoja_segura(nombre):
         wb = conectar_gsheets()
@@ -2833,15 +2844,41 @@ with tab_mod_siged:
         "🛡️ Bitácora Observaciones"
     ] + [f"📁 {g}" for g in otras_genericas]
 
-    tabs_siged_all = st.tabs(titulos_tabs_siged)
-    t_buscador, t_imputados, t_bandeja, t_anulados, t_diario, t_gestion, t_cuadre, t_vuelos, t_viaticos, t_rendiciones, t_bitacora_obs = tabs_siged_all[:11]
-    tabs_otras_genericas = list(zip(otras_genericas, tabs_siged_all[11:]))
+    from contextlib import nullcontext
+
+    if st.session_state.get("nav_subtab_siged") not in titulos_tabs_siged:
+        st.session_state["nav_subtab_siged"] = titulos_tabs_siged[0]
+
+    subtab_siged = st.segmented_control(
+        "Vista SIGED & Gasto",
+        titulos_tabs_siged,
+        key="nav_subtab_siged",
+        label_visibility="collapsed"
+    )
+    if not subtab_siged:
+        subtab_siged = titulos_tabs_siged[0]
+
+    def _ctx_tab(nombre):
+        return nullcontext() if subtab_siged == nombre else None
+
+    t_buscador = _ctx_tab("🔎 Buscador Global")
+    t_imputados = _ctx_tab("✅ Imputados (Trazabilidad)")
+    t_bandeja = _ctx_tab("🆕 Por Imputar (GASTO)")
+    t_anulados = _ctx_tab("🚫 Anulados")
+    t_diario = _ctx_tab("📅 Otros / Diario")
+    t_gestion = _ctx_tab("📊 Por Tipo de Gestión")
+    t_cuadre = _ctx_tab("⚖️ Cuadre Mensual")
+    t_vuelos = _ctx_tab("✈️ Vuelos (USD/PEN)")
+    t_viaticos = _ctx_tab("🧳 Viáticos")
+    t_rendiciones = _ctx_tab("🧾 Rendiciones")
+    t_bitacora_obs = _ctx_tab("🛡️ Bitácora Observaciones")
+    tabs_otras_genericas = [(g, _ctx_tab(f"📁 {g}")) for g in otras_genericas]
 
 
 
 
 
-    with t_buscador:
+    if t_buscador is not None:
         def limpiar_buscador_google():
             st.session_state.buscador_google_siged = ""
 
@@ -2930,7 +2967,7 @@ with tab_mod_siged:
                     html_g = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_g.hide(axis='index').to_html()}</div>"
                     st.markdown(html_g, unsafe_allow_html=True)
 
-    with t_imputados:
+    if t_imputados is not None:
         if df_imputados.empty:
             st.info("No se detectaron expedientes imputados en la pestaña GASTO.")
         else:
@@ -3041,7 +3078,7 @@ with tab_mod_siged:
             html_imp = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_imp.hide(axis='index').to_html()}</div>"
             st.markdown(html_imp, unsafe_allow_html=True)  
 
-    with t_anulados:
+    if t_anulados is not None:
         if df_anul_siged.empty:
             st.info("No se encontraron expedientes de la hoja ANULADOS dentro de SIGED_Consolidado.")
         else:
@@ -3105,7 +3142,7 @@ with tab_mod_siged:
             st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_a.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
     
     
-    with t_bandeja:
+    if t_bandeja is not None:
         opciones_mes_g = construir_opciones_mes(df_pend_gasto)
         if "f_rubro_g" not in st.session_state:
             st.session_state.f_rubro_g = "Todos de GASTO"
@@ -3213,7 +3250,7 @@ with tab_mod_siged:
             
 
 
-    with t_diario:
+    if t_diario is not None:
         tipos_disp = ["Todos los demás"] + sorted(df_otros_siged["TIPO_GESTION"].dropna().astype(str).unique().tolist())
         opciones_mes_o = construir_opciones_mes(df_otros_siged)
 
@@ -3312,7 +3349,7 @@ with tab_mod_siged:
             st.markdown(html_d, unsafe_allow_html=True)
 
     
-    with t_gestion:
+    if t_gestion is not None:
         def limpiar_busq_gestion():
             st.session_state.f_txt_gestion = ""
 
@@ -3667,7 +3704,7 @@ with tab_mod_siged:
 
 
     
-    with t_cuadre:
+    if t_cuadre is not None:
         if df_gasto is None or df_gasto.empty:
             st.info("Carga o sincroniza la hoja GASTO para visualizar el Cuadre Mensual.")
         else:
@@ -4135,7 +4172,7 @@ with tab_mod_siged:
     # =========================================================================
     # PESTAÑA: ✈️ Vuelos (USD/PEN) - 3 Estados (PROGRAMADO / SOLICITADO / DEVENGADO)
     # =========================================================================
-    with t_vuelos:
+    if t_vuelos is not None:
         if df_gasto is None or df_gasto.empty:
             st.info("Sube o sincroniza el archivo GASTO para visualizar Vuelos.")
         else:
@@ -4331,7 +4368,7 @@ with tab_mod_siged:
     # =========================================================================
     # PESTAÑA: 🧳 Viáticos - 3 Estados (PROGRAMADO / SOLICITADO / DEVENGADO)
     # =========================================================================
-    with t_viaticos:
+    if t_viaticos is not None:
         if df_gasto is None or df_gasto.empty:
             st.info("Sube o sincroniza el archivo GASTO para visualizar Viáticos.")
         else:
@@ -4570,7 +4607,7 @@ with tab_mod_siged:
     # =========================================================================
     # PESTAÑA: 🧾 Rendiciones - 6 Estados (Proyectadas / T6 / Retorno al PIM)
     # =========================================================================
-    with t_rendiciones:
+    if t_rendiciones is not None:
         # Sensor automático en Presupuesto MEF: alerta si subió PIM o bajó Certificación en Viáticos o Pasajes
         if not df_cons.empty and "EspecificaCompleta" in df_cons.columns:
             mask_vp_mef = df_cons["EspecificaCompleta"].astype(str).str.startswith(("2.3.2.1.2", "2.3.2.1.1"))
@@ -4932,7 +4969,7 @@ with tab_mod_siged:
     # =========================================================================
     # PESTAÑA: 🛡️ Bitácora Observaciones (Historial Normativo y Mejora Continua)
     # =========================================================================
-    with t_bitacora_obs:
+    if t_bitacora_obs is not None:
         st.markdown("##### 🛡️ Bitácora de Observaciones Normativas (Directiva GAF-ARF-DI002)")
         st.caption("Historial de cierre y control preventivo de plazos en **Viáticos** (solicitud y oportunidad de devengue) y **Rendiciones** (días hábiles de presentación post-comisión).")
 
@@ -5174,7 +5211,7 @@ with tab_mod_siged:
     # PESTAÑAS DINÁMICAS POR GENÉRICA (RESTO DE RUBROS EN GASTO)
     # =========================================================================
     for idx_g, (nom_gen, tab_gen_obj) in enumerate(tabs_otras_genericas):
-        with tab_gen_obj:
+        if tab_gen_obj is not None:
             df_og = df_gasto[df_gasto[col_gen_dyn].fillna("").astype(str).str.strip() == nom_gen].copy()
             for c_n in ["Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar"]:
                 if c_n not in df_og.columns:
