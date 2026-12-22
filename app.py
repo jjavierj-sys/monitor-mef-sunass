@@ -4294,7 +4294,8 @@ if mod_activo == "📂 SIGED & Gasto":
                 if "(en blanco)" in df_ejec2["FECHA (mes)"].unique():
                     meses_disp_e2.append("(en blanco)")
 
-                def_mes_e2 = "Nov" if "Nov" in meses_disp_e2 else (meses_disp_e2[-1] if meses_disp_e2 else "Todos")
+                mes_actual_e2 = meses_abr_e2[pd.Timestamp.now(tz="America/Lima").month]
+                def_mes_e2 = mes_actual_e2 if mes_actual_e2 in meses_disp_e2 else (meses_disp_e2[-1] if meses_disp_e2 else "Todos")
                 sel_mes_e2 = st.selectbox("FECHA (mes)", ["Todos"] + meses_disp_e2, index=(["Todos"] + meses_disp_e2).index(def_mes_e2), key="e2_mes_sel")
                 df_e2_f = df_ejec2[df_ejec2["ESTADO.GENERAL"].notna()].copy()
                 if sel_mes_e2 != "Todos":
