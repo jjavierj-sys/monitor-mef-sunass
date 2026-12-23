@@ -1279,7 +1279,7 @@ if mod_activo == "💰 Presupuesto MEF":
                 "Saldo Pendiente": saldo_r
             })
 
-        return df_cc.iloc[::-1].reset_index(drop=True), pd.DataFrame(filas_fifo)
+        return df_cc.iloc[::-1].reset_index(drop=True), pd.DataFrame(filas_fifo[::-1])
 
 
     @st.fragment
