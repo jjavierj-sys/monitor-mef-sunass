@@ -450,11 +450,13 @@ def descargar_siged_completo_desde_api(anio, exps_gasto=None):
             url = f"{base_exp}?busquedaFechaDesde=01/01/{anio}&busquedaFechaHasta=31/12/{anio}&{param_area}={area_cod}"
             tareas.append((f"SIGED_{area_nom}_{tipo_nom}", url, {"Grupo": "SIGED", "Tipo": tipo_nom, "Área": area_nom}))
 
-    # Descargar en paralelo expedientes enviados y recibidos de UA (45), igual que DRE, SDEM y SRT
+    # Descargar en paralelo expedientes enviados y recibidos de UA (45) y ORH (50)
     tareas.append(("UA_Enviado", f"{base_exp}?busquedaFechaDesde=01/01/{anio}&busquedaFechaHasta=31/12/{anio}&ubicacionHistoricaEnviadoArea=45", {"Grupo": "UA", "Tipo": "Enviado", "Área": "UA"}))
     tareas.append(("UA_Recibido", f"{base_exp}?busquedaFechaDesde=01/01/{anio}&busquedaFechaHasta=31/12/{anio}&ubicacionHistoricaRecibidoArea=45", {"Grupo": "UA", "Tipo": "Recibido", "Área": "UA"}))
+    tareas.append(("ORH_Enviado", f"{base_exp}?busquedaFechaDesde=01/01/{anio}&busquedaFechaHasta=31/12/{anio}&ubicacionHistoricaEnviadoArea=50", {"Grupo": "ORH", "Tipo": "Enviado", "Área": "ORH"}))
+    tareas.append(("ORH_Recibido", f"{base_exp}?busquedaFechaDesde=01/01/{anio}&busquedaFechaHasta=31/12/{anio}&ubicacionHistoricaRecibidoArea=50", {"Grupo": "ORH", "Tipo": "Recibido", "Área": "ORH"}))
 
-    lotes_siged, lotes_ua, errores = [], [], []
+    lotes_siged, lotes_ua, lotes_orh, errores = [], [], [], []
     with ThreadPoolExecutor(max_workers=8) as executor:
         for etiqueta, df_res, err in executor.map(descargar_url_siged, tareas):
             if err:
@@ -466,6 +468,8 @@ def descargar_siged_completo_desde_api(anio, exps_gasto=None):
                     lotes_siged.append(df_res)
                 elif grp == "UA":
                     lotes_ua.append(df_res)
+                elif grp == "ORH":
+                    lotes_orh.append(df_res)
 
     if not lotes_siged:
         return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), errores
@@ -480,7 +484,7 @@ def descargar_siged_completo_desde_api(anio, exps_gasto=None):
     df["TIPO_GESTION"] = [c[0] for c in clasif]
     df["SUBTIPO_TÉCNICO"] = [c[1] for c in clasif]
 
-    # Conjunto completo de UA (Enviados + Recibidos) solo para búsqueda de expedientes en comentarios
+    # Conjunto completo de UA (Enviados + Recibidos) + planillas de practicantes de ORH (50)
     df_ua = pd.DataFrame()
     if lotes_ua:
         df_ua = pd.concat(lotes_ua, ignore_index=True)
@@ -490,7 +494,23 @@ def descargar_siged_completo_desde_api(anio, exps_gasto=None):
             df_ua = df_ua[df_ua["Número de registro"] != "NÚMERO DE REGISTRO"]
             df_ua = df_ua.drop_duplicates(subset=["Número de registro"], keep="first").reset_index(drop=True)
 
+    if lotes_orh:
+        df_orh = pd.concat(lotes_orh, ignore_index=True)
+        if "Número de registro" in df_orh.columns:
+            df_orh = df_orh[df_orh["Número de registro"].notna()].copy()
+            df_orh["Número de registro"] = df_orh["Número de registro"].astype(str).str.strip().str.upper()
+            df_orh = df_orh[df_orh["Número de registro"] != "NÚMERO DE REGISTRO"]
+            asunto_orh = df_orh.get("Asunto", pd.Series("", index=df_orh.index)).fillna("").astype(str).str.lower()
+            mask_prac = (
+                asunto_orh.str.contains("practic|formativ|subvenc", na=False)
+                & asunto_orh.str.contains("planill|pago|subvenc|abono|deveng|propina|estipend", na=False)
+            )
+            df_orh_prac = df_orh[mask_prac].drop_duplicates(subset=["Número de registro"], keep="first")
+            if not df_orh_prac.empty:
+                df_ua = pd.concat([df_ua, df_orh_prac], ignore_index=True).drop_duplicates(subset=["Número de registro"], keep="first").reset_index(drop=True)
+
     return df, df_ua, pd.DataFrame(), errores
+
 
     df = pd.concat(lotes_siged, ignore_index=True)
     df = df[df["Número de registro"].notna()].copy()
@@ -6334,6 +6354,39 @@ if mod_activo == "📂 SIGED & Gasto":
                 df_og["Mes.Devengue"] = formatear_mes_anio_gasto(df_og["Mes.Devengue"], dt_dev_og)
                 df_og["Dirección"] = df_og.apply(lambda r: resolver_direccion_fila(r, ["Exp.Devengado", "Exp_Tramite_Ini"]), axis=1)
     
+                es_tab_practic = "practic" in nom_gen.lower()
+                mapa_mes_txt_pr = {
+                    "01": "enero", "02": "febrero", "03": "marzo", "04": "abril",
+                    "05": "mayo", "06": "junio", "07": "julio", "08": "agosto",
+                    "09": "setiembre|septiembre", "10": "octubre", "11": "noviembre", "12": "diciembre"
+                }
+                df_orh_planillas = pd.DataFrame()
+                if es_tab_practic and not df_ua_full.empty:
+                    as_u = df_ua_full.get("Asunto", pd.Series("", index=df_ua_full.index)).fillna("").astype(str).str.lower()
+                    df_orh_planillas = df_ua_full[
+                        as_u.str.contains("practic|formativ|subvenc", na=False)
+                        & as_u.str.contains("planill|pago|subvenc|abono|deveng|propina|estipend", na=False)
+                    ].copy()
+
+                def _sugerir_exp_practicante(row_p):
+                    if df_orh_planillas.empty:
+                        return ""
+                    mm = str(row_p.get("Mes.Devengue", "")).split("/")[0].strip().zfill(2)
+                    pat_mes = mapa_mes_txt_pr.get(mm, "")
+                    apellidos_p = [w.lower() for w in str(row_p.get("Persona", "")).split() if len(w) > 3]
+                    cands = []
+                    for _, ro in df_orh_planillas.iterrows():
+                        cod_o = str(ro.get("Número de registro", "")).strip().upper()
+                        asu_o = str(ro.get("Asunto", "")).lower()
+                        ok_mes = bool(pat_mes and re.search(pat_mes, asu_o))
+                        ok_nom = (len(apellidos_p) >= 2 and sum(1 for a in apellidos_p if a in asu_o) >= 2)
+                        if ok_nom or (ok_mes and "planill" in asu_o):
+                            cands.append((0 if (ok_nom and ok_mes) else (1 if ok_nom else 2), cod_o))
+                    if not cands:
+                        return ""
+                    cands.sort(key=lambda x: x[0])
+                    return cands[0][1]
+
                 est_og_list, alerta_og_list, ubic_og_list = [], [], []
                 for _, r in df_og.iterrows():
                     col_gasto_est = str(r.get("GASTO", "")).strip().upper()
@@ -6341,36 +6394,44 @@ if mod_activo == "📂 SIGED & Gasto":
                     ini_r = str(r.get("Exp_Tramite_Ini", "")).strip().upper()
                     m_dev = float(r.get("Monto.Dev.", 0.0))
                     m_pdev = float(r.get("Monto.Por.Devengar", 0.0))
-    
+
                     tiene_exp_dev = dev_r.startswith("202")
                     tiene_exp_ini = ini_r.startswith("202")
-    
-                    cod_ub = dev_r if tiene_exp_dev else ini_r
+                    exp_pr_sug = _sugerir_exp_practicante(r) if (es_tab_practic and not tiene_exp_dev) else ""
+
+                    cod_ub = dev_r if tiene_exp_dev else (exp_pr_sug or ini_r)
                     u_txt = mapa_info_siged_all.get(cod_ub, {}).get("Ubic") or mapa_ua_full.get(cod_ub, {}).get("Ubic") or r["Dirección"]
                     ubic_og_list.append(u_txt)
-    
+
                     if col_gasto_est == "DEVENGADO" or m_dev > 0.005:
                         est_og_list.append("🟢 DEVENGADO")
                         if m_pdev > 0.005 or col_gasto_est != "DEVENGADO" or m_dev <= 0.005:
                             alerta_og_list.append(f"🚨 Descuadre: revisar GASTO vs Por Devengar (S/ {m_pdev:,.2f})")
                         elif not tiene_exp_dev:
-                            txt_dev_act = dev_r if dev_r else "vacío"
-                            alerta_og_list.append(f"⚠️ Falta Exp. Devengado en GASTO (actual: {txt_dev_act})")
+                            if exp_pr_sug:
+                                alerta_og_list.append(f"⚠️ Exp. ORH sugerido: {exp_pr_sug} (registrar en Exp.Devengado)")
+                            else:
+                                txt_dev_act = dev_r if dev_r else "vacío"
+                                alerta_og_list.append(f"⚠️ Falta Exp. Devengado en GASTO (actual: {txt_dev_act})")
                         else:
                             alerta_og_list.append("✅ OK en GASTO")
-    
+
                     elif tiene_exp_dev:
                         est_og_list.append("🟡 SOLICITADO")
                         if re.search(r"\bUT\b|TESORER", u_txt.upper()):
                             alerta_og_list.append(f"⚠️ Alerta UT: Ya en UT, actualizar Monto.Dev. en GASTO (S/ {m_pdev:,.2f})")
                         else:
                             alerta_og_list.append(f"🔍 Hacer seguimiento: Tiene expediente por devengar (S/ {m_pdev:,.2f})")
+                    elif exp_pr_sug:
+                        est_og_list.append("🟡 SOLICITADO")
+                        alerta_og_list.append(f"⚠️ Exp. ORH sugerido: {exp_pr_sug} (registrar en Exp.Devengado)")
                     elif tiene_exp_ini:
                         est_og_list.append("🟡 SOLICITADO")
                         alerta_og_list.append("⏳ En curso (sin Exp. Devengado)")
                     else:
                         est_og_list.append("⚪ PROGRAMADO")
                         alerta_og_list.append("📅 Programado (sin expediente)")
+
     
                 df_og["Estado"] = est_og_list
                 df_og["Situación / Ajuste"] = alerta_og_list
