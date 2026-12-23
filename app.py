@@ -6559,7 +6559,10 @@ if mod_activo == "📂 SIGED & Gasto":
                     else:
                         refs_extra = []
                     refs_extra = [x for x in dict.fromkeys(refs_extra) if x != principal_dev]
-                    dev_mostrar = f"{principal_dev} (Ref.: {', '.join(refs_extra)})" if (principal_dev and refs_extra) else principal_dev
+                    dev_mostrar = (
+                        f"{principal_dev}<br><span style='font-style:italic; font-size:0.72rem; opacity:0.68;'>(Ref.: {', '.join(refs_extra)})</span>"
+                        if (principal_dev and refs_extra) else principal_dev
+                    )
                     exp_dev_og_list.append(dev_mostrar)
 
 
