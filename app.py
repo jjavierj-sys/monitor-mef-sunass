@@ -1251,10 +1251,10 @@ if mod_activo == "💰 Presupuesto MEF":
             by=["Fecha", "Genérica", "Unidad", "Fuente", "Específica / Detalle"],
             ascending=[True, True, True, True, True]
         ).reset_index(drop=True)
-        df_cc["Deuda Acumulada"] = df_cc.groupby("Genérica").apply(
-            lambda g: (g["Retiro (Deuda +)"] - g["Abono (-Deuda)"]).cumsum(),
-            include_groups=False
-        ).reset_index(level=0, drop=True)
+        df_cc["_Mov_Neto"] = df_cc["Retiro (Deuda +)"] - df_cc["Abono (-Deuda)"]
+        df_cc["Deuda Acumulada"] = df_cc.groupby("Genérica")["_Mov_Neto"].cumsum()
+        df_cc = df_cc.drop(columns=["_Mov_Neto"])
+
 
         # Bolsa FIFO independiente por Genérica (2.1 solo cubre 2.1; 2.3 solo cubre 2.3)
         bolsas_gen = df_cc.groupby("Genérica")["Abono (-Deuda)"].sum().to_dict()
