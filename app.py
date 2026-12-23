@@ -2367,6 +2367,86 @@ if mod_activo == "📂 SIGED & Gasto":
     }
     cols_exp_gasto = list(MAPA_ETAPAS_GASTO.keys())
 
+    def _autocompletar_exp_dev_practicantes_sheet(wb_s, df_g_in, df_ua_in):
+        if df_g_in is None or df_g_in.empty or df_ua_in is None or df_ua_in.empty:
+            return 0
+        col_g_pr = "Genérica" if "Genérica" in df_g_in.columns else ("Generica" if "Generica" in df_g_in.columns else None)
+        if not col_g_pr:
+            return 0
+        df_pr = df_g_in[df_g_in[col_g_pr].fillna("").astype(str).str.lower().str.contains("practic", na=False)].copy()
+        if df_pr.empty:
+            return 0
+
+        as_u = df_ua_in.get("Asunto", pd.Series("", index=df_ua_in.index)).fillna("").astype(str).str.lower()
+        df_orh_pl = df_ua_in[
+            as_u.str.contains("practic|formativ|subvenc", na=False)
+            & as_u.str.contains("planill|pago|subvenc|abono|deveng|propina|estipend", na=False)
+        ].copy()
+        if df_orh_pl.empty:
+            return 0
+
+        mapa_mes_pr = {
+            "01": "enero", "02": "febrero", "03": "marzo", "04": "abril",
+            "05": "mayo", "06": "junio", "07": "julio", "08": "agosto",
+            "09": "setiembre|septiembre", "10": "octubre", "11": "noviembre", "12": "diciembre"
+        }
+        pendientes_upd = []
+        for idx_g, rp in df_pr.iterrows():
+            dev_act = str(rp.get("Exp.Devengado", "")).strip().upper()
+            if dev_act.startswith("202"):
+                continue
+            raw_m = str(rp.get("Mes.Devengue", "")).split("/")[0].strip()
+            if raw_m.endswith(".0"):
+                raw_m = raw_m[:-2]
+            mm = raw_m.zfill(2) if raw_m.isdigit() else ""
+            if not mm and "Fecha.Devengue" in rp:
+                f_raw = rp.get("Fecha.Devengue", "")
+                dt_p = (
+                    pd.to_datetime(f_raw, unit="D", origin="1899-12-30", errors="coerce")
+                    if isinstance(f_raw, (int, float)) and f_raw > 20000
+                    else pd.to_datetime(str(f_raw).strip(), dayfirst=True, errors="coerce")
+                )
+                if pd.notna(dt_p):
+                    mm = f"{dt_p.month:02d}"
+            pat_mes = mapa_mes_pr.get(mm, "")
+            apellidos_p = [w.lower() for w in str(rp.get("Persona", "")).split() if len(w) > 3]
+
+            cands = []
+            for _, ro in df_orh_pl.iterrows():
+                cod_o = str(ro.get("Número de registro", "")).strip().upper()
+                asu_o = str(ro.get("Asunto", "")).lower()
+                ok_mes = bool(pat_mes and re.search(pat_mes, asu_o))
+                ok_nom = (len(apellidos_p) >= 2 and sum(1 for a in apellidos_p if a in asu_o) >= 2)
+                if ok_nom or (ok_mes and "planill" in asu_o):
+                    cands.append((0 if (ok_nom and ok_mes) else (1 if ok_nom else 2), cod_o))
+
+            cands.sort(key=lambda x: x[0])
+            unicos = list(dict.fromkeys(cod for _, cod in cands if cod.startswith("202")))
+            if len(unicos) == 1:
+                pendientes_upd.append((int(idx_g) + 2, unicos[0]))
+
+        if not pendientes_upd:
+            return 0
+
+        ws_g = wb_s.worksheet("GASTO")
+        headers_g = ws_g.row_values(1)
+        if "Exp.Devengado" not in headers_g:
+            return 0
+        col_idx_dev = headers_g.index("Exp.Devengado") + 1
+        col_letra = gspread.utils.rowcol_to_a1(1, col_idx_dev).rstrip("1")
+        formulas_col = ws_g.col_values(col_idx_dev, value_render_option="FORMULA")
+
+        lote_upd = []
+        for fila_num, exp_cod_u in pendientes_upd:
+            val_actual_f = str(formulas_col[fila_num - 1]).strip() if fila_num - 1 < len(formulas_col) else ""
+            if val_actual_f.startswith("=") or val_actual_f.upper().startswith("202"):
+                continue
+            lote_upd.append({"range": f"{col_letra}{fila_num}", "values": [[exp_cod_u]]})
+
+        if lote_upd:
+            ws_g.batch_update(lote_upd, value_input_option="RAW")
+        return len(lote_upd)
+
     def _sincronizar_siged_api_ahora():
         t0_s = time.perf_counter()
         df_g_tmp = leer_hoja_segura("GASTO")
@@ -2382,10 +2462,14 @@ if mod_activo == "📂 SIGED & Gasto":
             wb_s = conectar_gsheets()
             guardar_dataframe_en_sheet(wb_s, "SIGED_Consolidado", df_ns)
             guardar_dataframe_en_sheet(wb_s, "UA_Vuelos", df_nu)
+            n_auto_pr = _autocompletar_exp_dev_practicantes_sheet(wb_s, df_g_tmp, df_nu)
+            if n_auto_pr > 0:
+                errs_s.append(f"Auto-completados {n_auto_pr} Exp.Devengado de practicantes en GASTO")
             dur_s = time.perf_counter() - t0_s
             registrar_ejecucion_telemetria(wb_s, "Sync Manual SIGED", dur_s, len(df_ns))
             return True, len(df_ns), len(df_nu), errs_s
         return False, 0, 0, errs_s
+
 
 
     c_api, c_up = st.columns([1.3, 1.7])
@@ -6388,7 +6472,7 @@ if mod_activo == "📂 SIGED & Gasto":
                     unicos = list(dict.fromkeys(cod for _, cod in cands))
                     return " | ".join(unicos)
 
-                est_og_list, alerta_og_list, ubic_og_list = [], [], []
+                est_og_list, alerta_og_list, ubic_og_list, exp_dev_og_list = [], [], [], []
                 for _, r in df_og.iterrows():
                     col_gasto_est = str(r.get("GASTO", "")).strip().upper()
                     dev_r = str(r.get("Exp.Devengado", "")).strip().upper()
@@ -6399,8 +6483,14 @@ if mod_activo == "📂 SIGED & Gasto":
                     tiene_exp_dev = dev_r.startswith("202")
                     tiene_exp_ini = ini_r.startswith("202")
                     exp_pr_sug = _sugerir_exp_practicante(r) if (es_tab_practic and not tiene_exp_dev) else ""
+                    lista_sugs = [x for x in exp_pr_sug.split(" | ") if x] if exp_pr_sug else []
+                    sug_unica = lista_sugs[0] if len(lista_sugs) == 1 else ""
+                    sug_multiple = exp_pr_sug if len(lista_sugs) > 1 else ""
 
-                    cod_ub = dev_r if tiene_exp_dev else (exp_pr_sug.split(" | ")[0] if exp_pr_sug else ini_r)
+                    dev_mostrar = dev_r if tiene_exp_dev else (sug_unica if sug_unica else dev_r)
+                    exp_dev_og_list.append(dev_mostrar)
+
+                    cod_ub = dev_r if tiene_exp_dev else (lista_sugs[0] if lista_sugs else ini_r)
                     u_txt = mapa_info_siged_all.get(cod_ub, {}).get("Ubic") or mapa_ua_full.get(cod_ub, {}).get("Ubic") or r["Dirección"]
                     ubic_og_list.append(u_txt)
 
@@ -6409,23 +6499,27 @@ if mod_activo == "📂 SIGED & Gasto":
                         if m_pdev > 0.005 or col_gasto_est != "DEVENGADO" or m_dev <= 0.005:
                             alerta_og_list.append(f"🚨 Descuadre: revisar GASTO vs Por Devengar (S/ {m_pdev:,.2f})")
                         elif not tiene_exp_dev:
-                            if exp_pr_sug:
-                                alerta_og_list.append(f"⚠️ Exp. ORH sugerido: {exp_pr_sug} (registrar en Exp.Devengado)")
+                            if sug_unica:
+                                alerta_og_list.append(f"✅ Asignado auto desde ORH: {sug_unica}")
+                            elif sug_multiple:
+                                alerta_og_list.append(f"⚠️ Revisar ({len(lista_sugs)} opciones ORH): {sug_multiple}")
                             else:
                                 txt_dev_act = dev_r if dev_r else "vacío"
                                 alerta_og_list.append(f"⚠️ Falta Exp. Devengado en GASTO (actual: {txt_dev_act})")
                         else:
                             alerta_og_list.append("✅ OK en GASTO")
 
-                    elif tiene_exp_dev:
+                    elif tiene_exp_dev or sug_unica:
                         est_og_list.append("🟡 SOLICITADO")
-                        if re.search(r"\bUT\b|TESORER", u_txt.upper()):
+                        if sug_unica and not tiene_exp_dev:
+                            alerta_og_list.append(f"✅ Asignado auto desde ORH: {sug_unica}")
+                        elif re.search(r"\bUT\b|TESORER", u_txt.upper()):
                             alerta_og_list.append(f"⚠️ Alerta UT: Ya en UT, actualizar Monto.Dev. en GASTO (S/ {m_pdev:,.2f})")
                         else:
                             alerta_og_list.append(f"🔍 Hacer seguimiento: Tiene expediente por devengar (S/ {m_pdev:,.2f})")
-                    elif exp_pr_sug:
+                    elif sug_multiple:
                         est_og_list.append("🟡 SOLICITADO")
-                        alerta_og_list.append(f"⚠️ Exp. ORH sugerido: {exp_pr_sug} (registrar en Exp.Devengado)")
+                        alerta_og_list.append(f"⚠️ Revisar ({len(lista_sugs)} opciones ORH): {sug_multiple}")
                     elif tiene_exp_ini:
                         est_og_list.append("🟡 SOLICITADO")
                         alerta_og_list.append("⏳ En curso (sin Exp. Devengado)")
@@ -6433,11 +6527,12 @@ if mod_activo == "📂 SIGED & Gasto":
                         est_og_list.append("⚪ PROGRAMADO")
                         alerta_og_list.append("📅 Programado (sin expediente)")
 
-    
+                df_og["Exp.Devengado"] = exp_dev_og_list
                 df_og["Estado"] = est_og_list
                 df_og["Situación / Ajuste"] = alerta_og_list
                 df_og["SIGED.Ubicación"] = ubic_og_list
                 df_og["Importe S/"] = df_og["Importe.Devengue"]
+
     
                 og1, og2, og3, og4, og5 = st.columns([0.95, 0.85, 1.05, 1.2, 1.2])
                 with og1:
