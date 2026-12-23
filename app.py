@@ -5066,32 +5066,55 @@ if mod_activo == "📂 SIGED & Gasto":
                 dt_dev_rp = parsear_fecha_excel_str(df_rp["Fecha.Devengue"]) if "Fecha.Devengue" in df_rp.columns else pd.Series(pd.NaT, index=df_rp.index)
                 dt_pro_rp = parsear_fecha_excel_str(df_rp["Fecha.Proceso"]) if "Fecha.Proceso" in df_rp.columns else pd.Series(pd.NaT, index=df_rp.index)
 
+                df_pg_rp03 = df_pend_gasto[df_pend_gasto["TIPO_GESTION"].astype(str).str.startswith("03.")].copy() if not df_pend_gasto.empty else pd.DataFrame()
                 hoy_rp = pd.Timestamp.now(tz="America/Lima").date()
                 filas_rp = []
+                excl_siged_rp = 0
+
                 for idx_rp, rr in df_rp.iterrows():
                     est_ren_rp = str(rr.get("RENDICIÓN", "")).strip().upper()
                     exp_ren_rp = str(rr.get("Exp.Rendición", "")).strip().upper()
                     raw_devol_rp = str(rr.get("Monto.Devuelto", "")).strip().lower()
-                    fec_mef_rp = str(rr.get("Fech.PagoMEF", "")).strip()
-                    ya_pagada = ("pagad" in est_ren_rp) or ("pagado" in raw_devol_rp) or (fec_mef_rp not in ["", "nan", "None"])
-                    if ya_pagada:
+                    dt_mef_rp = parsear_fecha_excel_str(pd.Series([rr.get("Fech.PagoMEF", "")])).iloc[0]
+                    ya_pagada = ("pagad" in est_ren_rp) or ("pagado" in raw_devol_rp) or pd.notna(dt_mef_rp)
+                    if ya_pagada or exp_ren_rp.startswith("202"):
                         continue
 
-                    tiene_exp_r = exp_ren_rp.startswith("202")
+                    siaf_rp = str(rr.get("SIAF", "")).strip().replace(".0", "")
+                    siaf_l_rp = siaf_rp.lstrip("0")
+                    sol_rp = str(rr.get("Exp.Solicitud", "")).strip().upper()
+                    dev_rp = str(rr.get("Exp.Devengado", "")).strip().upper()
+                    pers_rp = str(rr.get("Persona", "")).strip().lower()
+
+                    ya_en_siged = False
+                    for cod_ref in [dev_rp, sol_rp]:
+                        if cod_ref.startswith("202") and cod_ref in mapa_info_siged_all:
+                            obs_txt = mapa_info_siged_all[cod_ref].get("Obs", "")
+                            if any(c not in [sol_rp, dev_rp, exp_ren_rp] and c not in exps_gasto_set for c in extraer_expedientes_en_texto(obs_txt)):
+                                ya_en_siged = True
+                                break
+
+                    if not ya_en_siged and not df_pg_rp03.empty:
+                        apellidos_rp = [p for p in pers_rp.split() if len(p) > 3]
+                        for _, rpg in df_pg_rp03.iterrows():
+                            asunto_pg = str(rpg.get("Asunto", "")).lower()
+                            c_siaf = bool(siaf_l_rp and len(siaf_l_rp) >= 2 and re.search(rf"siaf[^\d]{{0,8}}0*{re.escape(siaf_l_rp)}\b", asunto_pg))
+                            c_pers = (len(apellidos_rp) >= 2 and sum(1 for a in apellidos_rp if a in asunto_pg) >= 2)
+                            if c_siaf or c_pers:
+                                ya_en_siged = True
+                                break
+
+                    if ya_en_siged:
+                        excl_siged_rp += 1
+                        continue
                     imp_proy_r = float(rr["Importe.Rendición"]) if abs(float(rr["Importe.Rendición"])) > 0.001 else float(rr["Monto.Por.Rendir"])
-                    if tiene_exp_r and abs(imp_proy_r) < 0.01:
-                        continue
-
                     dfin_r = dt_fin_rp.loc[idx_rp]
                     dini_r = dt_ini_rp.loc[idx_rp]
                     ddev_r = dt_dev_rp.loc[idx_rp]
                     dpro_r = dt_pro_rp.loc[idx_rp]
                     d_hab_r = calcular_dias_habiles_desde(dfin_r)
 
-                    if tiene_exp_r:
-                        sit_plazo = "🟠 Con Exp. Rendición (T6 por pagar)"
-                        prio_rp = 2
-                    elif pd.isna(dfin_r):
+                    if pd.isna(dfin_r):
                         sit_plazo = "🔍 Sin Fecha Fin registrada"
                         prio_rp = 3
                     elif hoy_rp < (dini_r.date() if pd.notna(dini_r) else dfin_r.date()):
@@ -5118,7 +5141,6 @@ if mod_activo == "📂 SIGED & Gasto":
                         ]
                         if x and x.lower() not in ["nan", "none"]
                     )
-                    siaf_rp = str(rr.get("SIAF", "")).strip().replace(".0", "")
                     filas_rp.append({
                         "_Prio": prio_rp,
                         "_Dias": d_hab_r if d_hab_r is not None else -1,
@@ -5131,21 +5153,23 @@ if mod_activo == "📂 SIGED & Gasto":
                         "Fecha Devengue": ddev_r.strftime("%d/%m/%Y") if pd.notna(ddev_r) else "",
                         "SIAF": siaf_rp,
                         "Exp. Devengado": str(rr.get("Exp.Devengado", "")).strip(),
-                        "Exp. Rendición": exp_ren_rp,
                         "Fecha Proy. Rend.": dpro_r.strftime("%d/%m/%Y") if pd.notna(dpro_r) else "",
                         "Viático Dev. S/": float(rr["Monto.Dev."]) if float(rr["Monto.Dev."]) > 0 else float(rr["Importe.Devengue"]),
                         "Proy. Rendición S/": imp_proy_r
                     })
 
+                if excl_siged_rp > 0:
+                    st.caption(f"ℹ️ Se excluyeron **{excl_siged_rp}** comisión(es) que ya tienen expediente de rendición en SIGED/UT y solo faltan digitar en `GASTO` (visibles en **🧾 Rendiciones**).")
+
                 if not filas_rp:
-                    st.success("No hay rendiciones pendientes abiertas.")
+                    st.success("No hay rendiciones pendientes abiertas sin expediente de rendición.")
                 else:
                     df_rp_all = pd.DataFrame(filas_rp).sort_values(by=["_Prio", "_Dias", "SIAF"], ascending=[True, False, False])
                     fr1, fr2 = st.columns([1.0, 1.3])
                     with fr1:
                         sel_dir_rp = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_rp_all["Dirección"].unique() if x]), key="rp_dir_sel")
                     with fr2:
-                        sel_sit_rp = st.selectbox("Filtrar por plazo", ["Todas", "🚨 Solo vencidas (>5 d. hábiles)", "⚠️ Por vencer (Día 4-5)", "🟠 Con Exp. Rendición (T6 por pagar)", "🔍 En plazo / En comisión / Programadas"], key="rp_sit_sel")
+                        sel_sit_rp = st.selectbox("Filtrar por plazo", ["Todas", "🚨 Solo vencidas (>5 d. hábiles)", "⚠️ Por vencer (Día 4-5)", "🔍 En plazo / En comisión / Programadas"], key="rp_sit_sel")
 
                     df_rp_v = df_rp_all.copy()
                     if sel_dir_rp != "Todas":
@@ -5154,8 +5178,6 @@ if mod_activo == "📂 SIGED & Gasto":
                         df_rp_v = df_rp_v[df_rp_v["Situación Plazo"].str.startswith("🚨")]
                     elif sel_sit_rp == "⚠️ Por vencer (Día 4-5)":
                         df_rp_v = df_rp_v[df_rp_v["Situación Plazo"].str.startswith("⚠️")]
-                    elif sel_sit_rp == "🟠 Con Exp. Rendición (T6 por pagar)":
-                        df_rp_v = df_rp_v[df_rp_v["Situación Plazo"].str.startswith("🟠")]
                     elif sel_sit_rp == "🔍 En plazo / En comisión / Programadas":
                         df_rp_v = df_rp_v[df_rp_v["Situación Plazo"].str.startswith(("🔍", "✈️", "📅"))]
 
@@ -5178,7 +5200,8 @@ if mod_activo == "📂 SIGED & Gasto":
                             {"selector": "td:nth-child(1), td:nth-child(3), td:nth-child(4)", "props": [("white-space", "normal !important"), ("min-width", "160px"), ("max-width", "260px")]}
                         ])
                     )
-                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_rp.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)        
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_rp.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
         # =========================================================================
         # PESTAÑA: ✈️ Vuelos (USD/PEN) - 3 Estados (PROGRAMADO / SOLICITADO / DEVENGADO)
         # =========================================================================
