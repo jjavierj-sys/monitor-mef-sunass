@@ -2958,6 +2958,7 @@ if mod_activo == "📂 SIGED & Gasto":
                 if not df_universo.empty:
                     grupos_busq_g = {
                         "Expediente": ["Número de registro"],
+                        "Tipo de Gestión": ["TIPO_GESTION", "SUBTIPO_TÉCNICO"],
                         "Asunto": ["Asunto"],
                         "Propietario / Ubicación": ["Ubicación Persona", "Ubicación Área"],
                         "Observación": ["Observación"],
@@ -3445,6 +3446,7 @@ if mod_activo == "📂 SIGED & Gasto":
             if hay_filtro_tg:
                 grupos_campos_tg = {
                     "Expediente": ["Número de registro"],
+                    "Tipo de Gestión": ["TIPO_GESTION", "SUBTIPO_TÉCNICO"],
                     "Asunto": ["Asunto"],
                     "Propietario / Ubicación": ["Ubicación Persona", "Ubicación Área"],
                     "Observación": ["Observación"],
