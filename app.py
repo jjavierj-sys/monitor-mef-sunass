@@ -2097,7 +2097,7 @@ if mod_activo == "💰 Presupuesto MEF":
 # =====================================================================
 if mod_activo == "📂 SIGED & Gasto":
 
-    @st.cache_data(ttl=600)
+    @st.cache_data(ttl=1800, show_spinner=False)
     def leer_hoja_segura(nombre):
         wb = conectar_gsheets()
         try:
@@ -2123,36 +2123,33 @@ if mod_activo == "📂 SIGED & Gasto":
     }
     cols_exp_gasto = list(MAPA_ETAPAS_GASTO.keys())
 
-    df_gasto_pre = leer_hoja_segura("GASTO")
-    exps_gasto_set = set()
-    if not df_gasto_pre.empty:
-        for col in cols_exp_gasto:
-            if col in df_gasto_pre.columns:
-                vals = df_gasto_pre[col].dropna().astype(str).str.strip().str.upper()
-                exps_gasto_set.update(v for v in vals if v.startswith("202"))
-
-    @st.cache_data(ttl=1800, show_spinner=False)
-    def auto_sincronizar_siged_30m():
+    def _sincronizar_siged_api_ahora():
         t0_s = time.perf_counter()
+        df_g_tmp = leer_hoja_segura("GASTO")
+        exps_set_tmp = set()
+        if not df_g_tmp.empty:
+            for col in cols_exp_gasto:
+                if col in df_g_tmp.columns:
+                    vals = df_g_tmp[col].dropna().astype(str).str.strip().str.upper()
+                    exps_set_tmp.update(v for v in vals if v.startswith("202"))
         anio_act = datetime.now().year
-        df_ns, df_nu, _, errs_s = descargar_siged_completo_desde_api(anio_act, exps_gasto_set)
+        df_ns, df_nu, _, errs_s = descargar_siged_completo_desde_api(anio_act, exps_set_tmp)
         if not df_ns.empty:
             wb_s = conectar_gsheets()
             guardar_dataframe_en_sheet(wb_s, "SIGED_Consolidado", df_ns)
             guardar_dataframe_en_sheet(wb_s, "UA_Vuelos", df_nu)
             dur_s = time.perf_counter() - t0_s
-            registrar_ejecucion_telemetria(wb_s, "Auto-Sync SIGED (30m)", dur_s, len(df_ns))
+            registrar_ejecucion_telemetria(wb_s, "Sync Manual SIGED", dur_s, len(df_ns))
             return True, len(df_ns), len(df_nu), errs_s
         return False, 0, 0, errs_s
 
-    ok_auto_s, n_auto_s, n_auto_u, errs_auto_s = auto_sincronizar_siged_30m()
 
     c_api, c_up = st.columns([1.3, 1.7])
     with c_api:
         if st.button("🔄 Sincronizar SIGED Ahora (Forzar)", type="primary", use_container_width=True):
             with st.spinner("Sincronizando expedientes SIGED (DRE, SDEM, SRT y rastreo UA)..."):
                 st.cache_data.clear()
-                ok_f, n_fs, n_fu, errs_f = auto_sincronizar_siged_30m()
+                ok_f, n_fs, n_fu, errs_f = _sincronizar_siged_api_ahora()
                 if ok_f:
                     registrar_evento_forense("Forzó Sync SIGED")
                     st.session_state.pop("f_fec_o", None)
@@ -2553,6 +2550,14 @@ if mod_activo == "📂 SIGED & Gasto":
         st.info("Presiona **🔄 Sincronizar SIGED (API SUNASS)** o sube los `.xls` de SIGED para comenzar.")
         st.stop()
     
+    exps_gasto_set = set()
+    if not df_gasto.empty:
+        for col in cols_exp_gasto:
+            if col in df_gasto.columns:
+                vals = df_gasto[col].dropna().astype(str).str.strip().str.upper()
+                exps_gasto_set.update(v for v in vals if v.startswith("202"))
+
+    @st.cache_data(ttl=1800, show_spinner=False)
     def _cargar_mef_en_siged(nombre_hoja):
         df_m = leer_hoja_segura(nombre_hoja)
         if df_m.empty:
@@ -2578,6 +2583,7 @@ if mod_activo == "📂 SIGED & Gasto":
         df_mens = _cargar_mef_en_siged("tblMensual")
     if "df_cons" not in locals():
         df_cons = _cargar_mef_en_siged("MEF_Consolidado_Unico")
+
 
 
     # =================================================================
