@@ -1126,6 +1126,118 @@ if mod_activo == "💰 Presupuesto MEF":
         "📐 Matrices Históricas (TD)",
         "⚙️ Config"
     ]
+    def construir_libro_deuda_pim(df_c_base, fec_corte, uni_opt, fue_opt, g_opt, df_dev_man=None):
+        # 1. Identificar la primera fecha histórica de cada clave (Programa|Meta|Fuente|Generica|Mes|EspecificaCompleta)
+        #    para excluir aperturas iniciales de específicas creadas después del primer corte.
+        df_all = df_c_base.copy()
+        df_all["_Clave_Esp"] = (
+            df_all.get("Programa", "").astype(str).str.strip() + "|" +
+            df_all.get("Meta", "").astype(str).str.strip() + "|" +
+            df_all.get("Fuente", "").astype(str).str.strip() + "|" +
+            df_all.get("Generica", "").astype(str).str.strip() + "|" +
+            df_all.get("Mes", "").astype(str).str.strip() + "|" +
+            df_all.get("EspecificaCompleta", "").astype(str).str.strip()
+        )
+        primera_fec_clave = df_all.groupby("_Clave_Esp")["Fecha"].min()
+        df_all["_Fec_Ini_Clave"] = df_all["_Clave_Esp"].map(primera_fec_clave)
+
+        df_m = df_all[df_all["Fecha"] <= fec_corte].copy()
+        if g_opt == "2.1":
+            df_m = df_m[df_m["Generica"].astype(str).str.startswith("2.1")]
+        elif g_opt == "2.3":
+            df_m = df_m[df_m["Generica"].astype(str).str.startswith("2.3")]
+        elif g_opt == "2.3 (Sin practicantes)":
+            df_m = df_m[
+                df_m["Generica"].astype(str).str.startswith("2.3")
+                & (~df_m["EspecificaCompleta"].astype(str).str.startswith("2.3.2.7.5.2"))
+            ]
+        if uni_opt in ("SRT", "SDEM"):
+            df_m = df_m[df_m["Unidad"] == uni_opt]
+        if fue_opt != "Todas":
+            df_m = df_m[df_m["Fuente"] == fue_opt]
+
+        df_m["Dif_PIM"] = pd.to_numeric(df_m["Dif_PIM"], errors="coerce").fillna(0.0)
+        df_m = df_m[(df_m["Fecha"] > df_m["_Fec_Ini_Clave"]) & (df_m["Dif_PIM"].abs() >= 0.01)].copy()
+
+        movs = []
+        for _, r in df_m.iterrows():
+            v = float(r["Dif_PIM"])
+            movs.append({
+                "Fecha": str(r["Fecha"]),
+                "Unidad": str(r["Unidad"]),
+                "Fuente": str(r["Fuente"]),
+                "Tipo": "🔴 Retiro PIM (+Deuda)" if v < 0 else "🟢 Retorno PIM (-Deuda)",
+                "Específica / Detalle": str(r["EspecificaCompleta"]),
+                "Retiro (Deuda +)": abs(v) if v < 0 else 0.0,
+                "Abono (-Deuda)": v if v > 0 else 0.0
+            })
+
+        # 2. Devoluciones_PIM: solo sumar filas con Estado = Pendiente (o vacío si no existe la columna)
+        #    para no descontar dos veces montos ya incorporados como Dif_PIM > 0 en el MEF.
+        if df_dev_man is not None and not df_dev_man.empty and "Monto" in df_dev_man.columns:
+            dd = df_dev_man.copy()
+            if "Estado" in dd.columns:
+                est_norm = dd["Estado"].fillna("").astype(str).str.strip().str.lower()
+                dd = dd[est_norm.isin(["", "pendiente", "por incorporar"])].copy()
+            dd["Monto"] = pd.to_numeric(dd["Monto"], errors="coerce").fillna(0.0).abs()
+            if "Fecha" in dd.columns:
+                dd["Fecha"] = dd["Fecha"].apply(
+                    lambda x: pd.to_datetime(x, unit="D", origin="1899-12-30").strftime("%Y-%m-%d")
+                    if isinstance(x, (int, float)) else str(x).strip()
+                )
+            else:
+                dd["Fecha"] = fec_corte
+            if "Unidad" not in dd.columns:
+                dd["Unidad"] = "DRE"
+            if "Fuente" not in dd.columns:
+                dd["Fuente"] = "Todas"
+            if "Detalle" not in dd.columns:
+                dd["Detalle"] = "Importe devuelto pendiente de incorporar"
+            dd = dd[(dd["Monto"] >= 0.01) & (dd["Fecha"] <= fec_corte)].copy()
+            if uni_opt in ("SRT", "SDEM"):
+                dd = dd[dd["Unidad"].astype(str).str.strip().str.upper() == uni_opt]
+            if fue_opt != "Todas":
+                dd = dd[dd["Fuente"].astype(str).str.strip().str.upper() == fue_opt]
+            for _, rd in dd.iterrows():
+                movs.append({
+                    "Fecha": str(rd["Fecha"]),
+                    "Unidad": str(rd["Unidad"]).strip(),
+                    "Fuente": str(rd["Fuente"]).strip(),
+                    "Tipo": "🔵 Importe Devuelto (-Deuda)",
+                    "Específica / Detalle": str(rd["Detalle"]).strip(),
+                    "Retiro (Deuda +)": 0.0,
+                    "Abono (-Deuda)": float(rd["Monto"])
+                })
+
+        if not movs:
+            return pd.DataFrame(), pd.DataFrame()
+
+        df_cc = pd.DataFrame(movs).sort_values(
+            by=["Fecha", "Unidad", "Fuente", "Específica / Detalle"],
+            ascending=[True, True, True, True]
+        ).reset_index(drop=True)
+        df_cc["Deuda Acumulada"] = (df_cc["Retiro (Deuda +)"] - df_cc["Abono (-Deuda)"]).cumsum()
+
+        bolsa_abonos = float(df_cc["Abono (-Deuda)"].sum())
+        filas_fifo = []
+        for _, rr in df_cc[df_cc["Retiro (Deuda +)"] > 0].iterrows():
+            ret_orig = float(rr["Retiro (Deuda +)"])
+            cubierto = min(ret_orig, bolsa_abonos)
+            bolsa_abonos = max(0.0, bolsa_abonos - cubierto)
+            saldo_r = round(ret_orig - cubierto, 2)
+            estado_f = "✅ Cubierto" if saldo_r < 0.01 else ("🟡 Parcial" if cubierto >= 0.01 else "🔴 Abierto")
+            filas_fifo.append({
+                "Fecha Retiro": rr["Fecha"],
+                "Unidad": rr["Unidad"],
+                "Fuente": rr["Fuente"],
+                "Específica Recortada": rr["Específica / Detalle"],
+                "Estado FIFO": estado_f,
+                "Retiro Original": ret_orig,
+                "Cubierto (FIFO)": cubierto,
+                "Saldo Pendiente": saldo_r
+            })
+
+        return df_cc.iloc[::-1].reset_index(drop=True), pd.DataFrame(filas_fifo)
 
     @st.fragment
     def _render_subtabs_mef():
@@ -1879,8 +1991,71 @@ if mod_activo == "💰 Presupuesto MEF":
                             cols_num_td = [c for c in df_td_show.columns if c not in ["Programa", "Específica"]]
                             col_dia_cero = cols_num_td[0] if len(cols_num_td) > 0 else ""
                             render_tabla_td_estilizada(df_td_show, cols_num_td, es_var_dif=True, col_base=col_dia_cero)
-    
-    
+            st.markdown("---")
+            st.markdown("##### 🧾 Cuenta Corriente de Recortes, Retornos y Devoluciones de PIM (FIFO)")
+
+            df_dev_sheet = pd.DataFrame()
+            try:
+                regs_dev = conectar_gsheets().worksheet("Devoluciones_PIM").get_all_records(value_render_option="UNFORMATTED_VALUE")
+                if regs_dev:
+                    df_dev_sheet = pd.DataFrame(regs_dev)
+            except Exception:
+                df_dev_sheet = pd.DataFrame()
+
+            df_cc_pim, df_fifo_pim = construir_libro_deuda_pim(
+                df_cons, fecha_sel, unidad_opt, fuente_opt, gen_opt, df_dev_sheet
+            )
+
+            if df_cc_pim.empty:
+                st.info("No se registran recortes, retornos ni devoluciones pendientes de PIM con los filtros actuales.")
+            else:
+                tot_ret = float(df_cc_pim["Retiro (Deuda +)"].sum())
+                tot_ret_pim = float(df_cc_pim.loc[df_cc_pim["Tipo"] == "🟢 Retorno PIM (-Deuda)", "Abono (-Deuda)"].sum())
+                tot_dev_man = float(df_cc_pim.loc[df_cc_pim["Tipo"] == "🔵 Importe Devuelto (-Deuda)", "Abono (-Deuda)"].sum())
+                saldo_deuda = tot_ret - (tot_ret_pim + tot_dev_man)
+
+                dc1, dc2, dc3, dc4 = st.columns(4)
+                dc1.metric("🔴 Total Retiros PIM", f"S/ {tot_ret:,.2f}")
+                dc2.metric("🟢 Retornos al PIM", f"S/ {tot_ret_pim:,.2f}")
+                dc3.metric("🔵 Devueltos Pendientes", f"S/ {tot_dev_man:,.2f}")
+                dc4.metric("⚖️ Deuda Neta Total", f"S/ {saldo_deuda:,.2f}")
+
+                if not df_fifo_pim.empty:
+                    st.caption("Estado FIFO de cada retiro (los retornos y devoluciones pendientes cubren primero los retiros más antiguos, incluso en otras específicas):")
+                    styler_fifo = (
+                        df_fifo_pim.style
+                        .format({
+                            "Retiro Original": "{:,.2f}",
+                            "Cubierto (FIFO)": "{:,.2f}",
+                            "Saldo Pendiente": "{:,.2f}"
+                        })
+                        .set_table_styles([
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                            {"selector": "th:nth-child(n+6), td:nth-child(n+6)", "props": [("text-align", "right !important"), ("white-space", "nowrap"), ("font-weight", "600")]},
+                            {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                        ])
+                    )
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18); margin-bottom: 10px;'>{styler_fifo.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
+                styler_deuda = (
+                    df_cc_pim.style
+                    .format({
+                        "Retiro (Deuda +)": lambda v: "" if abs(v) < 0.005 else f"{v:,.2f}",
+                        "Abono (-Deuda)": lambda v: "" if abs(v) < 0.005 else f"{v:,.2f}",
+                        "Deuda Acumulada": "{:,.2f}"
+                    })
+                    .set_table_styles([
+                        {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
+                        {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                        {"selector": "th:nth-child(n+6), td:nth-child(n+6)", "props": [("text-align", "right !important"), ("white-space", "nowrap"), ("font-weight", "600")]},
+                        {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
+                    ])
+                )
+                st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_deuda.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
+
+        
         if tab_config_mef is not None:
             clave_correcta = str(st.secrets.get("admin_pass", "")).strip()
             if clave_correcta and not st.session_state.get("config_autorizado", False):
@@ -2075,21 +2250,34 @@ if mod_activo == "💰 Presupuesto MEF":
     
     
     @st.cache_data(ttl=600)
-    def generar_excel_mef_bytes(_df_c, _df_m):
+    def generar_excel_mef_bytes(_df_c, _df_m, fec_corte, uni_opt, fue_opt, g_opt):
+        df_dev_x = pd.DataFrame()
+        try:
+            regs_x = conectar_gsheets().worksheet("Devoluciones_PIM").get_all_records(value_render_option="UNFORMATTED_VALUE")
+            if regs_x:
+                df_dev_x = pd.DataFrame(regs_x)
+        except Exception:
+            df_dev_x = pd.DataFrame()
+        df_cc_x, df_fifo_x = construir_libro_deuda_pim(_df_c, fec_corte, uni_opt, fue_opt, g_opt, df_dev_x)
         buf = io.BytesIO()
-        with pd.ExcelWriter(buf, engine='openpyxl') as writer:
-            _df_c.to_excel(writer, index=False, sheet_name='Consolidado_DRE')
-            _df_m.to_excel(writer, index=False, sheet_name='Mensual_DRE')
+        with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+            _df_c.to_excel(writer, index=False, sheet_name="Consolidado_DRE")
+            _df_m.to_excel(writer, index=False, sheet_name="Mensual_DRE")
+            if not df_cc_x.empty:
+                df_cc_x.to_excel(writer, index=False, sheet_name="Deuda_PIM")
+            if not df_fifo_x.empty:
+                df_fifo_x.to_excel(writer, index=False, sheet_name="Retiros_FIFO")
         return buf.getvalue()
 
     st.download_button(
         label="📥 Descargar Excel DRE (.xlsx)",
-        data=generar_excel_mef_bytes(df_cons, df_mens),
+        data=generar_excel_mef_bytes(df_cons, df_mens, fecha_sel, unidad_opt, fuente_opt, gen_opt),
         file_name=f"SUNASS_DRE_{fecha_sel}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
         on_click=lambda: registrar_evento_forense(f"Descargó Excel MEF ({fecha_sel})")
     )
+
 
 
 # =====================================================================
