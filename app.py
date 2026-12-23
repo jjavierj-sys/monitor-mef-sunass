@@ -1137,8 +1137,20 @@ if mod_activo == "💰 Presupuesto MEF":
             return pd.DataFrame()
     
     def construir_libro_deuda_pim(df_c_base, fec_corte, uni_opt, fue_opt, g_opt, df_dev_man=None):
-        # 1. Identificar la primera fecha histórica de cada clave (Programa|Meta|Fuente|Generica|Mes|EspecificaCompleta)
-        #    para excluir aperturas iniciales de específicas creadas después del primer corte.
+        def _norm_gen_deuda(val_g, val_esp=""):
+            s_g = str(val_g or "").strip()
+            if s_g.startswith("2.1"):
+                return "2.1"
+            if s_g.startswith("2.3"):
+                return "2.3"
+            s_e = str(val_esp or "").strip()
+            if s_e.startswith("2.1"):
+                return "2.1"
+            if s_e.startswith("2.3"):
+                return "2.3"
+            return s_g if s_g else "Otra"
+
+        # 1. Identificar la primera fecha histórica de cada clave para excluir aperturas iniciales
         df_all = df_c_base.copy()
         df_all["_Clave_Esp"] = (
             df_all.get("Programa", "").astype(str).str.strip() + "|" +
@@ -1172,18 +1184,19 @@ if mod_activo == "💰 Presupuesto MEF":
         movs = []
         for _, r in df_m.iterrows():
             v = float(r["Dif_PIM"])
+            esp_txt = str(r["EspecificaCompleta"])
             movs.append({
                 "Fecha": str(r["Fecha"]),
                 "Unidad": str(r["Unidad"]),
                 "Fuente": str(r["Fuente"]),
+                "Genérica": _norm_gen_deuda(r.get("Generica", ""), esp_txt),
                 "Tipo": "🔴 Retiro PIM (+Deuda)" if v < 0 else "🟢 Retorno PIM (-Deuda)",
-                "Específica / Detalle": str(r["EspecificaCompleta"]),
+                "Específica / Detalle": esp_txt,
                 "Retiro (Deuda +)": abs(v) if v < 0 else 0.0,
                 "Abono (-Deuda)": v if v > 0 else 0.0
             })
 
-        # 2. Devoluciones_PIM: solo sumar filas con Estado = Pendiente (o vacío si no existe la columna)
-        #    para no descontar dos veces montos ya incorporados como Dif_PIM > 0 en el MEF.
+        # 2. Devoluciones_PIM: solo filas pendientes, asignadas a su Genérica (columna Generica/Genérica o inferida desde Detalle; por defecto 2.3)
         if df_dev_man is not None and not df_dev_man.empty and "Monto" in df_dev_man.columns:
             dd = df_dev_man.copy()
             if "Estado" in dd.columns:
@@ -1203,6 +1216,17 @@ if mod_activo == "💰 Presupuesto MEF":
                 dd["Fuente"] = "Todas"
             if "Detalle" not in dd.columns:
                 dd["Detalle"] = "Importe devuelto pendiente de incorporar"
+            col_g_dev = "Genérica" if "Genérica" in dd.columns else ("Generica" if "Generica" in dd.columns else None)
+            dd["_Gen_Norm"] = dd.apply(
+                lambda x: _norm_gen_deuda(x[col_g_dev] if col_g_dev else "", x["Detalle"])
+                if (col_g_dev and str(x[col_g_dev]).strip()) or str(x["Detalle"]).strip().startswith(("2.1", "2.3"))
+                else "2.3",
+                axis=1
+            )
+            if g_opt == "2.1":
+                dd = dd[dd["_Gen_Norm"] == "2.1"]
+            elif g_opt in ("2.3", "2.3 (Sin practicantes)"):
+                dd = dd[dd["_Gen_Norm"] == "2.3"]
             dd = dd[(dd["Monto"] >= 0.01) & (dd["Fecha"] <= fec_corte)].copy()
             if uni_opt in ("SRT", "SDEM"):
                 dd = dd[dd["Unidad"].astype(str).str.strip().str.upper() == uni_opt]
@@ -1213,6 +1237,7 @@ if mod_activo == "💰 Presupuesto MEF":
                     "Fecha": str(rd["Fecha"]),
                     "Unidad": str(rd["Unidad"]).strip(),
                     "Fuente": str(rd["Fuente"]).strip(),
+                    "Genérica": str(rd["_Gen_Norm"]),
                     "Tipo": "🔵 Importe Devuelto (-Deuda)",
                     "Específica / Detalle": str(rd["Detalle"]).strip(),
                     "Retiro (Deuda +)": 0.0,
@@ -1223,23 +1248,30 @@ if mod_activo == "💰 Presupuesto MEF":
             return pd.DataFrame(), pd.DataFrame()
 
         df_cc = pd.DataFrame(movs).sort_values(
-            by=["Fecha", "Unidad", "Fuente", "Específica / Detalle"],
-            ascending=[True, True, True, True]
+            by=["Fecha", "Genérica", "Unidad", "Fuente", "Específica / Detalle"],
+            ascending=[True, True, True, True, True]
         ).reset_index(drop=True)
-        df_cc["Deuda Acumulada"] = (df_cc["Retiro (Deuda +)"] - df_cc["Abono (-Deuda)"]).cumsum()
+        df_cc["Deuda Acumulada"] = df_cc.groupby("Genérica").apply(
+            lambda g: (g["Retiro (Deuda +)"] - g["Abono (-Deuda)"]).cumsum(),
+            include_groups=False
+        ).reset_index(level=0, drop=True)
 
-        bolsa_abonos = float(df_cc["Abono (-Deuda)"].sum())
+        # Bolsa FIFO independiente por Genérica (2.1 solo cubre 2.1; 2.3 solo cubre 2.3)
+        bolsas_gen = df_cc.groupby("Genérica")["Abono (-Deuda)"].sum().to_dict()
         filas_fifo = []
         for _, rr in df_cc[df_cc["Retiro (Deuda +)"] > 0].iterrows():
+            gen_k = rr["Genérica"]
             ret_orig = float(rr["Retiro (Deuda +)"])
-            cubierto = min(ret_orig, bolsa_abonos)
-            bolsa_abonos = max(0.0, bolsa_abonos - cubierto)
+            disp = float(bolsas_gen.get(gen_k, 0.0))
+            cubierto = min(ret_orig, disp)
+            bolsas_gen[gen_k] = max(0.0, disp - cubierto)
             saldo_r = round(ret_orig - cubierto, 2)
             estado_f = "✅ Cubierto" if saldo_r < 0.01 else ("🟡 Parcial" if cubierto >= 0.01 else "🔴 Abierto")
             filas_fifo.append({
                 "Fecha Retiro": rr["Fecha"],
                 "Unidad": rr["Unidad"],
                 "Fuente": rr["Fuente"],
+                "Genérica": gen_k,
                 "Específica Recortada": rr["Específica / Detalle"],
                 "Estado FIFO": estado_f,
                 "Retiro Original": ret_orig,
@@ -1248,6 +1280,7 @@ if mod_activo == "💰 Presupuesto MEF":
             })
 
         return df_cc.iloc[::-1].reset_index(drop=True), pd.DataFrame(filas_fifo)
+
 
     @st.fragment
     def _render_subtabs_mef():
@@ -2040,7 +2073,7 @@ if mod_activo == "💰 Presupuesto MEF":
                         .set_table_styles([
                             {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
                             {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
-                            {"selector": "th:nth-child(n+6), td:nth-child(n+6)", "props": [("text-align", "right !important"), ("white-space", "nowrap"), ("font-weight", "600")]},
+                            {"selector": "th:nth-child(n+7), td:nth-child(n+7)", "props": [("text-align", "right !important"), ("white-space", "nowrap"), ("font-weight", "600")]},
                             {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
                         ])
                     )
@@ -2056,7 +2089,7 @@ if mod_activo == "💰 Presupuesto MEF":
                     .set_table_styles([
                         {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
                         {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
-                        {"selector": "th:nth-child(n+6), td:nth-child(n+6)", "props": [("text-align", "right !important"), ("white-space", "nowrap"), ("font-weight", "600")]},
+                        {"selector": "th:nth-child(n+7), td:nth-child(n+7)", "props": [("text-align", "right !important"), ("white-space", "nowrap"), ("font-weight", "600")]},
                         {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)")]}
                     ])
                 )
