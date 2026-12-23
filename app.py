@@ -919,15 +919,27 @@ def ejecutar_actualizacion_mef_completa():
 # =====================================================================
 # NAVEGACIÓN PRINCIPAL (PRESUPUESTO MEF vs SIGED & GASTO)
 # =====================================================================
+OPCIONES_MOD = ["💰 Presupuesto MEF", "📂 SIGED & Gasto"]
+if "nav_mod_principal" not in st.session_state:
+    mod_url = st.query_params.get("mod", "")
+    st.session_state["nav_mod_principal"] = "📂 SIGED & Gasto" if mod_url == "siged" else "💰 Presupuesto MEF"
+
+def _sync_url_mod():
+    sel = st.session_state.get("nav_mod_principal") or "💰 Presupuesto MEF"
+    st.query_params["mod"] = "siged" if sel == "📂 SIGED & Gasto" else "mef"
+    if sel != "📂 SIGED & Gasto" and "sub" in st.query_params:
+        del st.query_params["sub"]
+
 mod_activo = st.segmented_control(
     "Módulo",
-    ["💰 Presupuesto MEF", "📂 SIGED & Gasto"],
-    default="💰 Presupuesto MEF",
+    OPCIONES_MOD,
     key="nav_mod_principal",
+    on_change=_sync_url_mod,
     label_visibility="collapsed"
 )
 if not mod_activo:
     mod_activo = "💰 Presupuesto MEF"
+
 
 
 # =====================================================================
@@ -2137,7 +2149,7 @@ if mod_activo == "📂 SIGED & Gasto":
                 st.success(f"¡Cargados {len(df_m_siged)} expedientes desde archivo!")
                 st.rerun()
 
-    @st.cache_data(ttl=600)
+    @st.cache_data(ttl=1800)
     def obtener_bandejas_siged_cacheadas():
         df_siged_loc = leer_hoja_segura("SIGED_Consolidado")
         df_ua_loc = leer_hoja_segura("UA_Vuelos")
@@ -2875,13 +2887,22 @@ if mod_activo == "📂 SIGED & Gasto":
     @st.fragment
     def _render_subtabs_siged():
     
-        if st.session_state.get("nav_subtab_siged") not in titulos_tabs_siged:
+        sub_url = st.query_params.get("sub", "")
+        if "nav_subtab_siged" not in st.session_state:
+            st.session_state["nav_subtab_siged"] = sub_url if sub_url in titulos_tabs_siged else titulos_tabs_siged[0]
+        elif st.session_state["nav_subtab_siged"] not in titulos_tabs_siged:
             st.session_state["nav_subtab_siged"] = titulos_tabs_siged[0]
-    
+
+        def _sync_url_sub():
+            st.query_params["mod"] = "siged"
+            if st.session_state.get("nav_subtab_siged"):
+                st.query_params["sub"] = st.session_state["nav_subtab_siged"]
+
         subtab_siged = st.segmented_control(
             "Vista SIGED & Gasto",
             titulos_tabs_siged,
             key="nav_subtab_siged",
+            on_change=_sync_url_sub,
             label_visibility="collapsed"
         )
         if not subtab_siged:
@@ -5848,7 +5869,7 @@ if mod_activo == "📂 SIGED & Gasto":
     _render_subtabs_siged()
 
     
-    @st.cache_data(ttl=600)
+    @st.cache_data(ttl=1800)
     def generar_excel_siged_bytes(_df_pg, _df_imp, _df_ot, _df_sig, _df_gas):
         buf = io.BytesIO()
         with pd.ExcelWriter(buf, engine='openpyxl') as writer:
@@ -5861,11 +5882,19 @@ if mod_activo == "📂 SIGED & Gasto":
                 _df_gas.to_excel(writer, index=False, sheet_name='GASTO')
         return buf.getvalue()
 
-    st.download_button(
-        label="📥 Descargar Reporte SIGED & Cruce (.xlsx)",
-        data=generar_excel_siged_bytes(df_pend_gasto, df_imputados, df_otros_siged, df_siged, df_gasto),
-        file_name=f"SUNASS_SIGED_Cruce_{datetime.now().strftime('%Y-%m-%d')}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
-        on_click=lambda: registrar_evento_forense("Descargó Excel SIGED")
-    )
+    if st.button("📦 Preparar Excel SIGED & Cruce (.xlsx)", use_container_width=True, key="btn_prep_excel_siged"):
+        with st.spinner("Generando archivo Excel..."):
+            st.session_state["_excel_siged_ready"] = generar_excel_siged_bytes(
+                df_pend_gasto, df_imputados, df_otros_siged, df_siged, df_gasto
+            )
+
+    if st.session_state.get("_excel_siged_ready"):
+        st.download_button(
+            label="📥 Descargar Reporte SIGED & Cruce (.xlsx)",
+            data=st.session_state["_excel_siged_ready"],
+            file_name=f"SUNASS_SIGED_Cruce_{datetime.now().strftime('%Y-%m-%d')}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+            on_click=lambda: registrar_evento_forense("Descargó Excel SIGED")
+        )
+
