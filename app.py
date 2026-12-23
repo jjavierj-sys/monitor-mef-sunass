@@ -3148,6 +3148,8 @@ if mod_activo == "📂 SIGED & Gasto":
         "📊 Por Tipo de Gestión",
         "⚖️ Cuadre Mensual",
         "📑 Ejecución2 (TD)",
+        "⏳ Por Devengar (TD)",
+        "⏰ Rendiciones Pendientes",
         "✈️ Vuelos (USD/PEN)",
         "🧳 Viáticos",
         "🧾 Rendiciones",
@@ -3190,6 +3192,8 @@ if mod_activo == "📂 SIGED & Gasto":
         t_gestion = _ctx_tab("📊 Por Tipo de Gestión")
         t_cuadre = _ctx_tab("⚖️ Cuadre Mensual")
         t_ejec2 = _ctx_tab("📑 Ejecución2 (TD)")
+        t_por_dev = _ctx_tab("⏳ Por Devengar (TD)")
+        t_rend_pend = _ctx_tab("⏰ Rendiciones Pendientes")
         t_vuelos = _ctx_tab("✈️ Vuelos (USD/PEN)")
         t_viaticos = _ctx_tab("🧳 Viáticos")
         t_rendiciones = _ctx_tab("🧾 Rendiciones")
@@ -4862,7 +4866,319 @@ if mod_activo == "📂 SIGED & Gasto":
                             )
                             st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_cs.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
         
-        
+        if t_por_dev is not None:
+            if df_gasto is None or df_gasto.empty:
+                st.info("Carga o sincroniza la hoja GASTO para visualizar Por Devengar.")
+            else:
+                meses_abr_pd = {
+                    1: "Ene", 2: "Feb", 3: "Mar", 4: "Abr", 5: "May", 6: "Jun",
+                    7: "Jul", 8: "Ago", 9: "Set", 10: "Oct", 11: "Nov", 12: "Dic"
+                }
+
+                def _prep_rama_pd(df_in, mapa_ren):
+                    d = df_in.copy()
+                    for col_orig, col_dest in mapa_ren.items():
+                        d[col_dest] = d[col_orig] if col_orig in d.columns else None
+                    return d
+
+                df_dev_pd = _prep_rama_pd(df_gasto, {
+                    "GASTO": "ESTADO",
+                    "Mes.Devengue": "MES",
+                    "Fecha.Devengue": "FECHA",
+                    "Importe.Devengue": "IMPORTE",
+                    "Exp.Solicitud": "SIGED.DE.INICIO",
+                    "Exp.Devengado": "SIGED.DE.DEVENGADO"
+                })
+                df_ren_pd = _prep_rama_pd(df_gasto, {
+                    "RENDICIÓN": "ESTADO",
+                    "Mes.Proceso": "MES",
+                    "Fecha.Proceso": "FECHA",
+                    "Importe.Rendición": "IMPORTE",
+                    "Exp.Devengado": "SIGED.DE.INICIO",
+                    "Exp.Rendición": "SIGED.DE.DEVENGADO"
+                })
+                df_pd_all = pd.concat([df_ren_pd, df_dev_pd], ignore_index=True)
+                df_pd_all["ESTADO_NORM"] = df_pd_all["ESTADO"].fillna("").astype(str).str.strip().str.upper()
+                df_pd_all = df_pd_all[df_pd_all["ESTADO_NORM"].isin(["POR DEVENGAR", "RENDICIONES POR PAGAR"])].copy()
+                df_pd_all["IMPORTE"] = pd.to_numeric(df_pd_all["IMPORTE"], errors="coerce").fillna(0.0)
+                df_pd_all = df_pd_all[df_pd_all["IMPORTE"].abs() >= 0.01].copy()
+
+                df_pd_all["_DT_FECHA"] = parsear_fecha_excel_str(df_pd_all["FECHA"])
+                df_pd_all["FECHA (mes)"] = df_pd_all["_DT_FECHA"].dt.month.map(meses_abr_pd).fillna("(en blanco)")
+                df_pd_all["Monto.Dev."] = pd.to_numeric(df_pd_all.get("Monto.Dev.", 0.0), errors="coerce").fillna(0.0)
+
+                def _siged_clave_pd(row):
+                    dev_s = str(row.get("SIGED.DE.DEVENGADO") or "").strip()
+                    ini_s = str(row.get("SIGED.DE.INICIO") or "").strip()
+                    if dev_s.startswith("2026-"):
+                        return dev_s
+                    if ini_s.startswith("2026-"):
+                        return ini_s
+                    return "No.Aplica"
+
+                df_pd_all["SIGED.CLAVE"] = df_pd_all.apply(_siged_clave_pd, axis=1)
+                cols_sig_pd = [
+                    "Número de registro", "Asunto", "Fecha de creación",
+                    "Ubicación Persona", "Ubicación Área", "Observación", "Fecha de asignación"
+                ]
+                if df_siged is not None and not df_siged.empty and "Número de registro" in df_siged.columns:
+                    ref_pd = df_siged.drop_duplicates("Número de registro").copy()
+                    for cs in cols_sig_pd:
+                        if cs not in ref_pd.columns:
+                            ref_pd[cs] = ""
+                    ref_pd = ref_pd[cols_sig_pd].rename(columns={cs: f"SIGED.{cs}" for cs in cols_sig_pd})
+                    df_pd_all = df_pd_all.merge(ref_pd, left_on="SIGED.CLAVE", right_on="SIGED.Número de registro", how="left")
+                else:
+                    for cs in cols_sig_pd:
+                        df_pd_all[f"SIGED.{cs}"] = ""
+
+                orden_m_pd = [meses_abr_pd[i] for i in range(1, 13)]
+                meses_disp_pd = [m for m in orden_m_pd if m in df_pd_all["FECHA (mes)"].unique()]
+                if "(en blanco)" in df_pd_all["FECHA (mes)"].unique():
+                    meses_disp_pd.append("(en blanco)")
+
+                fp1, fp2 = st.columns([1.0, 1.3])
+                with fp1:
+                    sel_mes_pd = st.selectbox("FECHA (mes)", ["Todos"] + meses_disp_pd, key="pd_mes_sel")
+                with fp2:
+                    sel_est_pd = st.selectbox("Concepto", ["Ambos (Neto)", "POR DEVENGAR", "RENDICIONES POR PAGAR"], key="pd_est_sel")
+
+                df_pd_f = df_pd_all.copy()
+                if sel_mes_pd != "Todos":
+                    df_pd_f = df_pd_f[df_pd_f["FECHA (mes)"] == sel_mes_pd]
+                if sel_est_pd != "Ambos (Neto)":
+                    df_pd_f = df_pd_f[df_pd_f["ESTADO_NORM"] == sel_est_pd]
+
+                m_pdev_sum = float(df_pd_f[df_pd_f["ESTADO_NORM"] == "POR DEVENGAR"]["IMPORTE"].sum())
+                m_rpag_sum = float(df_pd_f[df_pd_f["ESTADO_NORM"] == "RENDICIONES POR PAGAR"]["IMPORTE"].sum())
+                kp1, kp2, kp3 = st.columns(3)
+                kp1.metric("🟡 Por Devengar", f"S/ {m_pdev_sum:,.2f}")
+                kp2.metric("🔴 Rendiciones por Pagar", f"S/ {m_rpag_sum:,.2f}")
+                kp3.metric("⚖️ Neto Pendiente", f"S/ {m_pdev_sum + m_rpag_sum:,.2f}")
+
+                if df_pd_f.empty:
+                    st.success("Sin partidas pendientes en POR DEVENGAR ni RENDICIONES POR PAGAR para este filtro.")
+                else:
+                    def _fmt_f_pd(s_col, con_hora=False):
+                        dt_s = parsear_fecha_excel_str(s_col)
+                        fmt_str = "%Y-%m-%d %H:%M:%S" if con_hora else "%Y-%m-%d"
+                        return dt_s.dt.strftime(fmt_str).fillna(
+                            s_col.fillna("").astype(str).str.strip().replace({"": "(en blanco)", "nan": "(en blanco)", "None": "(en blanco)"})
+                        )
+
+                    dt_sc_pd = parsear_fecha_excel_str(df_pd_f["SIGED.Fecha de creación"])
+                    df_pd_f["FECHA"] = _fmt_f_pd(df_pd_f["FECHA"])
+                    df_pd_f["Fecha.Inicio"] = _fmt_f_pd(df_pd_f.get("Fecha.Inicio", pd.Series("", index=df_pd_f.index)))
+                    df_pd_f["Fecha.Fin"] = _fmt_f_pd(df_pd_f.get("Fecha.Fin", pd.Series("", index=df_pd_f.index)))
+                    df_pd_f["SIGED.Fecha de creación (mes)"] = dt_sc_pd.dt.month.map(meses_abr_pd).fillna("(en blanco)")
+                    df_pd_f["SIGED.Fecha de creación"] = _fmt_f_pd(df_pd_f["SIGED.Fecha de creación"])
+                    df_pd_f["SIGED.Fecha de asignación"] = _fmt_f_pd(df_pd_f["SIGED.Fecha de asignación"], con_hora=True)
+
+                    cols_fila_pd = [
+                        "Programa", "FECHA", "Genérica", "ESTADO", "Actividad",
+                        "Fecha.Inicio", "Fecha.Fin", "Alcance", "Persona", "SIGA",
+                        "SIAF", "CCP", "OS", "SIGED.Fecha de creación (mes)",
+                        "SIGED.Fecha de creación", "SIGED.CLAVE", "SIGED.DE.INICIO",
+                        "SIGED.DE.DEVENGADO", "Exp.Rendición", "Fech.PagoMEF",
+                        "SIGED.Asunto", "SIGED.Ubicación Persona", "SIGED.Ubicación Área",
+                        "SIGED.Fecha de asignación", "SIGED.Observación", "Monto.Dev."
+                    ]
+                    for cf in cols_fila_pd:
+                        if cf not in df_pd_f.columns:
+                            df_pd_f[cf] = "(en blanco)"
+                        elif cf != "Monto.Dev.":
+                            df_pd_f[cf] = df_pd_f[cf].fillna("").astype(str).str.strip().str.replace(r"\.0$", "", regex=True).replace({"": "(en blanco)", "nan": "(en blanco)", "None": "(en blanco)"})
+
+                    piv_pd = df_pd_f.pivot_table(
+                        index=cols_fila_pd,
+                        columns="ESTADO_NORM",
+                        values="IMPORTE",
+                        aggfunc="sum",
+                        fill_value=0.0
+                    ).reset_index()
+
+                    cols_val_pd = [c for c in ["POR DEVENGAR", "RENDICIONES POR PAGAR"] if c in piv_pd.columns]
+                    piv_pd["Total general"] = piv_pd[cols_val_pd].sum(axis=1)
+                    piv_pd = piv_pd.sort_values(by=["Programa", "FECHA", "Genérica", "ESTADO", "Persona"]).reset_index(drop=True)
+
+                    cols_out_pd = cols_fila_pd + cols_val_pd + ["Total general"]
+                    filas_pd_out, tipos_pd = [], []
+                    for prog_nom, sub_p in piv_pd.groupby("Programa", sort=False):
+                        for _, r_pd in sub_p.iterrows():
+                            filas_pd_out.append({c: r_pd[c] for c in cols_out_pd})
+                            tipos_pd.append("ITEM")
+                        sub_r = {c: "" for c in cols_out_pd}
+                        sub_r["Programa"] = f"Total {prog_nom}"
+                        for cn in cols_val_pd + ["Total general"]:
+                            sub_r[cn] = float(sub_p[cn].sum())
+                        filas_pd_out.append(sub_r)
+                        tipos_pd.append("SUBTOTAL")
+
+                    tot_pd = {c: "" for c in cols_out_pd}
+                    tot_pd["Programa"] = "Total general"
+                    for cn in cols_val_pd + ["Total general"]:
+                        tot_pd[cn] = float(piv_pd[cn].sum())
+                    filas_pd_out.append(tot_pd)
+                    tipos_pd.append("TOTAL")
+
+                    df_pd_show = pd.DataFrame(filas_pd_out)
+                    fmt_pd = {cn: (lambda x: "" if x == "" else f"{float(x):,.2f}") for cn in ["Monto.Dev."] + cols_val_pd + ["Total general"]}
+
+                    def _estilo_pd(row):
+                        tf = tipos_pd[row.name]
+                        if tf == "TOTAL":
+                            return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                        if tf == "SUBTOTAL":
+                            return ["background-color: #F1F5F9; color: #0F172A; font-weight: 800; border-top: 1px solid #CBD5E1;"] * len(row)
+                        return [""] * len(row)
+
+                    styler_pd = (
+                        df_pd_show.style
+                        .format(fmt_pd)
+                        .apply(_estilo_pd, axis=1)
+                        .set_table_styles([
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.78rem")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 8px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                            {"selector": "td", "props": [("padding", "5px 8px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                            {"selector": f"th:nth-child(n+{len(cols_fila_pd)}), td:nth-child(n+{len(cols_fila_pd)})", "props": [("text-align", "right !important")]}
+                        ])
+                    )
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_pd.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
+        if t_rend_pend is not None:
+            st.markdown("##### ⏰ Rendiciones Pendientes y Control de Plazos (Máx. 5 días hábiles post-retorno)")
+            if df_gasto is None or df_gasto.empty:
+                st.info("Carga o sincroniza la hoja GASTO para visualizar Rendiciones Pendientes.")
+            else:
+                df_rp = df_gasto.copy()
+                col_g_rp = "Genérica" if "Genérica" in df_rp.columns else ("Generica" if "Generica" in df_rp.columns else None)
+                if col_g_rp:
+                    s_grp = df_rp[col_g_rp].fillna("").astype(str).str.lower()
+                    df_rp = df_rp[s_grp.str.contains("viat|viát", na=False) & (~s_grp.str.contains("practic", na=False))].copy()
+
+                for cn_rp in ["Monto.Dev.", "Importe.Devengue", "Monto.Por.Rendir", "Importe.Rendición"]:
+                    if cn_rp not in df_rp.columns:
+                        df_rp[cn_rp] = 0.0
+                    df_rp[cn_rp] = pd.to_numeric(df_rp[cn_rp], errors="coerce").fillna(0.0)
+
+                dt_ini_rp = parsear_fecha_excel_str(df_rp["Fecha.Inicio"]) if "Fecha.Inicio" in df_rp.columns else pd.Series(pd.NaT, index=df_rp.index)
+                dt_fin_rp = parsear_fecha_excel_str(df_rp["Fecha.Fin"]) if "Fecha.Fin" in df_rp.columns else pd.Series(pd.NaT, index=df_rp.index)
+                dt_dev_rp = parsear_fecha_excel_str(df_rp["Fecha.Devengue"]) if "Fecha.Devengue" in df_rp.columns else pd.Series(pd.NaT, index=df_rp.index)
+                dt_pro_rp = parsear_fecha_excel_str(df_rp["Fecha.Proceso"]) if "Fecha.Proceso" in df_rp.columns else pd.Series(pd.NaT, index=df_rp.index)
+
+                hoy_rp = pd.Timestamp.now(tz="America/Lima").date()
+                filas_rp = []
+                for idx_rp, rr in df_rp.iterrows():
+                    est_ren_rp = str(rr.get("RENDICIÓN", "")).strip().upper()
+                    exp_ren_rp = str(rr.get("Exp.Rendición", "")).strip().upper()
+                    raw_devol_rp = str(rr.get("Monto.Devuelto", "")).strip().lower()
+                    fec_mef_rp = str(rr.get("Fech.PagoMEF", "")).strip()
+                    ya_pagada = ("pagad" in est_ren_rp) or ("pagado" in raw_devol_rp) or (fec_mef_rp not in ["", "nan", "None"])
+                    if ya_pagada:
+                        continue
+
+                    tiene_exp_r = exp_ren_rp.startswith("202")
+                    imp_proy_r = float(rr["Importe.Rendición"]) if abs(float(rr["Importe.Rendición"])) > 0.001 else float(rr["Monto.Por.Rendir"])
+                    if tiene_exp_r and abs(imp_proy_r) < 0.01:
+                        continue
+
+                    dfin_r = dt_fin_rp.loc[idx_rp]
+                    dini_r = dt_ini_rp.loc[idx_rp]
+                    ddev_r = dt_dev_rp.loc[idx_rp]
+                    dpro_r = dt_pro_rp.loc[idx_rp]
+                    d_hab_r = calcular_dias_habiles_desde(dfin_r)
+
+                    if tiene_exp_r:
+                        sit_plazo = "🟠 Con Exp. Rendición (T6 por pagar)"
+                        prio_rp = 2
+                    elif pd.isna(dfin_r):
+                        sit_plazo = "🔍 Sin Fecha Fin registrada"
+                        prio_rp = 3
+                    elif hoy_rp < (dini_r.date() if pd.notna(dini_r) else dfin_r.date()):
+                        sit_plazo = "📅 Viaje programado"
+                        prio_rp = 5
+                    elif (dini_r.date() if pd.notna(dini_r) else dfin_r.date()) <= hoy_rp <= dfin_r.date():
+                        sit_plazo = "✈️ En comisión / Retorna hoy"
+                        prio_rp = 4
+                    elif d_hab_r is not None and d_hab_r > 5:
+                        sit_plazo = f"🚨 VENCIDO ({d_hab_r} d. hábiles | +{d_hab_r - 5} de atraso)"
+                        prio_rp = 0
+                    elif d_hab_r in (4, 5):
+                        sit_plazo = f"⚠️ Por vencer (Día {d_hab_r} de 5 hábiles)"
+                        prio_rp = 1
+                    else:
+                        sit_plazo = f"🔍 En plazo (Día {d_hab_r} de 5 hábiles)"
+                        prio_rp = 2
+
+                    dest_txt = " — ".join(
+                        x for x in [
+                            str(rr.get("Alcance", "")).strip(),
+                            str(rr.get("Destino", "")).strip(),
+                            str(rr.get("Actividad", "")).strip()
+                        ]
+                        if x and x.lower() not in ["nan", "none"]
+                    )
+                    siaf_rp = str(rr.get("SIAF", "")).strip().replace(".0", "")
+                    filas_rp.append({
+                        "_Prio": prio_rp,
+                        "_Dias": d_hab_r if d_hab_r is not None else -1,
+                        "Situación Plazo": sit_plazo,
+                        "Dirección": resolver_direccion_fila(rr, ["Exp.Devengado", "Exp.Solicitud"]),
+                        "Persona": str(rr.get("Persona", "")).strip(),
+                        "Comisión / Destino": dest_txt,
+                        "Fecha Inicio": dini_r.strftime("%d/%m/%Y") if pd.notna(dini_r) else "",
+                        "Fecha Fin": dfin_r.strftime("%d/%m/%Y") if pd.notna(dfin_r) else "",
+                        "Fecha Devengue": ddev_r.strftime("%d/%m/%Y") if pd.notna(ddev_r) else "",
+                        "SIAF": siaf_rp,
+                        "Exp. Devengado": str(rr.get("Exp.Devengado", "")).strip(),
+                        "Exp. Rendición": exp_ren_rp,
+                        "Fecha Proy. Rend.": dpro_r.strftime("%d/%m/%Y") if pd.notna(dpro_r) else "",
+                        "Viático Dev. S/": float(rr["Monto.Dev."]) if float(rr["Monto.Dev."]) > 0 else float(rr["Importe.Devengue"]),
+                        "Proy. Rendición S/": imp_proy_r
+                    })
+
+                if not filas_rp:
+                    st.success("No hay rendiciones pendientes abiertas.")
+                else:
+                    df_rp_all = pd.DataFrame(filas_rp).sort_values(by=["_Prio", "_Dias", "SIAF"], ascending=[True, False, False])
+                    fr1, fr2 = st.columns([1.0, 1.3])
+                    with fr1:
+                        sel_dir_rp = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_rp_all["Dirección"].unique() if x]), key="rp_dir_sel")
+                    with fr2:
+                        sel_sit_rp = st.selectbox("Filtrar por plazo", ["Todas", "🚨 Solo vencidas (>5 d. hábiles)", "⚠️ Por vencer (Día 4-5)", "🟠 Con Exp. Rendición (T6 por pagar)", "🔍 En plazo / En comisión / Programadas"], key="rp_sit_sel")
+
+                    df_rp_v = df_rp_all.copy()
+                    if sel_dir_rp != "Todas":
+                        df_rp_v = df_rp_v[df_rp_v["Dirección"] == sel_dir_rp]
+                    if sel_sit_rp == "🚨 Solo vencidas (>5 d. hábiles)":
+                        df_rp_v = df_rp_v[df_rp_v["Situación Plazo"].str.startswith("🚨")]
+                    elif sel_sit_rp == "⚠️ Por vencer (Día 4-5)":
+                        df_rp_v = df_rp_v[df_rp_v["Situación Plazo"].str.startswith("⚠️")]
+                    elif sel_sit_rp == "🟠 Con Exp. Rendición (T6 por pagar)":
+                        df_rp_v = df_rp_v[df_rp_v["Situación Plazo"].str.startswith("🟠")]
+                    elif sel_sit_rp == "🔍 En plazo / En comisión / Programadas":
+                        df_rp_v = df_rp_v[df_rp_v["Situación Plazo"].str.startswith(("🔍", "✈️", "📅"))]
+
+                    n_venc_rp = int(df_rp_v["Situación Plazo"].str.startswith("🚨").sum())
+                    kr1, kr2, kr3 = st.columns(3)
+                    kr1.metric("📋 Total Pendientes", f"{len(df_rp_v):,}")
+                    kr2.metric("🚨 Plazo Vencido (>5 d. háb.)", f"{n_venc_rp:,}")
+                    kr3.metric("💸 Proyección Rendición", f"S/ {df_rp_v['Proy. Rendición S/'].sum():,.2f}")
+
+                    df_rp_show = df_rp_v.drop(columns=["_Prio", "_Dias"]).reset_index(drop=True)
+                    styler_rp = (
+                        df_rp_show.style
+                        .format({"Viático Dev. S/": "{:,.2f}", "Proy. Rendición S/": "{:,.2f}"})
+                        .apply(lambda r: ["background-color: #FEE2E2; color: #991B1B;"] * len(r) if str(r["Situación Plazo"]).startswith("🚨") else (["background-color: #FEF3C7;"] * len(r) if str(r["Situación Plazo"]).startswith("⚠️") else [""] * len(r)), axis=1)
+                        .set_table_styles([
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.79rem")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 8px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                            {"selector": "th:nth-last-child(-n+2), td:nth-last-child(-n+2)", "props": [("text-align", "right !important"), ("font-weight", "700")]},
+                            {"selector": "td", "props": [("padding", "6px 8px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                            {"selector": "td:nth-child(1), td:nth-child(3), td:nth-child(4)", "props": [("white-space", "normal !important"), ("min-width", "160px"), ("max-width", "260px")]}
+                        ])
+                    )
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_rp.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)        
         # =========================================================================
         # PESTAÑA: ✈️ Vuelos (USD/PEN) - 3 Estados (PROGRAMADO / SOLICITADO / DEVENGADO)
         # =========================================================================
