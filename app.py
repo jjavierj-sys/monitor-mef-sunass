@@ -6385,7 +6385,8 @@ if mod_activo == "📂 SIGED & Gasto":
                     if not cands:
                         return ""
                     cands.sort(key=lambda x: x[0])
-                    return cands[0][1]
+                    unicos = list(dict.fromkeys(cod for _, cod in cands))
+                    return " | ".join(unicos)
 
                 est_og_list, alerta_og_list, ubic_og_list = [], [], []
                 for _, r in df_og.iterrows():
@@ -6399,7 +6400,7 @@ if mod_activo == "📂 SIGED & Gasto":
                     tiene_exp_ini = ini_r.startswith("202")
                     exp_pr_sug = _sugerir_exp_practicante(r) if (es_tab_practic and not tiene_exp_dev) else ""
 
-                    cod_ub = dev_r if tiene_exp_dev else (exp_pr_sug or ini_r)
+                    cod_ub = dev_r if tiene_exp_dev else (exp_pr_sug.split(" | ")[0] if exp_pr_sug else ini_r)
                     u_txt = mapa_info_siged_all.get(cod_ub, {}).get("Ubic") or mapa_ua_full.get(cod_ub, {}).get("Ubic") or r["Dirección"]
                     ubic_og_list.append(u_txt)
 
