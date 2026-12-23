@@ -6454,7 +6454,8 @@ if mod_activo == "📂 SIGED & Gasto":
                     ("Programa", "SIN PROGRAMA"), ("Fuente", "SIN FUENTE"), ("GASTO", "POR DEVENGAR"),
                     ("Mes.Devengue", ""), ("Actividad", ""), ("Detalle", ""), ("Concepto", ""),
                     ("Persona", ""), ("SIGA", ""), ("SIAF", ""), ("CCP", ""), ("OS", ""),
-                    ("Exp.Solicitud", ""), ("Exp.Revisión.TDR", ""), ("Exp.Trámite.Presupuestal", ""), ("Exp.Devengado", "")
+                    ("Exp.Solicitud", ""), ("Exp.Revisión.TDR", ""), ("Exp.Trámite.Presupuestal", ""),
+                    ("Exp.Devengado", ""), ("Exp.Dev.De.Ref.1", ""), ("Exp.Dev.De.Ref.2", "")
                 ]:
                     if c_txt not in df_og.columns:
                         df_og[c_txt] = def_v
@@ -6546,8 +6547,21 @@ if mod_activo == "📂 SIGED & Gasto":
                     auto_asignado = lista_sugs[0] if (1 <= len(lista_sugs) <= 3) else ""
                     excede_tres = exp_pr_sug if len(lista_sugs) > 3 else ""
 
-                    dev_mostrar = dev_r if tiene_exp_dev else (auto_asignado if auto_asignado else dev_r)
+                    principal_dev = dev_r if tiene_exp_dev else (auto_asignado if auto_asignado else dev_r)
+                    if tiene_exp_dev:
+                        refs_extra = [
+                            str(r.get(c_ref, "")).strip().upper()
+                            for c_ref in ("Exp.Dev.De.Ref.1", "Exp.Dev.De.Ref.2")
+                            if str(r.get(c_ref, "")).strip().upper().startswith("202")
+                        ]
+                    elif auto_asignado:
+                        refs_extra = lista_sugs[1:3]
+                    else:
+                        refs_extra = []
+                    refs_extra = [x for x in dict.fromkeys(refs_extra) if x != principal_dev]
+                    dev_mostrar = f"{principal_dev} (Ref.: {', '.join(refs_extra)})" if (principal_dev and refs_extra) else principal_dev
                     exp_dev_og_list.append(dev_mostrar)
+
 
                     cod_ub = dev_r if tiene_exp_dev else (auto_asignado if auto_asignado else ini_r)
                     u_txt = mapa_info_siged_all.get(cod_ub, {}).get("Ubic") or mapa_ua_full.get(cod_ub, {}).get("Ubic") or r["Dirección"]
