@@ -1124,8 +1124,18 @@ if mod_activo == "💰 Presupuesto MEF":
         "⚡ Movimientos Hoy",
         "🗓️ Evolución Mensual",
         "📐 Matrices Históricas (TD)",
+        "🧾 Deuda PIM (FIFO)",
         "⚙️ Config"
     ]
+
+    @st.cache_data(ttl=600, show_spinner=False)
+    def leer_devoluciones_pim():
+        try:
+            regs = conectar_gsheets().worksheet("Devoluciones_PIM").get_all_records(value_render_option="UNFORMATTED_VALUE")
+            return pd.DataFrame(regs) if regs else pd.DataFrame()
+        except Exception:
+            return pd.DataFrame()
+    
     def construir_libro_deuda_pim(df_c_base, fec_corte, uni_opt, fue_opt, g_opt, df_dev_man=None):
         # 1. Identificar la primera fecha histórica de cada clave (Programa|Meta|Fuente|Generica|Mes|EspecificaCompleta)
         #    para excluir aperturas iniciales de específicas creadas después del primer corte.
@@ -1270,6 +1280,7 @@ if mod_activo == "💰 Presupuesto MEF":
         tab_movs = _ctx_mef("⚡ Movimientos Hoy")
         tab_mes = _ctx_mef("🗓️ Evolución Mensual")
         tab_td = _ctx_mef("📐 Matrices Históricas (TD)")
+        tab_deuda_pim = _ctx_mef("🧾 Deuda PIM (FIFO)")
         tab_config_mef = _ctx_mef("⚙️ Config")
 
 
@@ -1991,16 +2002,13 @@ if mod_activo == "💰 Presupuesto MEF":
                             cols_num_td = [c for c in df_td_show.columns if c not in ["Programa", "Específica"]]
                             col_dia_cero = cols_num_td[0] if len(cols_num_td) > 0 else ""
                             render_tabla_td_estilizada(df_td_show, cols_num_td, es_var_dif=True, col_base=col_dia_cero)
-            st.markdown("---")
+
+        if tab_deuda_pim is not None:
+
             st.markdown("##### 🧾 Cuenta Corriente de Recortes, Retornos y Devoluciones de PIM (FIFO)")
 
-            df_dev_sheet = pd.DataFrame()
-            try:
-                regs_dev = conectar_gsheets().worksheet("Devoluciones_PIM").get_all_records(value_render_option="UNFORMATTED_VALUE")
-                if regs_dev:
-                    df_dev_sheet = pd.DataFrame(regs_dev)
-            except Exception:
-                df_dev_sheet = pd.DataFrame()
+            df_dev_sheet = leer_devoluciones_pim()
+
 
             df_cc_pim, df_fifo_pim = construir_libro_deuda_pim(
                 df_cons, fecha_sel, unidad_opt, fuente_opt, gen_opt, df_dev_sheet
@@ -2251,13 +2259,8 @@ if mod_activo == "💰 Presupuesto MEF":
     
     @st.cache_data(ttl=600)
     def generar_excel_mef_bytes(_df_c, _df_m, fec_corte, uni_opt, fue_opt, g_opt):
-        df_dev_x = pd.DataFrame()
-        try:
-            regs_x = conectar_gsheets().worksheet("Devoluciones_PIM").get_all_records(value_render_option="UNFORMATTED_VALUE")
-            if regs_x:
-                df_dev_x = pd.DataFrame(regs_x)
-        except Exception:
-            df_dev_x = pd.DataFrame()
+        df_dev_x = leer_devoluciones_pim()
+
         df_cc_x, df_fifo_x = construir_libro_deuda_pim(_df_c, fec_corte, uni_opt, fue_opt, g_opt, df_dev_x)
         buf = io.BytesIO()
         with pd.ExcelWriter(buf, engine="openpyxl") as writer:
