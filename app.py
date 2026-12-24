@@ -3406,9 +3406,9 @@ if mod_activo == "📂 SIGED & Gasto":
         niveles["🛡️ Bitácora Observaciones"] = niv_bit
 
         # Pestañas dinámicas por genérica (consultoría, locación, peruano, practicantes, talleres, etc.)
-        if col_gen_s:
+        if col_g_s:
             for g_nom in otras_genericas:
-                sub_g = dg[dg[col_gen_s].fillna("").astype(str).str.strip() == g_nom]
+                sub_g = dg[dg[col_g_s].fillna("").astype(str).str.strip() == g_nom]
                 niveles[f"📁 {g_nom}"] = _nivel_rubro_dev(sub_g)
         return niveles
 
