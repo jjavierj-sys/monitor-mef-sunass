@@ -568,7 +568,7 @@ def parsear_html_mef_py(html, info, fecha_peru_str):
     es_acum = (info["mes"] == "Acumulado")
     for p in partes[1:]:
         valor = p.split('"')[0]
-        if valor.startswith("2-"):
+        if re.match(r"^\d+-", valor) and "/" in valor:
             cols = valor.split("/")
             if len(cols) >= 8:
                 desc = ""
