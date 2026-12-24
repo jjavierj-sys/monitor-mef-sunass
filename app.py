@@ -3314,6 +3314,52 @@ if mod_activo == "📂 SIGED & Gasto":
     def _icono_por_nivel(nivel):
         return {0: "⛔", 1: "🚨", 2: "⚠️", 3: "🔵", 4: "✅"}.get(nivel, "✅")
 
+    def _filtrar_por_imputar_por_rubro(nombre_rubro):
+        if df_pend_gasto is None or df_pend_gasto.empty:
+            return pd.DataFrame()
+        rub = str(nombre_rubro or "").strip().lower()
+        pg = df_pend_gasto.copy()
+        tg = pg.get("TIPO_GESTION", pd.Series("", index=pg.index)).fillna("").astype(str).str.upper()
+        asu = pg.get("Asunto", pd.Series("", index=pg.index)).fillna("").astype(str).str.lower()
+        sug = pg.get("Sugerencia_GASTO", pd.Series("", index=pg.index)).fillna("").astype(str).str.lower()
+        pmatch = pg.get("_Persona_Match_GASTO", pd.Series("", index=pg.index)).fillna("").astype(str).str.strip().str.lower()
+
+        if "vuelo" in rub or "pasaje" in rub:
+            return pg[tg.str.startswith("01.")].copy()
+        if "viat" in rub or "viát" in rub:
+            return pg[tg.str.startswith("02.")].copy()
+        if "peruano" in rub:
+            return pg[tg.str.contains("PERUANO", na=False)].copy()
+        if "practic" in rub:
+            return pg[asu.str.contains("practic|subvenc", na=False)].copy()
+
+        mask_base = (~tg.str.startswith(("01.", "02.", "03."))) & (~tg.str.contains("PERUANO", na=False))
+        pers_rubro = set()
+        if df_gasto is not None and not df_gasto.empty and col_gen_dyn and "Persona" in df_gasto.columns:
+            sub_r = df_gasto[df_gasto[col_gen_dyn].fillna("").astype(str).str.strip().str.lower() == rub]
+            pers_rubro = {
+                str(p).strip().lower()
+                for p in sub_r["Persona"].dropna().unique()
+                if len(str(p).strip()) > 3
+            }
+
+        mask_pers = pd.Series(False, index=pg.index)
+        for p_nom in pers_rubro:
+            mask_pers |= (pmatch == p_nom) | sug.str.contains(re.escape(p_nom), na=False)
+
+        if "taller" in rub:
+            mask_kw = asu.str.contains("taller|refrigerio|catering|almuerzo|coffee", na=False)
+        elif "consultor" in rub:
+            mask_kw = asu.str.contains("consultor", na=False)
+        elif "locac" in rub:
+            mask_kw = asu.str.contains("locac|locación", na=False)
+        else:
+            raiz = rub[:6] if len(rub) >= 6 else rub
+            mask_kw = asu.str.contains(re.escape(raiz), na=False) if raiz else pd.Series(False, index=pg.index)
+
+        return pg[mask_base & (mask_pers | mask_kw)].copy()
+
+    
     def _calcular_semaforo_tabs_siged():
         niveles = {}
         # 1. Por Imputar (GASTO): observable si hay pendientes, ok si está en 0
@@ -3353,12 +3399,19 @@ if mod_activo == "📂 SIGED & Gasto":
 
         # Vuelos
         m_vue = (s_gen_l.str.contains("vuelo", na=False) | (dg["Monto.USD"].abs() > 0)) & (~s_gen_l.str.contains("viat|viát|practic", na=False))
-        niveles["✈️ Vuelos (USD/PEN)"] = _nivel_rubro_dev(dg[m_vue])
+        niv_vue = _nivel_rubro_dev(dg[m_vue])
+        if not _filtrar_por_imputar_por_rubro("vuelos").empty:
+            niv_vue = min(niv_vue, 2)
+        niveles["✈️ Vuelos (USD/PEN)"] = niv_vue
 
         # Viáticos
         m_via = s_gen_l.str.contains("viat|viát", na=False) & (~s_gen_l.str.contains("practic", na=False))
         sub_via = dg[m_via].copy()
-        niveles["🧳 Viáticos"] = _nivel_rubro_dev(sub_via)
+        niv_via = _nivel_rubro_dev(sub_via)
+        if not _filtrar_por_imputar_por_rubro("viaticos").empty:
+            niv_via = min(niv_via, 2)
+        niveles["🧳 Viáticos"] = niv_via
+
 
 
 
@@ -3421,7 +3474,10 @@ if mod_activo == "📂 SIGED & Gasto":
         if col_g_s:
             for g_nom in otras_genericas:
                 sub_g = dg[dg[col_g_s].fillna("").astype(str).str.strip() == g_nom]
-                niveles[f"📁 {g_nom}"] = _nivel_rubro_dev(sub_g)
+                niv_g = _nivel_rubro_dev(sub_g)
+                if not _filtrar_por_imputar_por_rubro(g_nom).empty:
+                    niv_g = min(niv_g, 2)
+                niveles[f"📁 {g_nom}"] = niv_g
         return niveles
 
     titulos_tabs_siged = [
@@ -5683,7 +5739,35 @@ if mod_activo == "📂 SIGED & Gasto":
                 df_h8["Situación / Ajuste"] = alertas_v
                 df_h8["SIGED.Ubicación"] = ubic_h8
                 df_h8["Importe S/"] = df_h8["Importe.Devengue"]
-    
+                df_pg_vue = _filtrar_por_imputar_por_rubro("vuelos")
+                if not df_pg_vue.empty:
+                    filas_nv = []
+                    for _, rp in df_pg_vue.iterrows():
+                        cod_p = str(rp.get("Número de registro", "")).strip().upper()
+                        asunto_p = str(rp.get("Asunto", "")).strip()
+                        adm_p = str(rp.get("Administrado", "")).strip()
+                        area_p = str(rp.get("Área", "DRE")).strip().upper()
+                        ubic_p = f"{rp.get('Ubicación Área', '')} ({rp.get('Ubicación Persona', '')})".strip(" ()") or area_p
+                        dt_p = rp.get("Fecha_Creacion_DT", pd.NaT)
+                        fec_p = dt_p.strftime("%d/%m/%Y") if pd.notna(dt_p) else str(rp.get("Fecha de creación", "")).strip()
+                        mes_p = dt_p.strftime("%m/%Y") if pd.notna(dt_p) else "Sin mes"
+                        m_siaf_p = re.search(r"siaf[^\d]{0,8}0*(\d{2,6})", asunto_p, re.IGNORECASE)
+                        filas_nv.append({
+                            "Programa": "", "Fuente": "",
+                            "Estado Vuelo": "⚠️ POR IMPUTAR",
+                            "Situación / Ajuste": f"⚠️ Nuevo en SIGED (Por imputar en GASTO): registrar {cod_p}",
+                            "Actividad": asunto_p, "Fecha.Inicio": "", "Fecha.Fin": "",
+                            "_DT_Inicio": dt_p,
+                            "Dirección": area_p if area_p in ("SDEM", "SRT", "DRE", "UA") else "DRE",
+                            "Persona": adm_p if adm_p not in ("", "0", "nan", "None", "-") else "",
+                            "SIGA": "", "CCP": "", "SIAF": m_siaf_p.group(1) if m_siaf_p else "", "OS": "",
+                            "Exp.Solicitud": "", "Exp.Devengado": cod_p,
+                            "Fecha.Devengue": fec_p, "Mes.Devengue": mes_p,
+                            "SIGED.Ubicación": ubic_p, "Monto.USD": 0.0, "Importe S/": 0.0
+                        })
+                    df_h8 = pd.concat([pd.DataFrame(filas_nv), df_h8], ignore_index=True)
+                    dt_ini8 = df_h8["_DT_Inicio"]
+   
                 df_h8["_Mes_Ini8"] = dt_ini8.dt.strftime("%m/%Y").fillna("Sin fecha")
     
                 h8_1, h8_2, h8_3, h8_4, h8_5, h8_6 = st.columns([0.85, 0.9, 0.8, 1.05, 1.2, 1.05])
@@ -5925,6 +6009,33 @@ if mod_activo == "📂 SIGED & Gasto":
                 df_v12["SIGED.Ubicación"] = ubic_viat_list
     
                 df_v12["Importe S/"] = df_v12["Importe.Devengue"]
+                df_pg_via = _filtrar_por_imputar_por_rubro("viaticos")
+                if not df_pg_via.empty:
+                    filas_nvi = []
+                    for _, rp in df_pg_via.iterrows():
+                        cod_p = str(rp.get("Número de registro", "")).strip().upper()
+                        asunto_p = str(rp.get("Asunto", "")).strip()
+                        adm_p = str(rp.get("Administrado", "")).strip()
+                        area_p = str(rp.get("Área", "DRE")).strip().upper()
+                        ubic_p = f"{rp.get('Ubicación Área', '')} ({rp.get('Ubicación Persona', '')})".strip(" ()") or area_p
+                        dt_p = rp.get("Fecha_Creacion_DT", pd.NaT)
+                        fec_p = dt_p.strftime("%d/%m/%Y") if pd.notna(dt_p) else str(rp.get("Fecha de creación", "")).strip()
+                        mes_p = dt_p.strftime("%m/%Y") if pd.notna(dt_p) else "Sin mes"
+                        m_siaf_p = re.search(r"siaf[^\d]{0,8}0*(\d{2,6})", asunto_p, re.IGNORECASE)
+                        filas_nvi.append({
+                            "Programa": "", "Fuente": "",
+                            "Estado Viático": "⚠️ POR IMPUTAR",
+                            "Situación / Ajuste": f"⚠️ Nuevo en SIGED (Por imputar en GASTO): registrar {cod_p}",
+                            "Actividad": asunto_p, "Fecha.Inicio": "", "Fecha.Fin": "",
+                            "_DT_Inicio": dt_p, "_Mes_Ini_V": "Sin fecha",
+                            "Dirección": area_p if area_p in ("SDEM", "SRT", "DRE", "UA") else "DRE",
+                            "Persona": adm_p if adm_p not in ("", "0", "nan", "None", "-") else "",
+                            "SIGA": "", "CCP": "", "SIAF": m_siaf_p.group(1) if m_siaf_p else "",
+                            "Exp.Devengado": cod_p, "Fecha.Devengue": fec_p, "Mes.Devengue": mes_p,
+                            "SIGED.Ubicación": ubic_p, "Importe S/": 0.0
+                        })
+                    df_v12 = pd.concat([pd.DataFrame(filas_nvi), df_v12], ignore_index=True)
+
     
                 v1, v2, v3, v4, v5, v6 = st.columns([0.85, 0.9, 0.8, 1.05, 1.2, 1.05])
                 with v1:
@@ -6857,6 +6968,33 @@ if mod_activo == "📂 SIGED & Gasto":
                 df_og["Situación / Ajuste"] = alerta_og_list
                 df_og["SIGED.Ubicación"] = ubic_og_list
                 df_og["Importe S/"] = df_og["Importe.Devengue"]
+                df_pg_og = _filtrar_por_imputar_por_rubro(nom_gen)
+                if not df_pg_og.empty:
+                    filas_nog = []
+                    for _, rp in df_pg_og.iterrows():
+                        cod_p = str(rp.get("Número de registro", "")).strip().upper()
+                        asunto_p = str(rp.get("Asunto", "")).strip()
+                        adm_p = str(rp.get("Administrado", "")).strip()
+                        area_p = str(rp.get("Área", "DRE")).strip().upper()
+                        ubic_p = f"{rp.get('Ubicación Área', '')} ({rp.get('Ubicación Persona', '')})".strip(" ()") or area_p
+                        dt_p = rp.get("Fecha_Creacion_DT", pd.NaT)
+                        fec_p = dt_p.strftime("%d/%m/%Y") if pd.notna(dt_p) else str(rp.get("Fecha de creación", "")).strip()
+                        mes_p = dt_p.strftime("%m/%Y") if pd.notna(dt_p) else "Sin mes"
+                        m_siaf_p = re.search(r"siaf[^\d]{0,8}0*(\d{2,6})", asunto_p, re.IGNORECASE)
+                        filas_nog.append({
+                            "Programa": "", "Fuente": "",
+                            "Estado": "⚠️ POR IMPUTAR",
+                            "Situación / Ajuste": f"⚠️ Nuevo en SIGED (Por imputar en GASTO): registrar {cod_p}",
+                            "Actividad": asunto_p,
+                            "Dirección": area_p if area_p in ("SDEM", "SRT", "DRE", "UA") else "DRE",
+                            "Persona": adm_p if adm_p not in ("", "0", "nan", "None", "-") else "",
+                            "SIGA": "", "CCP": "", "SIAF": m_siaf_p.group(1) if m_siaf_p else "", "OS": "",
+                            "Exp_Tramite_Ini": "", "Exp.Devengado": cod_p,
+                            "Fecha.Devengue": fec_p, "Mes.Devengue": mes_p,
+                            "_DT_Dev": dt_p, "SIGED.Ubicación": ubic_p, "Importe S/": 0.0
+                        })
+                    df_og = pd.concat([pd.DataFrame(filas_nog), df_og], ignore_index=True)
+
 
     
                 og1, og2, og3, og4, og5 = st.columns([0.95, 0.85, 1.05, 1.2, 1.2])
