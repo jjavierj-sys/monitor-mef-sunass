@@ -3360,9 +3360,7 @@ if mod_activo == "📂 SIGED & Gasto":
         sub_via = dg[m_via].copy()
         niveles["🧳 Viáticos"] = _nivel_rubro_dev(sub_via)
 
-        # Por Devengar (TD)
-        n_pd_open = int(s_est_g.eq("POR DEVENGAR").sum() + s_est_r.eq("RENDICIONES POR PAGAR").sum())
-        niveles["⏳ Por Devengar (TD)"] = 2 if n_pd_open > 0 else 4
+
 
         # Rendiciones, Rendiciones Pendientes y Bitácora Observaciones (sobre Viáticos)
         hoy_l = pd.Timestamp.now(tz="America/Lima").date()
@@ -3405,6 +3403,20 @@ if mod_activo == "📂 SIGED & Gasto":
         niveles["⏰ Rendiciones Pendientes"] = niv_rpend
         niveles["🛡️ Bitácora Observaciones"] = niv_bit
 
+        n_pd_open = int(s_est_g.eq("POR DEVENGAR").sum() + s_est_r.eq("RENDICIONES POR PAGAR").sum())
+        niv_pd_cons = 3 if n_pd_open > 0 else 4
+        if s_est_r.eq("RENDICIONES POR PAGAR").any():
+            niv_pd_cons = min(niv_pd_cons, niv_rpend)
+        for _, r_pd_s in dg[s_est_g.eq("POR DEVENGAR")].iterrows():
+            if float(r_pd_s.get("Monto.Dev.", 0.0) or 0.0) > 0.005:
+                niv_pd_cons = min(niv_pd_cons, 1)
+                break
+            cod_pd_s = str(r_pd_s.get("Exp.Devengado", "")).strip().upper() or str(r_pd_s.get("Exp.Solicitud", "")).strip().upper()
+            if cod_pd_s.startswith("202"):
+                niv_pd_cons = min(niv_pd_cons, 3)
+        niveles["⏳ Por Devengar (TD)"] = niv_pd_cons
+
+        
         # Pestañas dinámicas por genérica (consultoría, locación, peruano, practicantes, talleres, etc.)
         if col_g_s:
             for g_nom in otras_genericas:
@@ -5257,8 +5269,81 @@ if mod_activo == "📂 SIGED & Gasto":
                     df_pd_f["SIGED.Fecha de creación"] = _fmt_f_pd(df_pd_f["SIGED.Fecha de creación"])
                     df_pd_f["SIGED.Fecha de asignación"] = _fmt_f_pd(df_pd_f["SIGED.Fecha de asignación"], con_hora=True)
 
+                    def _situacion_fila_pd(row):
+                        est_n = str(row.get("ESTADO_NORM", "")).strip().upper()
+                        siaf_p = str(row.get("SIAF", "")).strip().replace(".0", "").lstrip("0")
+                        pers_p = str(row.get("Persona", "")).strip().lower()
+                        sol_p = str(row.get("SIGED.DE.INICIO", "")).strip().upper()
+                        dev_p = str(row.get("SIGED.DE.DEVENGADO", "")).strip().upper()
+                        ren_p = str(row.get("Exp.Rendición", "")).strip().upper()
+                        m_dev_p = float(row.get("Monto.Dev.", 0.0) or 0.0)
+                        ubic_area = str(row.get("SIGED.Ubicación Área", "")).strip().upper()
+                        ubic_pers = str(row.get("SIGED.Ubicación Persona", "")).strip()
+                        en_ut = ("UT" in ubic_area) or ("TESORER" in ubic_area)
+                        ubic_det = f"{ubic_area} ({ubic_pers})".strip(" ()") if (ubic_area or ubic_pers) else "UT"
+                        dt_fin_p = parsear_fecha_excel_str(pd.Series([row.get("Fecha.Fin", "")])).iloc[0]
+                        dt_ini_p = parsear_fecha_excel_str(pd.Series([row.get("Fecha.Inicio", "")])).iloc[0]
+                        hoy_p = pd.Timestamp.now(tz="America/Lima").date()
+
+                        if est_n == "RENDICIONES POR PAGAR":
+                            if not ren_p.startswith("202"):
+                                hall_03 = []
+                                for cod_ref in [dev_p, sol_p]:
+                                    if cod_ref.startswith("202") and cod_ref in mapa_info_siged_all:
+                                        obs_t = mapa_info_siged_all[cod_ref].get("Obs", "")
+                                        for cit in extraer_expedientes_en_texto(obs_t):
+                                            if cit not in [sol_p, dev_p, ren_p] and cit not in exps_gasto_set:
+                                                hall_03.append(f"Obs: {cit}")
+                                if not df_pend_gasto.empty:
+                                    pg03 = df_pend_gasto[df_pend_gasto["TIPO_GESTION"].astype(str).str.startswith("03.")]
+                                    apells = [w for w in pers_p.split() if len(w) > 3]
+                                    for _, rpg in pg03.iterrows():
+                                        exp_pg = str(rpg.get("Número de registro", "")).strip().upper()
+                                        as_pg = str(rpg.get("Asunto", "")).lower()
+                                        c_siaf = bool(siaf_p and len(siaf_p) >= 2 and re.search(rf"siaf[^\d]{{0,8}}0*{re.escape(siaf_p)}\b", as_pg))
+                                        c_pers = (len(apells) >= 2 and sum(1 for a in apells if a in as_pg) >= 2)
+                                        if c_siaf or c_pers:
+                                            hall_03.append(f"SIGED: {exp_pg}")
+                                if hall_03:
+                                    return f"⚠️ Falta registrar Exp.Rendición en GASTO ({' | '.join(dict.fromkeys(hall_03))})"
+                                d_hab = calcular_dias_habiles_desde(dt_fin_p)
+                                if pd.notna(dt_fin_p):
+                                    f_fin_d = dt_fin_p.date()
+                                    f_ini_d = dt_ini_p.date() if pd.notna(dt_ini_p) else f_fin_d
+                                    if hoy_p < f_ini_d:
+                                        return f"🔵 Viaje programado (inicia {f_ini_d.strftime('%d/%m/%Y')})"
+                                    if f_ini_d <= hoy_p <= f_fin_d:
+                                        return f"🔵 En comisión (retorno {f_fin_d.strftime('%d/%m/%Y')})"
+                                    if d_hab is not None and d_hab > 5:
+                                        return f"🚨 Plazo vencido: {d_hab} d. hábiles sin rendir (máx. 5)"
+                                    if d_hab in (4, 5):
+                                        return f"⚠️ Por vencer rendición (Día {d_hab} de 5 hábiles)"
+                                    return f"🔵 En plazo rendición (Día {d_hab} de 5 hábiles)"
+                                return "🔵 Pendiente de rendición (sin Fecha Fin)"
+                            if en_ut:
+                                return f"⚠️ Alerta UT: T6 con Exp. {ren_p} ya en {ubic_det} (por pagar)"
+                            return f"🔵 Seguimiento: T6 con Exp. {ren_p} en trámite"
+
+                        if m_dev_p > 0.005:
+                            return f"🚨 Descuadre: tiene Monto.Dev. S/ {m_dev_p:,.2f} pero sigue POR DEVENGAR"
+                        if dev_p.startswith("202"):
+                            if en_ut:
+                                return f"⚠️ Alerta UT: Exp. {dev_p} ya en {ubic_det}, actualizar DEVENGADO en GASTO"
+                            return f"🔵 Seguimiento: Tiene expediente por devengar ({dev_p})"
+                        if sol_p.startswith("202"):
+                            obs_sol = mapa_info_siged_all.get(sol_p, {}).get("Obs", "")
+                            cits_sol = [c for c in extraer_expedientes_en_texto(obs_sol) if c != sol_p] if obs_sol else []
+                            if cits_sol:
+                                return f"⚠️ Falta registrar Exp. Devengado detectado en Obs ({cits_sol[0]})"
+                            if en_ut:
+                                return f"⚠️ Alerta UT: Solicitud {sol_p} ya en {ubic_det}, revisar devengue"
+                            return f"🔵 Seguimiento: En curso con solicitud {sol_p} (sin Exp. Devengado)"
+                        return "🔵 Programado por devengar (sin expediente)"
+
+                    df_pd_f["Situación / Ajuste"] = df_pd_f.apply(_situacion_fila_pd, axis=1)
+
                     cols_fila_pd = [
-                        "Programa", "FECHA", "Genérica", "ESTADO", "Actividad",
+                        "Programa", "FECHA", "Genérica", "ESTADO", "Situación / Ajuste", "Actividad",
                         "Fecha.Inicio", "Fecha.Fin", "Alcance", "Persona", "SIGA",
                         "SIAF", "CCP", "OS", "SIGED.Fecha de creación (mes)",
                         "SIGED.Fecha de creación", "SIGED.CLAVE", "SIGED.DE.INICIO",
@@ -5282,7 +5367,24 @@ if mod_activo == "📂 SIGED & Gasto":
 
                     cols_val_pd = [c for c in ["POR DEVENGAR", "RENDICIONES POR PAGAR"] if c in piv_pd.columns]
                     piv_pd["Total general"] = piv_pd[cols_val_pd].sum(axis=1)
-                    piv_pd = piv_pd.sort_values(by=["Programa", "FECHA", "Genérica", "ESTADO", "Persona"]).reset_index(drop=True)
+
+                    def _prio_sev_pd(sit_txt):
+                        s = str(sit_txt or "")
+                        if s.startswith("⛔"):
+                            return 0
+                        if s.startswith("🚨"):
+                            return 1
+                        if s.startswith("⚠️"):
+                            return 2
+                        if s.startswith("🔵"):
+                            return 3
+                        return 4
+
+                    piv_pd["_Prio_Sev"] = piv_pd["Situación / Ajuste"].apply(_prio_sev_pd)
+                    piv_pd = piv_pd.sort_values(
+                        by=["Programa", "_Prio_Sev", "FECHA", "Genérica", "ESTADO", "Persona"],
+                        ascending=[True, True, True, True, True, True]
+                    ).drop(columns=["_Prio_Sev"]).reset_index(drop=True)
 
                     cols_out_pd = cols_fila_pd + cols_val_pd + ["Total general"]
                     filas_pd_out, tipos_pd = [], []
@@ -5313,7 +5415,15 @@ if mod_activo == "📂 SIGED & Gasto":
                             return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
                         if tf == "SUBTOTAL":
                             return ["background-color: #F1F5F9; color: #0F172A; font-weight: 800; border-top: 1px solid #CBD5E1;"] * len(row)
+                        sit_f = str(row.get("Situación / Ajuste", ""))
+                        if sit_f.startswith("🚨"):
+                            return ["background-color: #FEE2E2; color: #991B1B;"] * len(row)
+                        if sit_f.startswith("⚠️"):
+                            return ["background-color: #FEF3C7;"] * len(row)
+                        if sit_f.startswith("🔵"):
+                            return ["background-color: #EFF6FF;"] * len(row)
                         return [""] * len(row)
+
 
                     styler_pd = (
                         df_pd_show.style
