@@ -91,6 +91,35 @@ st.markdown("""
             min-width: 0 !important;
         }
     }
+    div[data-testid="stSegmentedControl"] button[aria-label*="⛔"] {
+        border-color: #7F1D1D !important;
+        background-color: rgba(127, 29, 29, 0.12) !important;
+        color: #7F1D1D !important;
+        font-weight: 700 !important;
+    }
+    div[data-testid="stSegmentedControl"] button[aria-label*="🚨"] {
+        border-color: #DC2626 !important;
+        background-color: rgba(239, 68, 68, 0.11) !important;
+        color: #B91C1C !important;
+        font-weight: 700 !important;
+    }
+    div[data-testid="stSegmentedControl"] button[aria-label*="⚠️"] {
+        border-color: #D97706 !important;
+        background-color: rgba(245, 158, 11, 0.13) !important;
+        color: #B45309 !important;
+        font-weight: 700 !important;
+    }
+    div[data-testid="stSegmentedControl"] button[aria-label*="🔵"] {
+        border-color: #2563EB !important;
+        background-color: rgba(37, 99, 235, 0.10) !important;
+        color: #1D4ED8 !important;
+        font-weight: 600 !important;
+    }
+    div[data-testid="stSegmentedControl"] button[aria-label*="✅"] {
+        border-color: #059669 !important;
+        background-color: rgba(16, 185, 129, 0.09) !important;
+        color: #047857 !important;
+    }
     </style>
 """, unsafe_allow_html=True)
 
@@ -3282,6 +3311,107 @@ if mod_activo == "📂 SIGED & Gasto":
             if g_nom and g_low not in ["nan", "none", "0", ""] and not any(k in g_low for k in ["vuelo", "viat", "viát"]):
                 otras_genericas.append(g_nom)
 
+    def _icono_por_nivel(nivel):
+        return {0: "⛔", 1: "🚨", 2: "⚠️", 3: "🔵", 4: "✅"}.get(nivel, "✅")
+
+    def _calcular_semaforo_tabs_siged():
+        niveles = {}
+        # 1. Por Imputar (GASTO): observable si hay pendientes, ok si está en 0
+        niveles["🆕 Por Imputar (GASTO)"] = 2 if len(df_pend_gasto) > 0 else 4
+        # 2. Anulados: seguimiento si existen registros
+        niveles["🚫 Anulados"] = 3 if len(df_anul_siged) > 0 else 4
+
+        if df_gasto is None or df_gasto.empty:
+            return niveles
+
+        dg = df_gasto.copy()
+        for cn_s in ["Monto.Dev.", "Monto.Por.Devengar", "Importe.Devengue", "Importe.Rendición", "Monto.Por.Rendir", "Monto.USD"]:
+            dg[cn_s] = pd.to_numeric(dg[cn_s], errors="coerce").fillna(0.0) if cn_s in dg.columns else 0.0
+
+        col_g_s = "Genérica" if "Genérica" in dg.columns else ("Generica" if "Generica" in dg.columns else None)
+        s_gen_l = dg[col_g_s].fillna("").astype(str).str.lower() if col_g_s else pd.Series("", index=dg.index)
+        s_est_g = dg.get("GASTO", pd.Series("", index=dg.index)).fillna("").astype(str).str.strip().str.upper()
+        s_est_r = dg.get("RENDICIÓN", pd.Series("", index=dg.index)).fillna("").astype(str).str.strip().str.upper()
+        s_dev_c = dg.get("Exp.Devengado", pd.Series("", index=dg.index)).fillna("").astype(str).str.strip().str.upper()
+        s_ren_c = dg.get("Exp.Rendición", pd.Series("", index=dg.index)).fillna("").astype(str).str.strip().str.upper()
+        s_ret_p = dg.get("Estado.De.Retorno.Al.PIM", pd.Series("", index=dg.index)).fillna("").astype(str).str.strip().str.lower()
+
+        def _nivel_rubro_dev(sub):
+            if sub.empty:
+                return 4
+            sg = sub.get("GASTO", pd.Series("", index=sub.index)).fillna("").astype(str).str.strip().str.upper()
+            sd = sub.get("Exp.Devengado", pd.Series("", index=sub.index)).fillna("").astype(str).str.strip().str.upper()
+            es_dev = (sg == "DEVENGADO") | (sub["Monto.Dev."] > 0.005)
+            hay_descuadre = (es_dev & ((sub["Monto.Por.Devengar"] > 0.005) | (sg != "DEVENGADO") | (sub["Monto.Dev."] <= 0.005))).any()
+            if hay_descuadre:
+                return 1
+            hay_obs = (es_dev & (~sd.str.startswith("202"))).any()
+            if hay_obs:
+                return 2
+            hay_seg = ((~es_dev) & sd.str.startswith("202")).any()
+            return 3 if hay_seg else 4
+
+        # Vuelos
+        m_vue = (s_gen_l.str.contains("vuelo", na=False) | (dg["Monto.USD"].abs() > 0)) & (~s_gen_l.str.contains("viat|viát|practic", na=False))
+        niveles["✈️ Vuelos (USD/PEN)"] = _nivel_rubro_dev(dg[m_vue])
+
+        # Viáticos
+        m_via = s_gen_l.str.contains("viat|viát", na=False) & (~s_gen_l.str.contains("practic", na=False))
+        sub_via = dg[m_via].copy()
+        niveles["🧳 Viáticos"] = _nivel_rubro_dev(sub_via)
+
+        # Por Devengar (TD)
+        n_pd_open = int(s_est_g.eq("POR DEVENGAR").sum() + s_est_r.eq("RENDICIONES POR PAGAR").sum())
+        niveles["⏳ Por Devengar (TD)"] = 2 if n_pd_open > 0 else 4
+
+        # Rendiciones, Rendiciones Pendientes y Bitácora Observaciones (sobre Viáticos)
+        hoy_l = pd.Timestamp.now(tz="America/Lima").date()
+        niv_rend, niv_rpend, niv_bit = 4, 4, 4
+        if not sub_via.empty:
+            dt_fin_s = sub_via.get("Fecha.Fin", pd.Series("", index=sub_via.index)).apply(
+                lambda x: pd.to_datetime(x, unit="D", origin="1899-12-30")
+                if isinstance(x, (int, float)) and x > 20000
+                else pd.to_datetime(str(x).strip(), dayfirst=True, errors="coerce")
+            )
+            dt_dev_s = sub_via.get("Fecha.Devengue", pd.Series("", index=sub_via.index)).apply(
+                lambda x: pd.to_datetime(x, unit="D", origin="1899-12-30")
+                if isinstance(x, (int, float)) and x > 20000
+                else pd.to_datetime(str(x).strip(), dayfirst=True, errors="coerce")
+            )
+            for ix_s, rs in sub_via.iterrows():
+                er = str(rs.get("RENDICIÓN", "")).strip().upper()
+                eg = str(rs.get("GASTO", "")).strip().upper()
+                xr = str(rs.get("Exp.Rendición", "")).strip().upper()
+                rp = str(rs.get("Estado.De.Retorno.Al.PIM", "")).strip().lower()
+                dfi = dt_fin_s.loc[ix_s]
+                ddv = dt_dev_s.loc[ix_s]
+                d_hab = int(np.busday_count(dfi.date(), hoy_l)) if (pd.notna(dfi) and hoy_l > dfi.date()) else 0
+
+                if eg == "DEVENGADO" and pd.notna(ddv) and pd.notna(dfi) and ddv.date() >= dfi.date():
+                    niv_bit = min(niv_bit, 0)  # ⛔ Grave: devengado el último día o post-comisión
+                if (not xr.startswith("202")) and ("pagad" not in er.lower()) and d_hab > 5:
+                    niv_rend = min(niv_rend, 1)
+                    niv_rpend = min(niv_rpend, 1)
+                    niv_bit = min(niv_bit, 1)
+                elif (not xr.startswith("202")) and ("pagad" not in er.lower()) and d_hab in (4, 5):
+                    niv_rend = min(niv_rend, 2)
+                    niv_rpend = min(niv_rpend, 2)
+                    niv_bit = min(niv_bit, 2)
+                elif ("pagad" in er.lower()) and ("devuelto" not in rp):
+                    niv_rend = min(niv_rend, 3)
+                    niv_bit = min(niv_bit, 3)
+
+        niveles["🧾 Rendiciones"] = niv_rend
+        niveles["⏰ Rendiciones Pendientes"] = niv_rpend
+        niveles["🛡️ Bitácora Observaciones"] = niv_bit
+
+        # Pestañas dinámicas por genérica (consultoría, locación, peruano, practicantes, talleres, etc.)
+        if col_gen_s:
+            for g_nom in otras_genericas:
+                sub_g = dg[dg[col_gen_s].fillna("").astype(str).str.strip() == g_nom]
+                niveles[f"📁 {g_nom}"] = _nivel_rubro_dev(sub_g)
+        return niveles
+
     titulos_tabs_siged = [
         "🔎 Buscador Global",
         "✅ Imputados (Trazabilidad)",
@@ -3298,6 +3428,14 @@ if mod_activo == "📂 SIGED & Gasto":
         "🧾 Rendiciones",
         "🛡️ Bitácora Observaciones"
     ] + [f"📁 {g}" for g in otras_genericas]
+
+    mapa_niveles_siged = _calcular_semaforo_tabs_siged()
+
+    def _fmt_label_tab_siged(id_tab):
+        nombre_sin_icono = id_tab.split(" ", 1)[1] if " " in id_tab else id_tab
+        if id_tab not in mapa_niveles_siged:
+            return id_tab
+        return f"{_icono_por_nivel(mapa_niveles_siged[id_tab])} {nombre_sin_icono}"
 
     from contextlib import nullcontext
     @st.fragment
@@ -3317,6 +3455,7 @@ if mod_activo == "📂 SIGED & Gasto":
         subtab_siged = st.segmented_control(
             "Vista SIGED & Gasto",
             titulos_tabs_siged,
+            format_func=_fmt_label_tab_siged,
             key="nav_subtab_siged",
             on_change=_sync_url_sub,
             label_visibility="collapsed"
@@ -3342,6 +3481,7 @@ if mod_activo == "📂 SIGED & Gasto":
         t_rendiciones = _ctx_tab("🧾 Rendiciones")
         t_bitacora_obs = _ctx_tab("🛡️ Bitácora Observaciones")
         tabs_otras_genericas = [(g, _ctx_tab(f"📁 {g}")) for g in otras_genericas]
+
     
     
     
