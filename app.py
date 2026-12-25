@@ -2515,6 +2515,78 @@ if mod_activo == "📂 SIGED & Gasto":
         return filas_tocadas
 
 
+    def _autocompletar_devengados_siaf_sheet(wb_s, df_g_in):
+        if df_g_in is None or df_g_in.empty:
+            return 0
+        df_pbi_s = leer_hoja_segura("SIAF_PowerBI")
+        if df_pbi_s is None or df_pbi_s.empty or "expediente" not in df_pbi_s.columns:
+            return 0
+
+        dp = df_pbi_s.copy()
+        dp["_SIAF_K"] = (
+            dp["expediente"].fillna("").astype(str).str.strip()
+            .str.replace(r"\.0$", "", regex=True).str.lstrip("0")
+        )
+        dp["_Dev_Pos"] = pd.to_numeric(dp.get("Suma de Devengado", 0.0), errors="coerce").fillna(0.0)
+        dp = dp[(dp["_SIAF_K"] != "") & (dp["_Dev_Pos"] > 0.005)].copy()
+        if dp.empty:
+            return 0
+
+        dev_pos_por_siaf = dp.groupby("_SIAF_K")["_Dev_Pos"].sum().to_dict()
+
+        filas_pend = []
+        for idx_g, rg in df_g_in.iterrows():
+            siaf_k = str(rg.get("SIAF", "")).strip().replace(".0", "").lstrip("0")
+            exp_dev = str(rg.get("Exp.Devengado", "")).strip().upper()
+            m_pdev = float(pd.to_numeric(rg.get("Monto.Por.Devengar", 0.0), errors="coerce") or 0.0)
+            num_dev = pd.to_numeric(rg.get("Monto.Dev.", None), errors="coerce")
+            m_dev = 0.0 if pd.isna(num_dev) else float(num_dev)
+            if not siaf_k or not exp_dev.startswith("202") or m_pdev <= 0.005 or m_dev > 0.005:
+                continue
+            if siaf_k in dev_pos_por_siaf:
+                filas_pend.append((int(idx_g) + 2, siaf_k, round(m_pdev, 2)))
+
+        if not filas_pend:
+            return 0
+
+        suma_pdev_siaf = {}
+        for _, sk, mp in filas_pend:
+            suma_pdev_siaf[sk] = round(suma_pdev_siaf.get(sk, 0.0) + mp, 2)
+
+        elegibles = []
+        for fila_num, sk, mp in filas_pend:
+            dev_pbi_val = float(dev_pos_por_siaf.get(sk, 0.0))
+            if abs(dev_pbi_val - mp) <= 0.05 or dev_pbi_val >= suma_pdev_siaf.get(sk, mp) - 0.05:
+                elegibles.append((fila_num, mp))
+
+        if not elegibles:
+            return 0
+
+        ws_g = wb_s.worksheet("GASTO")
+        headers_g = ws_g.row_values(1)
+        cols_texto_dev = ["Monto.Presupuestado", "Monto.Solic.", "Monto.Cred.", "Con.OS.Por.Devengar"]
+        cols_necesarias = ["Monto.Dev."] + cols_texto_dev
+
+        letras_cols = {}
+        for c_nom in cols_necesarias:
+            if c_nom in headers_g:
+                c_idx = headers_g.index(c_nom) + 1
+                letras_cols[c_nom] = gspread.utils.rowcol_to_a1(1, c_idx).rstrip("1")
+
+        if "Monto.Dev." not in letras_cols:
+            return 0
+
+        lote_upd = []
+        for fila_num, mp in elegibles:
+            lote_upd.append({"range": f"{letras_cols['Monto.Dev.']}{fila_num}", "values": [[mp]]})
+            for c_txt in cols_texto_dev:
+                if c_txt in letras_cols:
+                    lote_upd.append({"range": f"{letras_cols[c_txt]}{fila_num}", "values": [["Devengado"]]})
+
+        if lote_upd:
+            ws_g.batch_update(lote_upd, value_input_option="USER_ENTERED")
+        return len(elegibles)
+
     def _sincronizar_siged_api_ahora():
         t0_s = time.perf_counter()
         df_g_tmp = leer_hoja_segura("GASTO")
@@ -2533,10 +2605,14 @@ if mod_activo == "📂 SIGED & Gasto":
             n_auto_pr = _autocompletar_exp_dev_practicantes_sheet(wb_s, df_g_tmp, df_nu)
             if n_auto_pr > 0:
                 errs_s.append(f"Auto-completados {n_auto_pr} Exp.Devengado de practicantes en GASTO")
+            n_auto_dev = _autocompletar_devengados_siaf_sheet(wb_s, df_g_tmp)
+            if n_auto_dev > 0:
+                errs_s.append(f"Auto-cerrados {n_auto_dev} devengados por SIAF en GASTO")
             dur_s = time.perf_counter() - t0_s
             registrar_ejecucion_telemetria(wb_s, "Sync Manual SIGED", dur_s, len(df_ns))
             return True, len(df_ns), len(df_nu), errs_s
         return False, 0, 0, errs_s
+
 
 
 
