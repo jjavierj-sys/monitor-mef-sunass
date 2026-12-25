@@ -2533,6 +2533,17 @@ if mod_activo == "📂 SIGED & Gasto":
             return 0
 
         dev_pos_por_siaf = dp.groupby("_SIAF_K")["_Dev_Pos"].sum().to_dict()
+        fec_pos_por_siaf = {}
+        if "fechaProceso" in dp.columns:
+            for _, rdp in dp.iterrows():
+                f_raw = rdp.get("fechaProceso", "")
+                if isinstance(f_raw, (int, float)) and f_raw > 20000:
+                    f_str = pd.to_datetime(f_raw, unit="D", origin="1899-12-30").strftime("%d/%m/%Y")
+                else:
+                    dt_f = pd.to_datetime(str(f_raw or "").strip(), dayfirst=True, errors="coerce")
+                    f_str = dt_f.strftime("%d/%m/%Y") if pd.notna(dt_f) else str(f_raw or "").strip()
+                if f_str:
+                    fec_pos_por_siaf[rdp["_SIAF_K"]] = f_str
 
         filas_pend = []
         for idx_g, rg in df_g_in.iterrows():
@@ -2557,7 +2568,7 @@ if mod_activo == "📂 SIGED & Gasto":
         for fila_num, sk, mp in filas_pend:
             dev_pbi_val = float(dev_pos_por_siaf.get(sk, 0.0))
             if abs(dev_pbi_val - mp) <= 0.05 or dev_pbi_val >= suma_pdev_siaf.get(sk, mp) - 0.05:
-                elegibles.append((fila_num, mp))
+                elegibles.append((fila_num, sk, mp))
 
         if not elegibles:
             return 0
@@ -2565,7 +2576,7 @@ if mod_activo == "📂 SIGED & Gasto":
         ws_g = wb_s.worksheet("GASTO")
         headers_g = ws_g.row_values(1)
         cols_texto_dev = ["Monto.Presupuestado", "Monto.Solic.", "Monto.Cred.", "Con.OS.Por.Devengar"]
-        cols_necesarias = ["Monto.Dev."] + cols_texto_dev
+        cols_necesarias = ["Monto.Dev.", "Fech.Dev."] + cols_texto_dev
 
         letras_cols = {}
         for c_nom in cols_necesarias:
@@ -2577,15 +2588,18 @@ if mod_activo == "📂 SIGED & Gasto":
             return 0
 
         lote_upd = []
-        for fila_num, mp in elegibles:
+        for fila_num, sk, mp in elegibles:
             lote_upd.append({"range": f"{letras_cols['Monto.Dev.']}{fila_num}", "values": [[mp]]})
             for c_txt in cols_texto_dev:
                 if c_txt in letras_cols:
                     lote_upd.append({"range": f"{letras_cols[c_txt]}{fila_num}", "values": [["Devengado"]]})
+            if "Fech.Dev." in letras_cols and fec_pos_por_siaf.get(sk):
+                lote_upd.append({"range": f"{letras_cols['Fech.Dev.']}{fila_num}", "values": [[fec_pos_por_siaf[sk]]]})
 
         if lote_upd:
             ws_g.batch_update(lote_upd, value_input_option="USER_ENTERED")
         return len(elegibles)
+
 
     def _sincronizar_siged_api_ahora():
         t0_s = time.perf_counter()
