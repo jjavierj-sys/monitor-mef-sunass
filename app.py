@@ -2515,140 +2515,6 @@ if mod_activo == "📂 SIGED & Gasto":
         return filas_tocadas
 
 
-    def _autocompletar_devengados_siaf_sheet(wb_s, df_g_in):
-        if df_g_in is None or df_g_in.empty:
-            return 0
-        df_pbi_s = leer_hoja_segura("SIAF_PowerBI")
-        if df_pbi_s is None or df_pbi_s.empty or "expediente" not in df_pbi_s.columns:
-            return 0
-
-        def _parse_fec_d(v_raw):
-            if isinstance(v_raw, (int, float)) and v_raw > 20000:
-                return pd.to_datetime(v_raw, unit="D", origin="1899-12-30").date()
-            dt_v = pd.to_datetime(str(v_raw or "").strip(), dayfirst=True, errors="coerce")
-            return dt_v.date() if pd.notna(dt_v) else None
-
-        feriados_arr = []
-        try:
-            vals_fer = wb_s.worksheet("FERIADOS_2026").get("A2:A19", value_render_option="UNFORMATTED_VALUE")
-            for fila_f in vals_fer:
-                if fila_f:
-                    d_fer = _parse_fec_d(fila_f[0])
-                    if d_fer is not None:
-                        feriados_arr.append(np.datetime64(d_fer, "D"))
-        except Exception:
-            feriados_arr = []
-
-        def _diff_hab(d_ref_in, d_proc_in):
-            return int(np.busday_count(
-                np.datetime64(d_ref_in, "D"),
-                np.datetime64(d_proc_in, "D"),
-                holidays=feriados_arr
-            ))
-
-        dp = df_pbi_s.copy()
-        dp["_SIAF_K"] = (
-            dp["expediente"].fillna("").astype(str).str.strip()
-            .str.replace(r"\.0$", "", regex=True).str.lstrip("0")
-        )
-        dp["_Dev_Pos"] = pd.to_numeric(dp.get("Suma de Devengado", 0.0), errors="coerce").fillna(0.0)
-        dp = dp[(dp["_SIAF_K"] != "") & (dp["_Dev_Pos"] > 0.005)].copy()
-        if dp.empty:
-            return 0
-
-        dev_pos_por_siaf = dp.groupby("_SIAF_K")["_Dev_Pos"].sum().to_dict()
-        fechas_por_siaf = {}
-        if "fechaProceso" in dp.columns:
-            for _, rdp in dp.iterrows():
-                d_obj = _parse_fec_d(rdp.get("fechaProceso", ""))
-                if d_obj is not None:
-                    f_str = d_obj.strftime("%d/%m/%Y")
-                    lista_k = fechas_por_siaf.setdefault(rdp["_SIAF_K"], [])
-                    if all(x[0] != f_str for x in lista_k):
-                        lista_k.append((f_str, d_obj))
-
-        siafs_norm_g = (
-            df_g_in.get("SIAF", pd.Series("", index=df_g_in.index))
-            .fillna("").astype(str).str.strip()
-            .str.replace(r"\.0$", "", regex=True).str.lstrip("0")
-        )
-        total_filas_siaf = siafs_norm_g[siafs_norm_g != ""].value_counts().to_dict()
-
-        filas_pend = []
-        for idx_g, rg in df_g_in.iterrows():
-            siaf_k = str(rg.get("SIAF", "")).strip().replace(".0", "").lstrip("0")
-            exp_dev = str(rg.get("Exp.Devengado", "")).strip().upper()
-            m_pdev = float(pd.to_numeric(rg.get("Monto.Por.Devengar", 0.0), errors="coerce") or 0.0)
-            num_dev = pd.to_numeric(rg.get("Monto.Dev.", None), errors="coerce")
-            m_dev = 0.0 if pd.isna(num_dev) else float(num_dev)
-            if not siaf_k or not exp_dev.startswith("202") or m_pdev <= 0.005 or m_dev > 0.005:
-                continue
-            if siaf_k in dev_pos_por_siaf:
-                d_ref = _parse_fec_d(rg.get("Fech.Venc.", "")) or _parse_fec_d(rg.get("Fecha.Fin", ""))
-                filas_pend.append((int(idx_g) + 2, siaf_k, round(m_pdev, 2), d_ref))
-
-        if not filas_pend:
-            return 0
-
-        suma_pdev_siaf = {}
-        for _, sk, mp, _ in filas_pend:
-            suma_pdev_siaf[sk] = round(suma_pdev_siaf.get(sk, 0.0) + mp, 2)
-
-        elegibles = []
-        for fila_num, sk, mp, d_ref in filas_pend:
-            dev_pbi_val = float(dev_pos_por_siaf.get(sk, 0.0))
-            if abs(dev_pbi_val - mp) <= 0.05 or dev_pbi_val >= suma_pdev_siaf.get(sk, mp) - 0.05:
-                elegibles.append((fila_num, sk, mp, d_ref))
-
-        if not elegibles:
-            return 0
-
-        ws_g = wb_s.worksheet("GASTO")
-        headers_g = ws_g.row_values(1)
-        cols_texto_dev = ["Monto.Presupuestado", "Monto.Solic.", "Monto.Cred.", "Con.OS.Por.Devengar"]
-        cols_necesarias = ["Monto.Dev.", "Fech.Dev."] + cols_texto_dev
-
-        letras_cols = {}
-        for c_nom in cols_necesarias:
-            if c_nom in headers_g:
-                c_idx = headers_g.index(c_nom) + 1
-                letras_cols[c_nom] = gspread.utils.rowcol_to_a1(1, c_idx).rstrip("1")
-
-        if "Monto.Dev." not in letras_cols:
-            return 0
-
-        lote_upd = []
-        for fila_num, sk, mp, d_ref in elegibles:
-            lote_upd.append({"range": f"{letras_cols['Monto.Dev.']}{fila_num}", "values": [[mp]]})
-            for c_txt in cols_texto_dev:
-                if c_txt in letras_cols:
-                    lote_upd.append({"range": f"{letras_cols[c_txt]}{fila_num}", "values": [["Devengado"]]})
-            if "Fech.Dev." in letras_cols:
-                lista_f = fechas_por_siaf.get(sk, [])
-                n_rep = int(total_filas_siaf.get(sk, 1))
-                if len(lista_f) == 1 and n_rep == 1:
-                    val_f_dest = lista_f[0][0]
-                elif d_ref is not None and lista_f:
-                    max_antes_hab = 12 if d_ref.month == 12 else 5
-                    max_despues_hab = 5
-                    en_ventana = [
-                        f_s for f_s, d_o in lista_f
-                        if -max_antes_hab <= _diff_hab(d_ref, d_o) <= max_despues_hab
-                    ]
-                    if len(en_ventana) == 1:
-                        val_f_dest = en_ventana[0]
-                    else:
-                        val_f_dest = f"⚠️ SIAF repetido ({n_rep} filas / {len(en_ventana)} en ventana d. háb.): subsanar Fech.Dev. manualmente"
-                else:
-                    val_f_dest = f"⚠️ SIAF repetido ({n_rep} filas / {len(lista_f)} fechas): subsanar Fech.Dev. manualmente"
-                lote_upd.append({"range": f"{letras_cols['Fech.Dev.']}{fila_num}", "values": [[val_f_dest]]})
-
-        if lote_upd:
-            ws_g.batch_update(lote_upd, value_input_option="USER_ENTERED")
-        return len(elegibles)
-
-
-
     def _sincronizar_siged_api_ahora():
         t0_s = time.perf_counter()
         df_g_tmp = leer_hoja_segura("GASTO")
@@ -2667,14 +2533,10 @@ if mod_activo == "📂 SIGED & Gasto":
             n_auto_pr = _autocompletar_exp_dev_practicantes_sheet(wb_s, df_g_tmp, df_nu)
             if n_auto_pr > 0:
                 errs_s.append(f"Auto-completados {n_auto_pr} Exp.Devengado de practicantes en GASTO")
-            n_auto_dev = _autocompletar_devengados_siaf_sheet(wb_s, df_g_tmp)
-            if n_auto_dev > 0:
-                errs_s.append(f"Auto-cerrados {n_auto_dev} devengados por SIAF en GASTO")
             dur_s = time.perf_counter() - t0_s
             registrar_ejecucion_telemetria(wb_s, "Sync Manual SIGED", dur_s, len(df_ns))
             return True, len(df_ns), len(df_nu), errs_s
         return False, 0, 0, errs_s
-
 
 
 
