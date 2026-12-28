@@ -1063,13 +1063,13 @@ if mod_activo == "💰 Presupuesto MEF":
     if "fuente_opt" not in st.session_state:
         st.session_state.fuente_opt = "Todas"
     if "gen_opt" not in st.session_state:
-        st.session_state.gen_opt = "Todas"
+        st.session_state.gen_opt = "2.3 (Sin practicantes)"
 
     def limpiar_filtros():
         st.session_state.fecha_sel = fechas[0]
         st.session_state.unidad_opt = "DRE (Global)"
         st.session_state.fuente_opt = "Todas"
-        st.session_state.gen_opt = "Todas"
+        st.session_state.gen_opt = "2.3 (Sin practicantes)"
 
     zona_kpis_mef = st.container()
     zona_filtros_mef = st.container()
@@ -4962,7 +4962,7 @@ if mod_activo == "📂 SIGED & Gasto":
                 with fe1:
                     sel_mes_e2 = st.selectbox("FECHA (mes)", ["Todos"] + meses_disp_e2, index=(["Todos"] + meses_disp_e2).index(def_mes_e2), key="e2_mes_sel")
                 with fe2:
-                    sel_gen_e2 = st.selectbox("Genérica", ["Todas (con practicantes)", "Sin practicantes"] + gens_e2_disp, key="e2_gen_sel")
+                    sel_gen_e2 = st.selectbox("Genérica", ["Todas (con practicantes)", "Sin practicantes"] + gens_e2_disp, index=1, key="e2_gen_sel")
 
                 def _filtrar_gen_td(df_in, opt_g):
                     if df_in is None or df_in.empty or opt_g == "Todas (con practicantes)":
@@ -5346,7 +5346,7 @@ if mod_activo == "📂 SIGED & Gasto":
                 with fd2:
                     sel_est_dv = st.selectbox("Concepto", ["Ambos (Neto)", "DEVENGADO", "RENDICIONES PAGADAS"], key="dv_est_sel")
                 with fd3:
-                    sel_gen_dv = st.selectbox("Genérica", ["Todas (con practicantes)", "Sin practicantes"] + gens_dv_disp, key="dv_gen_sel")
+                    sel_gen_dv = st.selectbox("Genérica", ["Todas (con practicantes)", "Sin practicantes"] + gens_dv_disp, index=1, key="dv_gen_sel")
 
                 df_dv_f = df_dv_all.copy()
                 if sel_mes_dv != "Todos":
@@ -5553,7 +5553,7 @@ if mod_activo == "📂 SIGED & Gasto":
                 with fp2:
                     sel_est_pd = st.selectbox("Concepto", ["Ambos (Neto)", "POR DEVENGAR", "RENDICIONES POR PAGAR"], key="pd_est_sel")
                 with fp3:
-                    sel_gen_pd = st.selectbox("Genérica", ["Todas (con practicantes)", "Sin practicantes"] + gens_pd_disp, key="pd_gen_sel")
+                    sel_gen_pd = st.selectbox("Genérica", ["Todas (con practicantes)", "Sin practicantes"] + gens_pd_disp, index=1, key="pd_gen_sel")
 
                 df_pd_f = df_pd_all.copy()
                 if sel_mes_pd != "Todos":
