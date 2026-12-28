@@ -1163,11 +1163,65 @@ if mod_activo == "💰 Presupuesto MEF":
         </div>
         """, unsafe_allow_html=True)
 
+        @st.cache_data(ttl=600, show_spinner=False)
+        def _leer_gasto_proy_mef():
+            try:
+                regs_gp = conectar_gsheets().worksheet("GASTO").get_all_records(value_render_option="UNFORMATTED_VALUE")
+                return pd.DataFrame(regs_gp) if regs_gp else pd.DataFrame()
+            except Exception:
+                return pd.DataFrame()
+
+        proy_activa = False
+        if gen_opt in ("2.3", "2.3 (Sin practicantes)"):
+            proy_activa = st.toggle(
+                "🎯 Mostrar proyección de cierre (Devengado Neto, % Avance y Saldo PIM)",
+                value=False,
+                key="chk_proy_cierre_mef"
+            )
+
         k1, k2, k3, k4 = st.columns(4)
-        k1.metric(f"🎯 Meta (PIM {unidad_opt})", f"{pim_tot:,.2f}")
+        k1.metric(
+            f"🎯 Meta (PIM {unidad_opt})",
+            f"{pim_tot:,.2f}",
+            f"Genérica {gen_opt}" if proy_activa else None,
+            delta_color="off"
+        )
         k2.metric("🚀 Ya Ejecutado", f"{dev_tot:,.2f}", f"{dif_dev:+,.2f} hoy" if abs(dif_dev) > 0 else "Sin cambio hoy")
         k3.metric("🏆 Avance Total", f"{pct_tot:.2f}%")
         k4.metric("💰 Por Ejecutar", f"{saldo_tot:,.2f}")
+
+        if proy_activa:
+            dg_m = _leer_gasto_proy_mef()
+            neto_pend_m = 0.0
+            if not dg_m.empty:
+                if unidad_opt in ("SRT", "SDEM"):
+                    prog_m = dg_m.get("Programa", pd.Series("", index=dg_m.index)).fillna("").astype(str).str.upper()
+                    dg_m = dg_m[prog_m.str.contains("PNSU|082", na=False) if unidad_opt == "SRT" else prog_m.str.contains("APNOP", na=False)]
+                if fuente_opt != "Todas" and "Fuente" in dg_m.columns:
+                    dg_m = dg_m[dg_m["Fuente"].fillna("").astype(str).str.strip().str.upper() == fuente_opt]
+                if gen_opt == "2.3 (Sin practicantes)":
+                    col_gm = "Genérica" if "Genérica" in dg_m.columns else ("Generica" if "Generica" in dg_m.columns else None)
+                    if col_gm:
+                        dg_m = dg_m[~dg_m[col_gm].fillna("").astype(str).str.lower().str.contains("practic", na=False)]
+
+                est_gm = dg_m.get("GASTO", pd.Series("", index=dg_m.index)).fillna("").astype(str).str.strip().str.upper()
+                imp_gm = pd.to_numeric(dg_m.get("Importe.Devengue", 0.0), errors="coerce").fillna(0.0)
+                est_rm = dg_m.get("RENDICIÓN", pd.Series("", index=dg_m.index)).fillna("").astype(str).str.strip().str.upper()
+                imp_rm = pd.to_numeric(dg_m.get("Importe.Rendición", 0.0), errors="coerce").fillna(0.0)
+                neto_pend_m = (
+                    float(imp_gm[(est_gm == "POR DEVENGAR") & (imp_gm.abs() >= 0.01)].sum())
+                    + float(imp_rm[(est_rm == "RENDICIONES POR PAGAR") & (imp_rm.abs() >= 0.01)].sum())
+                )
+
+            dev_neto_proy = dev_tot + neto_pend_m
+            pct_proy = (dev_neto_proy / pim_tot * 100.0) if pim_tot > 0 else 0.0
+            saldo_proy = pim_tot - dev_neto_proy
+
+            p1, p2, p3 = st.columns(3)
+            p1.metric("🏁 Dev. Neto Proy.", f"{dev_neto_proy:,.2f}", f"{neto_pend_m:+,.2f} pend.", delta_color="off")
+            p2.metric("📈 Avance % Proy.", f"{pct_proy:.2f}%")
+            p3.metric("🧾 Saldo PIM Proy.", f"{saldo_proy:,.2f}")
+
 
     
     from contextlib import nullcontext
