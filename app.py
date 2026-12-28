@@ -3249,7 +3249,7 @@ if mod_activo == "📂 SIGED & Gasto":
             <div style="display: inline-block; margin-top: 6px; padding: 2px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; background-color: rgba(239,68,68,0.12); color: #DC2626; white-space: nowrap;">En hoja ANULADOS</div>
         </div>
         <div style="flex: 1 1 auto; background-color: var(--secondary-background-color); border: 1px solid rgba(128,128,128,0.15); border-top: 4px solid #6366F1; border-radius: 16px; padding: 12px 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.04);">
-            <div style="font-size: 0.82rem; opacity: 0.85; margin-bottom: 4px; white-space: nowrap;">📅 Otros / Técnico</div>
+            <div style="font-size: 0.82rem; opacity: 0.85; margin-bottom: 4px; white-space: nowrap;">📅 Otros / Diario</div>
             <div style="font-size: 1.35rem; font-weight: 800; white-space: nowrap;">{len(df_otros_siged):,}</div>
             <div style="display: inline-block; margin-top: 6px; padding: 2px 9px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; background-color: rgba(99,102,241,0.12); color: #4F46E5; white-space: nowrap;">Otras gestiones DRE</div>
         </div>
@@ -3368,7 +3368,7 @@ if mod_activo == "📂 SIGED & Gasto":
     def _calcular_semaforo_tabs_siged():
         niveles = {}
         # 1. Por Imputar (GASTO): observable si hay pendientes, ok si está en 0
-        niveles["🆕 Por Imputar (GASTO)"] = 2 if len(df_pend_gasto) > 0 else 4
+        niveles["🆕 Por Imputar"] = 2 if len(df_pend_gasto) > 0 else 4
 
         if df_gasto is None or df_gasto.empty:
             return niveles
@@ -3455,8 +3455,8 @@ if mod_activo == "📂 SIGED & Gasto":
                     niv_rend = min(niv_rend, 3)
                     niv_bit = min(niv_bit, 3)
 
-        niveles["🧾 Rendiciones"] = niv_rend
-        niveles["⏰ Rendiciones Pendientes"] = niv_rpend
+        niveles["🧾 Total Rendiciones"] = niv_rend
+        niveles["⏰ Rendiciones pendientes de tramitar"] = niv_rpend
         niveles["🛡️ Bitácora Observaciones"] = niv_bit
 
         n_pd_open = int(s_est_g.eq("POR DEVENGAR").sum() + s_est_r.eq("RENDICIONES POR PAGAR").sum())
@@ -3470,7 +3470,7 @@ if mod_activo == "📂 SIGED & Gasto":
             cod_pd_s = str(r_pd_s.get("Exp.Devengado", "")).strip().upper() or str(r_pd_s.get("Exp.Solicitud", "")).strip().upper()
             if cod_pd_s.startswith("202"):
                 niv_pd_cons = min(niv_pd_cons, 3)
-        niveles["⏳ Por Devengar (TD)"] = niv_pd_cons
+        niveles["⏳ Por Devengar"] = niv_pd_cons
 
         
         # Pestañas dinámicas por genérica (consultoría, locación, peruano, practicantes, talleres, etc.)
@@ -3485,19 +3485,19 @@ if mod_activo == "📂 SIGED & Gasto":
 
     titulos_tabs_siged = [
         "🔎 Buscador Global",
-        "✅ Imputados (Trazabilidad)",
-        "🆕 Por Imputar (GASTO)",
+        "✅ Imputados",
+        "🆕 Por Imputar",
         "🚫 Anulados",
         "📅 Otros / Diario",
         "📊 Por Tipo de Gestión",
         "⚖️ Cuadre Mensual",
-        "📑 Ejecución2 (TD)",
-        "✅ Devengado (TD)",
-        "⏳ Por Devengar (TD)",
-        "⏰ Rendiciones Pendientes",
+        "📑 Ejecución",
+        "✅ Devengado",
+        "⏳ Por Devengar",
         "✈️ Vuelos (USD/PEN)",
         "🧳 Viáticos",
-        "🧾 Rendiciones",
+        "🧾 Total Rendiciones",
+        "⏰ Rendiciones pendientes de tramitar",
         "🛡️ Bitácora Observaciones"
     ] + [f"📁 {g}" for g in otras_genericas]
 
@@ -3539,19 +3539,19 @@ if mod_activo == "📂 SIGED & Gasto":
             return nullcontext() if subtab_siged == nombre else None
     
         t_buscador = _ctx_tab("🔎 Buscador Global")
-        t_imputados = _ctx_tab("✅ Imputados (Trazabilidad)")
-        t_bandeja = _ctx_tab("🆕 Por Imputar (GASTO)")
+        t_imputados = _ctx_tab("✅ Imputados")
+        t_bandeja = _ctx_tab("🆕 Por Imputar")
         t_anulados = _ctx_tab("🚫 Anulados")
         t_diario = _ctx_tab("📅 Otros / Diario")
         t_gestion = _ctx_tab("📊 Por Tipo de Gestión")
         t_cuadre = _ctx_tab("⚖️ Cuadre Mensual")
-        t_ejec2 = _ctx_tab("📑 Ejecución2 (TD)")
-        t_devengado = _ctx_tab("✅ Devengado (TD)")
-        t_por_dev = _ctx_tab("⏳ Por Devengar (TD)")
-        t_rend_pend = _ctx_tab("⏰ Rendiciones Pendientes")
+        t_ejec2 = _ctx_tab("📑 Ejecución")
+        t_devengado = _ctx_tab("✅ Devengado")
+        t_por_dev = _ctx_tab("⏳ Por Devengar")
         t_vuelos = _ctx_tab("✈️ Vuelos (USD/PEN)")
         t_viaticos = _ctx_tab("🧳 Viáticos")
-        t_rendiciones = _ctx_tab("🧾 Rendiciones")
+        t_rendiciones = _ctx_tab("🧾 Total Rendiciones")
+        t_rend_pend = _ctx_tab("⏰ Rendiciones pendientes de tramitar")
         t_bitacora_obs = _ctx_tab("🛡️ Bitácora Observaciones")
         tabs_otras_genericas = [(g, _ctx_tab(f"📁 {g}")) for g in otras_genericas]
 
@@ -4139,7 +4139,7 @@ if mod_activo == "📂 SIGED & Gasto":
                             elif cod_raw in exps_pg_set:
                                 badge_bandeja = " <span style='background:#FEF3C7; color:#92400E; padding:1px 6px; border-radius:6px; font-weight:700; font-size:0.75rem;'>🆕 Por Imputar</span>"
                             else:
-                                badge_bandeja = " <span style='background:#E0E7FF; color:#3730A3; padding:1px 6px; border-radius:6px; font-weight:700; font-size:0.75rem;'>📅 Otros / Técnico</span>"
+                                badge_bandeja = " <span style='background:#E0E7FF; color:#3730A3; padding:1px 6px; border-radius:6px; font-weight:700; font-size:0.75rem;'>📅 Otros / Diario</span>"
     
                         trazas = []
                         if r.get("_Es_Imp") == 1:
