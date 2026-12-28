@@ -5011,7 +5011,13 @@ if mod_activo == "📂 SIGED & Gasto":
 
                     cols_est_e2 = [c for c in ["DEVENGADO", "POR DEVENGAR"] if c in piv_e2.columns]
                     piv_e2["Total general"] = piv_e2[cols_est_e2].sum(axis=1)
-                    piv_e2 = piv_e2.sort_values(by=["Programa", "FECHA", "Genérica", "ESTADO", "Persona"]).reset_index(drop=True)
+                    piv_e2["_Ord_Fecha"] = pd.to_datetime(piv_e2["FECHA"], format="%d/%m/%Y", errors="coerce")
+                    piv_e2 = piv_e2.sort_values(
+                        by=["Programa", "_Ord_Fecha", "Genérica", "ESTADO", "Persona"],
+                        ascending=[True, False, True, True, True],
+                        na_position="last"
+                    ).drop(columns=["_Ord_Fecha"]).reset_index(drop=True)
+
 
                     cols_out_e2 = cols_fila_e2 + cols_est_e2 + ["Total general"]
                     filas_render_e2 = []
@@ -5378,7 +5384,12 @@ if mod_activo == "📂 SIGED & Gasto":
 
                     cols_val_dv = [c for c in ["DEVENGADO", "RENDICIONES PAGADAS"] if c in piv_dv.columns]
                     piv_dv["Total general"] = piv_dv[cols_val_dv].sum(axis=1)
-                    piv_dv = piv_dv.sort_values(by=["Programa", "FECHA", "Genérica", "ESTADO", "Persona"]).reset_index(drop=True)
+                    piv_dv["_Ord_Fecha"] = pd.to_datetime(piv_dv["FECHA"], format="%d/%m/%Y", errors="coerce")
+                    piv_dv = piv_dv.sort_values(
+                        by=["Programa", "_Ord_Fecha", "Genérica", "ESTADO", "Persona"],
+                        ascending=[True, False, True, True, True],
+                        na_position="last"
+                    ).drop(columns=["_Ord_Fecha"]).reset_index(drop=True)
 
                     cols_out_dv = cols_fila_dv + cols_val_dv + ["Total general"]
                     filas_dv_out, tipos_dv = [], []
