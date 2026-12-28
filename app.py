@@ -4952,15 +4952,13 @@ if mod_activo == "📂 SIGED & Gasto":
                 if "(en blanco)" in df_ejec2["FECHA (mes)"].unique():
                     meses_disp_e2.append("(en blanco)")
 
-                mes_actual_e2 = meses_abr_e2[pd.Timestamp.now(tz="America/Lima").month]
-                def_mes_e2 = mes_actual_e2 if mes_actual_e2 in meses_disp_e2 else (meses_disp_e2[-1] if meses_disp_e2 else "Todos")
                 gens_e2_disp = sorted([
                     str(g).strip() for g in df_ejec2.get("Genérica", pd.Series("", index=df_ejec2.index)).dropna().unique()
                     if str(g).strip() and str(g).strip().lower() not in ("nan", "none", "0")
                 ])
                 fe1, fe2 = st.columns([1.0, 1.3])
                 with fe1:
-                    sel_mes_e2 = st.selectbox("FECHA (mes)", ["Todos"] + meses_disp_e2, index=(["Todos"] + meses_disp_e2).index(def_mes_e2), key="e2_mes_sel")
+                    sel_mes_e2 = st.selectbox("FECHA (mes)", ["Todos"] + meses_disp_e2, index=0, key="e2_mes_sel")
                 with fe2:
                     sel_gen_e2 = st.selectbox("Genérica", ["Todas (con practicantes)", "Sin practicantes"] + gens_e2_disp, index=1, key="e2_gen_sel")
 
@@ -4972,10 +4970,24 @@ if mod_activo == "📂 SIGED & Gasto":
                         return df_in[~s_g.str.lower().str.contains("practic", na=False)].copy()
                     return df_in[s_g == opt_g].copy()
 
-                df_e2_f = _filtrar_gen_td(df_ejec2[df_ejec2["ESTADO.GENERAL"].notna()].copy(), sel_gen_e2)
+                df_e2_f = _filtrar_gen_td(
+                    df_ejec2[df_ejec2["ESTADO.GENERAL"].notna() & (df_ejec2["IMPORTE"].abs() >= 0.01)].copy(),
+                    sel_gen_e2
+                )
 
                 if sel_mes_e2 != "Todos":
                     df_e2_f = df_e2_f[df_e2_f["FECHA (mes)"] == sel_mes_e2].copy()
+
+                s_est_orig_e2 = df_e2_f["ESTADO"].fillna("").astype(str).str.strip().str.upper()
+                m_e2_dev_proy = float(df_e2_f[s_est_orig_e2.isin(["DEVENGADO", "POR DEVENGAR"])]["IMPORTE"].sum())
+                m_e2_rend_proy = float(df_e2_f[s_est_orig_e2.isin(["RENDICIONES PAGADAS", "RENDICIONES POR PAGAR"])]["IMPORTE"].sum())
+                m_e2_neto_proy = m_e2_dev_proy + m_e2_rend_proy
+
+                ke1, ke2, ke3 = st.columns(3)
+                ke1.metric("🟢 Devengado Proyectado", f"S/ {m_e2_dev_proy:,.2f}", "Devengado + Por Devengar", delta_color="off")
+                ke2.metric("🔵 Rendiciones Proyectadas", f"S/ {m_e2_rend_proy:,.2f}", "Pagadas + Por Pagar", delta_color="off")
+                ke3.metric("⚖️ Devengado Neto Proyectado", f"S/ {m_e2_neto_proy:,.2f}")
+
     
                 if df_e2_f.empty:
                     st.info("No hay movimientos en Ejecucion2 para el mes seleccionado.")
