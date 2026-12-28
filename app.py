@@ -275,8 +275,13 @@ def clasificar_tipo_gestion(row):
 
     esEntregable = (
         ("entregable" in txt or "conformidad" in txt)
-        and not ("inventario" in txt or "acciones orientadas" in txt)
+        and not (
+            "inventario" in txt
+            or "acciones orientadas" in txt
+            or "conformidades pendientes" in txt
+        )
     )
+
 
     areas_cont = ["upp", "gg", "oppm", "sdem", "srt", "dre", "ua"]
     kws_cont = [
@@ -374,7 +379,7 @@ def clasificar_tipo_gestion(row):
         return "13. TECNOLOGÍA", subtipo
     if "constancia de prestacion" in txt_norm:
         return "05. POST CONTRATACIÓN", subtipo
-    if "atencion de viatic" in txt_norm:
+    if "atencion de viatic" in txt_norm or "conformidades pendientes" in txt_norm:
         return "13. GESTIÓN ADMINISTRATIVA", subtipo
     if any(k in txt_norm for k in ["control posterior", "control interno", "contraloria", "oci", "implementacion de recomendaciones"]):
         return "13. CONTROL INTERNO / OCI", subtipo
