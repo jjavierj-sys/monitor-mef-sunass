@@ -3369,8 +3369,6 @@ if mod_activo == "📂 SIGED & Gasto":
         niveles = {}
         # 1. Por Imputar (GASTO): observable si hay pendientes, ok si está en 0
         niveles["🆕 Por Imputar (GASTO)"] = 2 if len(df_pend_gasto) > 0 else 4
-        # 2. Anulados: seguimiento si existen registros
-        niveles["🚫 Anulados"] = 3 if len(df_anul_siged) > 0 else 4
 
         if df_gasto is None or df_gasto.empty:
             return niveles
