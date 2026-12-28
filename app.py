@@ -3494,6 +3494,7 @@ if mod_activo == "📂 SIGED & Gasto":
         "📊 Por Tipo de Gestión",
         "⚖️ Cuadre Mensual",
         "📑 Ejecución2 (TD)",
+        "✅ Devengado (TD)",
         "⏳ Por Devengar (TD)",
         "⏰ Rendiciones Pendientes",
         "✈️ Vuelos (USD/PEN)",
@@ -3547,6 +3548,7 @@ if mod_activo == "📂 SIGED & Gasto":
         t_gestion = _ctx_tab("📊 Por Tipo de Gestión")
         t_cuadre = _ctx_tab("⚖️ Cuadre Mensual")
         t_ejec2 = _ctx_tab("📑 Ejecución2 (TD)")
+        t_devengado = _ctx_tab("✅ Devengado (TD)")
         t_por_dev = _ctx_tab("⏳ Por Devengar (TD)")
         t_rend_pend = _ctx_tab("⏰ Rendiciones Pendientes")
         t_vuelos = _ctx_tab("✈️ Vuelos (USD/PEN)")
@@ -5236,6 +5238,195 @@ if mod_activo == "📂 SIGED & Gasto":
                                 ])
                             )
                             st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_cs.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+        if t_devengado is not None:
+            if df_gasto is None or df_gasto.empty:
+                st.info("Carga o sincroniza la hoja GASTO para visualizar Devengado.")
+            else:
+                meses_abr_dv = {
+                    1: "Ene", 2: "Feb", 3: "Mar", 4: "Abr", 5: "May", 6: "Jun",
+                    7: "Jul", 8: "Ago", 9: "Set", 10: "Oct", 11: "Nov", 12: "Dic"
+                }
+
+                def _prep_rama_dv(df_in, mapa_ren):
+                    d = df_in.copy()
+                    for col_orig, col_dest in mapa_ren.items():
+                        d[col_dest] = d[col_orig] if col_orig in d.columns else None
+                    return d
+
+                df_dev_dv = _prep_rama_dv(df_gasto, {
+                    "GASTO": "ESTADO",
+                    "Mes.Devengue": "MES",
+                    "Fecha.Devengue": "FECHA",
+                    "Importe.Devengue": "IMPORTE",
+                    "Exp.Solicitud": "SIGED.DE.INICIO",
+                    "Exp.Devengado": "SIGED.DE.DEVENGADO"
+                })
+                df_ren_dv = _prep_rama_dv(df_gasto, {
+                    "RENDICIÓN": "ESTADO",
+                    "Mes.Proceso": "MES",
+                    "Fecha.Proceso": "FECHA",
+                    "Importe.Rendición": "IMPORTE",
+                    "Exp.Devengado": "SIGED.DE.INICIO",
+                    "Exp.Rendición": "SIGED.DE.DEVENGADO"
+                })
+                df_dv_all = pd.concat([df_ren_dv, df_dev_dv], ignore_index=True)
+                df_dv_all["ESTADO_NORM"] = df_dv_all["ESTADO"].fillna("").astype(str).str.strip().str.upper()
+                df_dv_all = df_dv_all[df_dv_all["ESTADO_NORM"].isin(["DEVENGADO", "RENDICIONES PAGADAS"])].copy()
+                df_dv_all["IMPORTE"] = pd.to_numeric(df_dv_all["IMPORTE"], errors="coerce").fillna(0.0)
+                df_dv_all = df_dv_all[df_dv_all["IMPORTE"].abs() >= 0.01].copy()
+
+                df_dv_all["_DT_FECHA"] = parsear_fecha_excel_str(df_dv_all["FECHA"])
+                df_dv_all["FECHA (mes)"] = df_dv_all["_DT_FECHA"].dt.month.map(meses_abr_dv).fillna("(en blanco)")
+
+                def _siged_clave_dv(row):
+                    dev_s = str(row.get("SIGED.DE.DEVENGADO") or "").strip()
+                    ini_s = str(row.get("SIGED.DE.INICIO") or "").strip()
+                    if dev_s.startswith("2026-"):
+                        return dev_s
+                    if ini_s.startswith("2026-"):
+                        return ini_s
+                    return "No.Aplica"
+
+                df_dv_all["SIGED.CLAVE"] = df_dv_all.apply(_siged_clave_dv, axis=1)
+                cols_sig_dv = [
+                    "Número de registro", "Asunto", "Fecha de creación",
+                    "Ubicación Persona", "Ubicación Área", "Observación", "Fecha de asignación"
+                ]
+                if df_siged is not None and not df_siged.empty and "Número de registro" in df_siged.columns:
+                    ref_dv = df_siged.drop_duplicates("Número de registro").copy()
+                    for cs in cols_sig_dv:
+                        if cs not in ref_dv.columns:
+                            ref_dv[cs] = ""
+                    ref_dv = ref_dv[cols_sig_dv].rename(columns={cs: f"SIGED.{cs}" for cs in cols_sig_dv})
+                    df_dv_all = df_dv_all.merge(ref_dv, left_on="SIGED.CLAVE", right_on="SIGED.Número de registro", how="left")
+                else:
+                    for cs in cols_sig_dv:
+                        df_dv_all[f"SIGED.{cs}"] = ""
+
+                orden_m_dv = [meses_abr_dv[i] for i in range(1, 13)]
+                meses_disp_dv = [m for m in orden_m_dv if m in df_dv_all["FECHA (mes)"].unique()]
+                if "(en blanco)" in df_dv_all["FECHA (mes)"].unique():
+                    meses_disp_dv.append("(en blanco)")
+
+                fd1, fd2 = st.columns([1.0, 1.3])
+                with fd1:
+                    sel_mes_dv = st.selectbox("FECHA (mes)", ["Todos"] + meses_disp_dv, key="dv_mes_sel")
+                with fd2:
+                    sel_est_dv = st.selectbox("Concepto", ["Ambos (Neto)", "DEVENGADO", "RENDICIONES PAGADAS"], key="dv_est_sel")
+
+                df_dv_f = df_dv_all.copy()
+                if sel_mes_dv != "Todos":
+                    df_dv_f = df_dv_f[df_dv_f["FECHA (mes)"] == sel_mes_dv]
+                if sel_est_dv != "Ambos (Neto)":
+                    df_dv_f = df_dv_f[df_dv_f["ESTADO_NORM"] == sel_est_dv]
+
+                m_dev_sum = float(df_dv_f[df_dv_f["ESTADO_NORM"] == "DEVENGADO"]["IMPORTE"].sum())
+                m_rpag_dv_sum = float(df_dv_f[df_dv_f["ESTADO_NORM"] == "RENDICIONES PAGADAS"]["IMPORTE"].sum())
+                kd1, kd2, kd3 = st.columns(3)
+                kd1.metric("🟢 Devengado", f"S/ {m_dev_sum:,.2f}")
+                kd2.metric("🔵 Rendiciones Pagadas", f"S/ {m_rpag_dv_sum:,.2f}")
+                kd3.metric("⚖️ Neto Devengado", f"S/ {m_dev_sum + m_rpag_dv_sum:,.2f}")
+                if df_dv_f.empty:
+                    st.info("Sin partidas en DEVENGADO ni RENDICIONES PAGADAS para este filtro.")
+                else:
+                    def _fmt_f_dv(s_col, con_hora=False):
+                        dt_s = parsear_fecha_excel_str(s_col)
+                        fmt_str = "%Y-%m-%d %H:%M:%S" if con_hora else "%Y-%m-%d"
+                        return dt_s.dt.strftime(fmt_str).fillna(
+                            s_col.fillna("").astype(str).str.strip().replace({"": "(en blanco)", "nan": "(en blanco)", "None": "(en blanco)"})
+                        )
+
+                    df_dv_f["FECHA"] = _fmt_f_dv(df_dv_f["FECHA"])
+                    df_dv_f["Fecha.Inicio"] = _fmt_f_dv(df_dv_f.get("Fecha.Inicio", pd.Series("", index=df_dv_f.index)))
+                    df_dv_f["Fecha.Fin"] = _fmt_f_dv(df_dv_f.get("Fecha.Fin", pd.Series("", index=df_dv_f.index)))
+                    for c_f_dmy_dv in ["FECHA", "Fecha.Inicio", "Fecha.Fin"]:
+                        dt_tmp_dv = parsear_fecha_excel_str(df_dv_f[c_f_dmy_dv])
+                        df_dv_f[c_f_dmy_dv] = dt_tmp_dv.dt.strftime("%d/%m/%Y").fillna(df_dv_f[c_f_dmy_dv])
+                    df_dv_f["SIGED.Fecha de asignación"] = _fmt_f_dv(df_dv_f["SIGED.Fecha de asignación"], con_hora=True)
+
+                    df_dv_f["SIGED.Ubicación"] = (
+                        df_dv_f["SIGED.Ubicación Área"].astype(str).str.strip()
+                        + " ("
+                        + df_dv_f["SIGED.Ubicación Persona"].astype(str).str.strip()
+                        + ")"
+                    )
+
+                    cols_fila_dv = [
+                        "Programa", "FECHA", "Genérica", "ESTADO", "Actividad",
+                        "Fecha.Inicio", "Fecha.Fin", "Alcance", "Persona", "SIGA",
+                        "SIAF", "CCP", "OS", "SIGED.CLAVE", "SIGED.DE.INICIO",
+                        "SIGED.Asunto", "SIGED.Ubicación",
+                        "SIGED.Fecha de asignación", "SIGED.Observación"
+                    ]
+                    for cf in cols_fila_dv:
+                        if cf not in df_dv_f.columns:
+                            df_dv_f[cf] = "(en blanco)"
+                        else:
+                            df_dv_f[cf] = df_dv_f[cf].fillna("").astype(str).str.strip().str.replace(r"\.0$", "", regex=True).replace({"": "(en blanco)", "nan": "(en blanco)", "None": "(en blanco)"})
+
+                    piv_dv = df_dv_f.pivot_table(
+                        index=cols_fila_dv,
+                        columns="ESTADO_NORM",
+                        values="IMPORTE",
+                        aggfunc="sum",
+                        fill_value=0.0
+                    ).reset_index()
+
+                    cols_val_dv = [c for c in ["DEVENGADO", "RENDICIONES PAGADAS"] if c in piv_dv.columns]
+                    piv_dv["Total general"] = piv_dv[cols_val_dv].sum(axis=1)
+                    piv_dv = piv_dv.sort_values(by=["Programa", "FECHA", "Genérica", "ESTADO", "Persona"]).reset_index(drop=True)
+
+                    cols_out_dv = cols_fila_dv + cols_val_dv + ["Total general"]
+                    filas_dv_out, tipos_dv = [], []
+                    for prog_nom, sub_p in piv_dv.groupby("Programa", sort=False):
+                        for _, r_dv in sub_p.iterrows():
+                            filas_dv_out.append({c: r_dv[c] for c in cols_out_dv})
+                            tipos_dv.append("ITEM")
+                        sub_r = {c: "" for c in cols_out_dv}
+                        sub_r["Programa"] = f"Total {prog_nom}"
+                        for cn in cols_val_dv + ["Total general"]:
+                            sub_r[cn] = float(sub_p[cn].sum())
+                        filas_dv_out.append(sub_r)
+                        tipos_dv.append("SUBTOTAL")
+
+                    tot_dv = {c: "" for c in cols_out_dv}
+                    tot_dv["Programa"] = "Total general"
+                    for cn in cols_val_dv + ["Total general"]:
+                        tot_dv[cn] = float(piv_dv[cn].sum())
+                    filas_dv_out.append(tot_dv)
+                    tipos_dv.append("TOTAL")
+
+                    df_dv_show = pd.DataFrame(filas_dv_out)
+                    for c_txt_dv in cols_fila_dv:
+                        df_dv_show[c_txt_dv] = (
+                            df_dv_show[c_txt_dv].astype(str)
+                            .str.replace("No.Aplica", "No Aplica", regex=False)
+                            .apply(lambda s: re.sub(r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])", " ", s))
+                        )
+                    df_dv_show = df_dv_show.rename(columns={c: re.sub(r"\.+", " ", c).strip() for c in df_dv_show.columns})
+                    fmt_dv = {cn: (lambda x: "" if x == "" else f"{float(x):,.2f}") for cn in cols_val_dv + ["Total general"]}
+
+                    def _estilo_dv(row):
+                        tf = tipos_dv[row.name]
+                        if tf == "TOTAL":
+                            return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
+                        if tf == "SUBTOTAL":
+                            return ["background-color: #F1F5F9; color: #0F172A; font-weight: 800; border-top: 1px solid #CBD5E1;"] * len(row)
+                        return [""] * len(row)
+
+                    styler_dv = (
+                        df_dv_show.style
+                        .format(fmt_dv)
+                        .apply(_estilo_dv, axis=1)
+                        .set_table_styles([
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.78rem")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 8px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
+                            {"selector": "td", "props": [("padding", "5px 8px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                            {"selector": f"th:nth-child(n+{len(cols_fila_dv) + 1}), td:nth-child(n+{len(cols_fila_dv) + 1})", "props": [("text-align", "right !important")]}
+                        ])
+                    )
+                    st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_dv.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
         
         if t_por_dev is not None:
             if df_gasto is None or df_gasto.empty:
