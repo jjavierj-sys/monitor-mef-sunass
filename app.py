@@ -5009,7 +5009,7 @@ if mod_activo == "📂 SIGED & Gasto":
                         "Programa", "FECHA", "Genérica", "ESTADO", "Actividad",
                         "Fecha.Inicio", "Fecha.Fin", "Alcance", "Persona", "SIGA",
                         "SIAF", "CCP", "OS", "SIGED.CLAVE", "SIGED.DE.INICIO",
-                        "SIGED.Asunto", "SIGED.Ubicación",
+                        "SIGED.Ubicación",
                         "SIGED.Fecha de asignación", "SIGED.Observación"
                     ]
 
@@ -5396,7 +5396,7 @@ if mod_activo == "📂 SIGED & Gasto":
                         "Programa", "FECHA", "Genérica", "ESTADO", "Actividad",
                         "Fecha.Inicio", "Fecha.Fin", "Alcance", "Persona", "SIGA",
                         "SIAF", "CCP", "OS", "SIGED.CLAVE", "SIGED.DE.INICIO",
-                        "SIGED.Asunto", "SIGED.Ubicación",
+                        "SIGED.Ubicación",
                         "SIGED.Fecha de asignación", "SIGED.Observación"
                     ]
                     for cf in cols_fila_dv:
@@ -5681,7 +5681,7 @@ if mod_activo == "📂 SIGED & Gasto":
                         "Programa", "FECHA", "Genérica", "ESTADO", "Situación / Ajuste", "Actividad",
                         "Fecha.Inicio", "Fecha.Fin", "Alcance", "Persona", "SIGA",
                         "SIAF", "CCP", "OS", "SIGED.CLAVE", "SIGED.DE.INICIO",
-                        "SIGED.Asunto", "SIGED.Ubicación",
+                        "SIGED.Ubicación",
                         "SIGED.Fecha de asignación", "SIGED.Observación"
                     ]
 
