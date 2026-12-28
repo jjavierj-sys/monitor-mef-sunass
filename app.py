@@ -4956,8 +4956,26 @@ if mod_activo == "📂 SIGED & Gasto":
 
                 mes_actual_e2 = meses_abr_e2[pd.Timestamp.now(tz="America/Lima").month]
                 def_mes_e2 = mes_actual_e2 if mes_actual_e2 in meses_disp_e2 else (meses_disp_e2[-1] if meses_disp_e2 else "Todos")
-                sel_mes_e2 = st.selectbox("FECHA (mes)", ["Todos"] + meses_disp_e2, index=(["Todos"] + meses_disp_e2).index(def_mes_e2), key="e2_mes_sel")
-                df_e2_f = df_ejec2[df_ejec2["ESTADO.GENERAL"].notna()].copy()
+                gens_e2_disp = sorted([
+                    str(g).strip() for g in df_ejec2.get("Genérica", pd.Series("", index=df_ejec2.index)).dropna().unique()
+                    if str(g).strip() and str(g).strip().lower() not in ("nan", "none", "0")
+                ])
+                fe1, fe2 = st.columns([1.0, 1.3])
+                with fe1:
+                    sel_mes_e2 = st.selectbox("FECHA (mes)", ["Todos"] + meses_disp_e2, index=(["Todos"] + meses_disp_e2).index(def_mes_e2), key="e2_mes_sel")
+                with fe2:
+                    sel_gen_e2 = st.selectbox("Genérica", ["Todas (con practicantes)", "Sin practicantes"] + gens_e2_disp, key="e2_gen_sel")
+
+                def _filtrar_gen_td(df_in, opt_g):
+                    if df_in is None or df_in.empty or opt_g == "Todas (con practicantes)":
+                        return df_in
+                    s_g = df_in.get("Genérica", pd.Series("", index=df_in.index)).fillna("").astype(str).str.strip()
+                    if opt_g == "Sin practicantes":
+                        return df_in[~s_g.str.lower().str.contains("practic", na=False)].copy()
+                    return df_in[s_g == opt_g].copy()
+
+                df_e2_f = _filtrar_gen_td(df_ejec2[df_ejec2["ESTADO.GENERAL"].notna()].copy(), sel_gen_e2)
+
                 if sel_mes_e2 != "Todos":
                     df_e2_f = df_e2_f[df_e2_f["FECHA (mes)"] == sel_mes_e2].copy()
     
@@ -5094,7 +5112,7 @@ if mod_activo == "📂 SIGED & Gasto":
                             return "PP082 (Meta 1)"
                         return f"Meta {m_cod}" if m_cod else "Sin Meta"
 
-                    df_e2_ctrl = df_ejec2[df_ejec2["ESTADO.GENERAL"].notna()].copy()
+                    df_e2_ctrl = _filtrar_gen_td(df_ejec2[df_ejec2["ESTADO.GENERAL"].notna()].copy(), sel_gen_e2)
                     df_e2_ctrl["_Meta"] = df_e2_ctrl.get("Programa", pd.Series("", index=df_e2_ctrl.index)).apply(_meta_desde_prog_e2)
                     df_e2_ctrl["_SIAF_Key"] = (
                         df_e2_ctrl.get("SIAF", pd.Series("", index=df_e2_ctrl.index))
@@ -5126,6 +5144,8 @@ if mod_activo == "📂 SIGED & Gasto":
                         df_p_e2 = pd.DataFrame(columns=["_Meta", "_SIAF_Key", "FECHA (mes)", "Suma de Devengado"])
 
                     df_mef_e2 = df_mens[df_mens["Generica"].astype(str).str.startswith("2.3")].copy() if not df_mens.empty else pd.DataFrame()
+                    if not df_mef_e2.empty and sel_gen_e2 == "Sin practicantes":
+                        df_mef_e2 = df_mef_e2[~df_mef_e2["EspecificaCompleta"].astype(str).str.startswith("2.3.2.7.5.2")].copy()
                     if not df_mef_e2.empty:
                         inv_mef_e2 = {v: meses_abr_e2[k] for k, v in nombres_mes_mef_e2.items()}
                         df_mef_e2["FECHA (mes)"] = df_mef_e2["Mes"].map(inv_mef_e2).fillna("(en blanco)")
@@ -5318,17 +5338,28 @@ if mod_activo == "📂 SIGED & Gasto":
                 if "(en blanco)" in df_dv_all["FECHA (mes)"].unique():
                     meses_disp_dv.append("(en blanco)")
 
-                fd1, fd2 = st.columns([1.0, 1.3])
+                gens_dv_disp = sorted([
+                    str(g).strip() for g in df_dv_all.get("Genérica", pd.Series("", index=df_dv_all.index)).dropna().unique()
+                    if str(g).strip() and str(g).strip().lower() not in ("nan", "none", "0")
+                ])
+                fd1, fd2, fd3 = st.columns([0.9, 1.15, 1.25])
                 with fd1:
                     sel_mes_dv = st.selectbox("FECHA (mes)", ["Todos"] + meses_disp_dv, key="dv_mes_sel")
                 with fd2:
                     sel_est_dv = st.selectbox("Concepto", ["Ambos (Neto)", "DEVENGADO", "RENDICIONES PAGADAS"], key="dv_est_sel")
+                with fd3:
+                    sel_gen_dv = st.selectbox("Genérica", ["Todas (con practicantes)", "Sin practicantes"] + gens_dv_disp, key="dv_gen_sel")
 
                 df_dv_f = df_dv_all.copy()
                 if sel_mes_dv != "Todos":
                     df_dv_f = df_dv_f[df_dv_f["FECHA (mes)"] == sel_mes_dv]
                 if sel_est_dv != "Ambos (Neto)":
                     df_dv_f = df_dv_f[df_dv_f["ESTADO_NORM"] == sel_est_dv]
+                if sel_gen_dv == "Sin practicantes":
+                    df_dv_f = df_dv_f[~df_dv_f.get("Genérica", pd.Series("", index=df_dv_f.index)).fillna("").astype(str).str.lower().str.contains("practic", na=False)]
+                elif sel_gen_dv != "Todas (con practicantes)":
+                    df_dv_f = df_dv_f[df_dv_f.get("Genérica", pd.Series("", index=df_dv_f.index)).fillna("").astype(str).str.strip() == sel_gen_dv]
+
 
                 m_dev_sum = float(df_dv_f[df_dv_f["ESTADO_NORM"] == "DEVENGADO"]["IMPORTE"].sum())
                 m_rpag_dv_sum = float(df_dv_f[df_dv_f["ESTADO_NORM"] == "RENDICIONES PAGADAS"]["IMPORTE"].sum())
@@ -5514,17 +5545,28 @@ if mod_activo == "📂 SIGED & Gasto":
                 if "(en blanco)" in df_pd_all["FECHA (mes)"].unique():
                     meses_disp_pd.append("(en blanco)")
 
-                fp1, fp2 = st.columns([1.0, 1.3])
+                gens_pd_disp = sorted([
+                    str(g).strip() for g in df_pd_all.get("Genérica", pd.Series("", index=df_pd_all.index)).dropna().unique()
+                    if str(g).strip() and str(g).strip().lower() not in ("nan", "none", "0")
+                ])
+                fp1, fp2, fp3 = st.columns([0.9, 1.15, 1.25])
                 with fp1:
                     sel_mes_pd = st.selectbox("FECHA (mes)", ["Todos"] + meses_disp_pd, key="pd_mes_sel")
                 with fp2:
                     sel_est_pd = st.selectbox("Concepto", ["Ambos (Neto)", "POR DEVENGAR", "RENDICIONES POR PAGAR"], key="pd_est_sel")
+                with fp3:
+                    sel_gen_pd = st.selectbox("Genérica", ["Todas (con practicantes)", "Sin practicantes"] + gens_pd_disp, key="pd_gen_sel")
 
                 df_pd_f = df_pd_all.copy()
                 if sel_mes_pd != "Todos":
                     df_pd_f = df_pd_f[df_pd_f["FECHA (mes)"] == sel_mes_pd]
                 if sel_est_pd != "Ambos (Neto)":
                     df_pd_f = df_pd_f[df_pd_f["ESTADO_NORM"] == sel_est_pd]
+                if sel_gen_pd == "Sin practicantes":
+                    df_pd_f = df_pd_f[~df_pd_f.get("Genérica", pd.Series("", index=df_pd_f.index)).fillna("").astype(str).str.lower().str.contains("practic", na=False)]
+                elif sel_gen_pd != "Todas (con practicantes)":
+                    df_pd_f = df_pd_f[df_pd_f.get("Genérica", pd.Series("", index=df_pd_f.index)).fillna("").astype(str).str.strip() == sel_gen_pd]
+
 
                 m_pdev_sum = float(df_pd_f[df_pd_f["ESTADO_NORM"] == "POR DEVENGAR"]["IMPORTE"].sum())
                 m_rpag_sum = float(df_pd_f[df_pd_f["ESTADO_NORM"] == "RENDICIONES POR PAGAR"]["IMPORTE"].sum())
