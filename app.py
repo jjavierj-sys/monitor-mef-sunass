@@ -4969,13 +4969,21 @@ if mod_activo == "📂 SIGED & Gasto":
                         df_e2_f[c_f_dmy] = dt_tmp_e2.dt.strftime("%d/%m/%Y").fillna(df_e2_f[c_f_dmy])
                     df_e2_f["SIGED.Fecha de asignación"] = _fmt_f_e2(df_e2_f["SIGED.Fecha de asignación"], con_hora=True)
 
+                    df_e2_f["SIGED.Ubicación"] = (
+                        df_e2_f["SIGED.Ubicación Área"].astype(str).str.strip()
+                        + " ("
+                        + df_e2_f["SIGED.Ubicación Persona"].astype(str).str.strip()
+                        + ")"
+                    )
+
                     cols_fila_e2 = [
                         "Programa", "FECHA", "Genérica", "ESTADO", "Actividad",
                         "Fecha.Inicio", "Fecha.Fin", "Alcance", "Persona", "SIGA",
                         "SIAF", "CCP", "OS", "SIGED.CLAVE", "SIGED.DE.INICIO",
-                        "SIGED.Asunto", "SIGED.Ubicación Persona", "SIGED.Ubicación Área",
+                        "SIGED.Asunto", "SIGED.Ubicación",
                         "SIGED.Fecha de asignación", "SIGED.Observación"
                     ]
+
                     for cf in cols_fila_e2:
                         if cf not in df_e2_f.columns:
                             df_e2_f[cf] = "(en blanco)"
@@ -5409,13 +5417,21 @@ if mod_activo == "📂 SIGED & Gasto":
                         dt_tmp_pd = parsear_fecha_excel_str(df_pd_f[c_f_dmy_pd])
                         df_pd_f[c_f_dmy_pd] = dt_tmp_pd.dt.strftime("%d/%m/%Y").fillna(df_pd_f[c_f_dmy_pd])
 
+                    df_pd_f["SIGED.Ubicación"] = (
+                        df_pd_f["SIGED.Ubicación Área"].astype(str).str.strip()
+                        + " ("
+                        + df_pd_f["SIGED.Ubicación Persona"].astype(str).str.strip()
+                        + ")"
+                    )
+
                     cols_fila_pd = [
                         "Programa", "FECHA", "Genérica", "ESTADO", "Situación / Ajuste", "Actividad",
                         "Fecha.Inicio", "Fecha.Fin", "Alcance", "Persona", "SIGA",
                         "SIAF", "CCP", "OS", "SIGED.CLAVE", "SIGED.DE.INICIO",
-                        "SIGED.Asunto", "SIGED.Ubicación Persona", "SIGED.Ubicación Área",
+                        "SIGED.Asunto", "SIGED.Ubicación",
                         "SIGED.Fecha de asignación", "SIGED.Observación"
                     ]
+
                     for cf in cols_fila_pd:
                         if cf not in df_pd_f.columns:
                             df_pd_f[cf] = "(en blanco)"
