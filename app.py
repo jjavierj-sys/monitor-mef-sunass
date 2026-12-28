@@ -1208,19 +1208,27 @@ if mod_activo == "💰 Presupuesto MEF":
                 imp_gm = pd.to_numeric(dg_m.get("Importe.Devengue", 0.0), errors="coerce").fillna(0.0)
                 est_rm = dg_m.get("RENDICIÓN", pd.Series("", index=dg_m.index)).fillna("").astype(str).str.strip().str.upper()
                 imp_rm = pd.to_numeric(dg_m.get("Importe.Rendición", 0.0), errors="coerce").fillna(0.0)
-                neto_pend_m = (
-                    float(imp_gm[(est_gm == "POR DEVENGAR") & (imp_gm.abs() >= 0.01)].sum())
-                    + float(imp_rm[(est_rm == "RENDICIONES POR PAGAR") & (imp_rm.abs() >= 0.01)].sum())
-                )
+                s_pdev_m = float(imp_gm[(est_gm == "POR DEVENGAR") & (imp_gm.abs() >= 0.01)].sum())
+                s_rpag_m = float(imp_rm[(est_rm == "RENDICIONES POR PAGAR") & (imp_rm.abs() >= 0.01)].sum())
+                neto_pend_m = s_pdev_m + s_rpag_m
+            else:
+                s_pdev_m, s_rpag_m = 0.0, 0.0
 
             dev_neto_proy = dev_tot + neto_pend_m
             pct_proy = (dev_neto_proy / pim_tot * 100.0) if pim_tot > 0 else 0.0
             saldo_proy = pim_tot - dev_neto_proy
 
-            p1, p2, p3 = st.columns(3)
-            p1.metric("🏁 Dev. Neto Proy.", f"{dev_neto_proy:,.2f}", f"{neto_pend_m:+,.2f} pend.", delta_color="off")
+            p0, p1, p2, p3 = st.columns(4)
+            p0.metric("🏁 Dev. Neto Proy.", f"{dev_neto_proy:,.2f}", f"{neto_pend_m:+,.2f} pend.", delta_color="off")
+            p1.metric(
+                "⏳ Proy. por Ejecutar",
+                f"{neto_pend_m:,.2f}",
+                f"{s_pdev_m:,.2f} dev. / {s_rpag_m:,.2f} T6",
+                delta_color="off"
+            )
             p2.metric("📈 Avance % Proy.", f"{pct_proy:.2f}%")
             p3.metric("🧾 Saldo PIM Proy.", f"{saldo_proy:,.2f}")
+
 
 
     
