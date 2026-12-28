@@ -5170,10 +5170,12 @@ if mod_activo == "📂 SIGED & Gasto":
                                 sk_g for sk_g, gset in siafs_por_gen_g.items()
                                 if any("practic" in gv for gv in gset)
                             }
+                            no_en_gasto = ~df_p_e2["_SIAF_Key"].isin(siafs_por_gen_g.keys())
                             df_p_e2 = df_p_e2[
                                 (~df_p_e2["_SIAF_Key"].isin(siafs_prac))
-                                & (~s_glosa_p.str.contains("practic|subvenc", na=False))
+                                & (~(no_en_gasto & s_glosa_p.str.contains("practic|subvenc", na=False)))
                             ].copy()
+
                         else:
                             gen_obj_l = sel_gen_e2.strip().lower()
                             siafs_obj = {
