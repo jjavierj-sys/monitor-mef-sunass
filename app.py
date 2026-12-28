@@ -4326,11 +4326,15 @@ if mod_activo == "📂 SIGED & Gasto":
     
         
         def parsear_fecha_excel_str(serie):
-            return serie.apply(
-                lambda x: pd.to_datetime(x, unit="D", origin="1899-12-30")
-                if isinstance(x, (int, float)) and x > 20000
-                else pd.to_datetime(str(x).strip(), dayfirst=True, errors="coerce")
-            )
+            def _conv_una_fec(x):
+                if isinstance(x, (int, float)) and x > 20000:
+                    return pd.to_datetime(x, unit="D", origin="1899-12-30")
+                s = str(x if x is not None else "").strip()
+                if re.match(r"^\d{4}-\d{2}-\d{2}", s):
+                    return pd.to_datetime(s, dayfirst=False, errors="coerce")
+                return pd.to_datetime(s, dayfirst=True, errors="coerce")
+            return serie.apply(_conv_una_fec)
+
     
         def formatear_mes_anio_gasto(serie_mes, serie_fecha_respaldo=None):
             def _conv(val, fec_dt):
@@ -4962,7 +4966,7 @@ if mod_activo == "📂 SIGED & Gasto":
                 else:
                     def _fmt_f_e2(s_col, con_hora=False):
                         dt_s = parsear_fecha_excel_str(s_col)
-                        fmt_str = "%Y-%m-%d %H:%M:%S" if con_hora else "%Y-%m-%d"
+                        fmt_str = "%d/%m/%Y %H:%M:%S" if con_hora else "%d/%m/%Y"
                         return dt_s.dt.strftime(fmt_str).fillna(
                             s_col.fillna("").astype(str).str.strip().replace({"": "(en blanco)", "nan": "(en blanco)", "None": "(en blanco)"})
                         )
@@ -5331,7 +5335,7 @@ if mod_activo == "📂 SIGED & Gasto":
                 else:
                     def _fmt_f_dv(s_col, con_hora=False):
                         dt_s = parsear_fecha_excel_str(s_col)
-                        fmt_str = "%Y-%m-%d %H:%M:%S" if con_hora else "%Y-%m-%d"
+                        fmt_str = "%d/%m/%Y %H:%M:%S" if con_hora else "%d/%m/%Y"
                         return dt_s.dt.strftime(fmt_str).fillna(
                             s_col.fillna("").astype(str).str.strip().replace({"": "(en blanco)", "nan": "(en blanco)", "None": "(en blanco)"})
                         )
@@ -5523,7 +5527,7 @@ if mod_activo == "📂 SIGED & Gasto":
                 else:
                     def _fmt_f_pd(s_col, con_hora=False):
                         dt_s = parsear_fecha_excel_str(s_col)
-                        fmt_str = "%Y-%m-%d %H:%M:%S" if con_hora else "%Y-%m-%d"
+                        fmt_str = "%d/%m/%Y %H:%M:%S" if con_hora else "%d/%m/%Y"
                         return dt_s.dt.strftime(fmt_str).fillna(
                             s_col.fillna("").astype(str).str.strip().replace({"": "(en blanco)", "nan": "(en blanco)", "None": "(en blanco)"})
                         )
