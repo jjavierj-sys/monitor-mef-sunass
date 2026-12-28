@@ -4964,23 +4964,22 @@ if mod_activo == "📂 SIGED & Gasto":
                     df_e2_f["FECHA"] = _fmt_f_e2(df_e2_f["FECHA"])
                     df_e2_f["Fecha.Inicio"] = _fmt_f_e2(df_e2_f.get("Fecha.Inicio", pd.Series("", index=df_e2_f.index)))
                     df_e2_f["Fecha.Fin"] = _fmt_f_e2(df_e2_f.get("Fecha.Fin", pd.Series("", index=df_e2_f.index)))
-                    df_e2_f["SIGED.Fecha de creación (mes)"] = dt_screa.dt.month.map(meses_abr_e2).fillna("(en blanco)")
-                    df_e2_f["SIGED.Fecha de creación"] = _fmt_f_e2(df_e2_f["SIGED.Fecha de creación"])
+                    for c_f_dmy in ["FECHA", "Fecha.Inicio", "Fecha.Fin"]:
+                        dt_tmp_e2 = parsear_fecha_excel_str(df_e2_f[c_f_dmy])
+                        df_e2_f[c_f_dmy] = dt_tmp_e2.dt.strftime("%d/%m/%Y").fillna(df_e2_f[c_f_dmy])
                     df_e2_f["SIGED.Fecha de asignación"] = _fmt_f_e2(df_e2_f["SIGED.Fecha de asignación"], con_hora=True)
 
                     cols_fila_e2 = [
                         "Programa", "FECHA", "Genérica", "ESTADO", "Actividad",
                         "Fecha.Inicio", "Fecha.Fin", "Alcance", "Persona", "SIGA",
-                        "SIAF", "CCP", "OS", "SIGED.Fecha de creación (mes)",
-                        "SIGED.Fecha de creación", "SIGED.CLAVE", "SIGED.DE.INICIO",
-                        "SIGED.DE.DEVENGADO", "Exp.Rendición", "Fech.PagoMEF",
+                        "SIAF", "CCP", "OS", "SIGED.CLAVE", "SIGED.DE.INICIO",
                         "SIGED.Asunto", "SIGED.Ubicación Persona", "SIGED.Ubicación Área",
-                        "SIGED.Fecha de asignación", "SIGED.Observación", "Monto.Dev."
+                        "SIGED.Fecha de asignación", "SIGED.Observación"
                     ]
                     for cf in cols_fila_e2:
                         if cf not in df_e2_f.columns:
                             df_e2_f[cf] = "(en blanco)"
-                        elif cf != "Monto.Dev.":
+                        else:
                             df_e2_f[cf] = df_e2_f[cf].fillna("").astype(str).str.strip().str.replace(r"\.0$", "", regex=True).replace({"": "(en blanco)", "nan": "(en blanco)", "None": "(en blanco)"})
 
                     piv_e2 = df_e2_f.pivot_table(
@@ -5017,7 +5016,14 @@ if mod_activo == "📂 SIGED & Gasto":
                     tipos_e2.append("TOTAL")
 
                     df_e2_show = pd.DataFrame(filas_render_e2)
-                    fmt_num_e2 = {cn: (lambda x: "" if x == "" else f"{float(x):,.2f}") for cn in ["Monto.Dev."] + cols_est_e2 + ["Total general"]}
+                    for c_txt_e2 in cols_fila_e2:
+                        df_e2_show[c_txt_e2] = (
+                            df_e2_show[c_txt_e2].astype(str)
+                            .str.replace("No.Aplica", "No Aplica", regex=False)
+                            .apply(lambda s: re.sub(r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])", " ", s))
+                        )
+                    df_e2_show = df_e2_show.rename(columns={c: re.sub(r"\.+", " ", c).strip() for c in df_e2_show.columns})
+                    fmt_num_e2 = {cn: (lambda x: "" if x == "" else f"{float(x):,.2f}") for cn in cols_est_e2 + ["Total general"]}
 
                     def _estilo_e2(row):
                         t_f = tipos_e2[row.name]
@@ -5035,10 +5041,11 @@ if mod_activo == "📂 SIGED & Gasto":
                             {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.78rem")]},
                             {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 8px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
                             {"selector": "td", "props": [("padding", "5px 8px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                            {"selector": f"th:nth-child(n+{len(cols_fila_e2)}), td:nth-child(n+{len(cols_fila_e2)})", "props": [("text-align", "right !important")]}
+                            {"selector": f"th:nth-child(n+{len(cols_fila_e2) + 1}), td:nth-child(n+{len(cols_fila_e2) + 1})", "props": [("text-align", "right !important")]}
                         ])
                     )
                     st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_e2.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
 
                     st.markdown("##### ⚖️ Cuadre Mensual por Meta (APNOP Meta 61 y PP082 Meta 1) y Cruce Total por SIAF")
 
@@ -5398,19 +5405,21 @@ if mod_activo == "📂 SIGED & Gasto":
 
                     df_pd_f["Situación / Ajuste"] = df_pd_f.apply(_situacion_fila_pd, axis=1)
 
+                    for c_f_dmy_pd in ["FECHA", "Fecha.Inicio", "Fecha.Fin"]:
+                        dt_tmp_pd = parsear_fecha_excel_str(df_pd_f[c_f_dmy_pd])
+                        df_pd_f[c_f_dmy_pd] = dt_tmp_pd.dt.strftime("%d/%m/%Y").fillna(df_pd_f[c_f_dmy_pd])
+
                     cols_fila_pd = [
                         "Programa", "FECHA", "Genérica", "ESTADO", "Situación / Ajuste", "Actividad",
                         "Fecha.Inicio", "Fecha.Fin", "Alcance", "Persona", "SIGA",
-                        "SIAF", "CCP", "OS", "SIGED.Fecha de creación (mes)",
-                        "SIGED.Fecha de creación", "SIGED.CLAVE", "SIGED.DE.INICIO",
-                        "SIGED.DE.DEVENGADO", "Exp.Rendición", "Fech.PagoMEF",
+                        "SIAF", "CCP", "OS", "SIGED.CLAVE", "SIGED.DE.INICIO",
                         "SIGED.Asunto", "SIGED.Ubicación Persona", "SIGED.Ubicación Área",
-                        "SIGED.Fecha de asignación", "SIGED.Observación", "Monto.Dev."
+                        "SIGED.Fecha de asignación", "SIGED.Observación"
                     ]
                     for cf in cols_fila_pd:
                         if cf not in df_pd_f.columns:
                             df_pd_f[cf] = "(en blanco)"
-                        elif cf != "Monto.Dev.":
+                        else:
                             df_pd_f[cf] = df_pd_f[cf].fillna("").astype(str).str.strip().str.replace(r"\.0$", "", regex=True).replace({"": "(en blanco)", "nan": "(en blanco)", "None": "(en blanco)"})
 
                     piv_pd = df_pd_f.pivot_table(
@@ -5463,7 +5472,14 @@ if mod_activo == "📂 SIGED & Gasto":
                     tipos_pd.append("TOTAL")
 
                     df_pd_show = pd.DataFrame(filas_pd_out)
-                    fmt_pd = {cn: (lambda x: "" if x == "" else f"{float(x):,.2f}") for cn in ["Monto.Dev."] + cols_val_pd + ["Total general"]}
+                    for c_txt_pd in cols_fila_pd:
+                        df_pd_show[c_txt_pd] = (
+                            df_pd_show[c_txt_pd].astype(str)
+                            .str.replace("No.Aplica", "No Aplica", regex=False)
+                            .apply(lambda s: re.sub(r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])", " ", s))
+                        )
+                    df_pd_show = df_pd_show.rename(columns={c: re.sub(r"\.+", " ", c).strip() for c in df_pd_show.columns})
+                    fmt_pd = {cn: (lambda x: "" if x == "" else f"{float(x):,.2f}") for cn in cols_val_pd + ["Total general"]}
 
                     def _estilo_pd(row):
                         tf = tipos_pd[row.name]
@@ -5480,7 +5496,6 @@ if mod_activo == "📂 SIGED & Gasto":
                             return ["background-color: #EFF6FF;"] * len(row)
                         return [""] * len(row)
 
-
                     styler_pd = (
                         df_pd_show.style
                         .format(fmt_pd)
@@ -5489,10 +5504,11 @@ if mod_activo == "📂 SIGED & Gasto":
                             {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.78rem")]},
                             {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 8px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
                             {"selector": "td", "props": [("padding", "5px 8px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                            {"selector": f"th:nth-child(n+{len(cols_fila_pd)}), td:nth-child(n+{len(cols_fila_pd)})", "props": [("text-align", "right !important")]}
+                            {"selector": f"th:nth-child(n+{len(cols_fila_pd) + 1}), td:nth-child(n+{len(cols_fila_pd) + 1})", "props": [("text-align", "right !important")]}
                         ])
                     )
                     st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_pd.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
+
 
         if t_rend_pend is not None:
             st.markdown("##### ⏰ Rendiciones Pendientes y Control de Plazos (Máx. 5 días hábiles post-retorno)")
