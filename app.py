@@ -5755,14 +5755,14 @@ if mod_activo == "📂 SIGED & Gasto":
                         if tf == "TOTAL":
                             return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
                         if tf == "SUBTOTAL":
-                            return ["background-color: #F1F5F9; color: #0F172A; font-weight: 800; border-top: 1px solid #CBD5E1;"] * len(row)
+                            return ["background-color: #E2E8F0; color: #0F172A; font-weight: 800; border-top: 1px solid #94A3B8; border-bottom: 1px solid #CBD5E1;"] * len(row)
                         sit_f = str(row.get("Situación / Ajuste", ""))
                         if sit_f.startswith("🚨"):
                             return ["background-color: #FEE2E2; color: #991B1B;"] * len(row)
                         if sit_f.startswith("⚠️"):
                             return ["background-color: #FEF3C7;"] * len(row)
                         if sit_f.startswith("🔵"):
-                            return ["background-color: #EFF6FF;"] * len(row)
+                            return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
                         return [""] * len(row)
 
                     styler_pd = (
