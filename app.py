@@ -5511,24 +5511,26 @@ if mod_activo == "📂 SIGED & Gasto":
                             " ",
                             str(val or "").replace("No.Aplica", "No Aplica")
                         )
-
                     piv_e2["Periodo"] = piv_e2.apply(
-                        lambda r: f"<b>Inicio:</b> <i>{_limp_celda_e2(r['Fecha.Inicio'])}</i><br><b>Fin:</b> <i>{_limp_celda_e2(r['Fecha.Fin'])}</i>",
+                        lambda r: f"<i>{_limp_celda_e2(r['Fecha.Inicio'])}</i> al <i>{_limp_celda_e2(r['Fecha.Fin'])}</i>",
                         axis=1
                     )
                     piv_e2["Códigos"] = piv_e2.apply(
                         lambda r: (
-                            f"<b>SIGA:</b> <i>{_limp_celda_e2(r['SIGA'])}</i><br>"
-                            f"<b>CCP:</b> <i>{_limp_celda_e2(r['CCP'])}</i><br>"
-                            f"<b>SIAF:</b> <i>{_limp_celda_e2(r['SIAF'])}</i><br>"
-                            f"<b>OS:</b> <i>{_limp_celda_e2(r['OS'])}</i>"
+                            f"<b>SIGA:</b> <i>{_limp_celda_e2(r['SIGA'])}</i> · <b>CCP:</b> <i>{_limp_celda_e2(r['CCP'])}</i><br>"
+                            f"<b>SIAF:</b> <i>{_limp_celda_e2(r['SIAF'])}</i> · <b>OS:</b> <i>{_limp_celda_e2(r['OS'])}</i>"
                         ),
                         axis=1
                     )
                     piv_e2["SIGED"] = piv_e2.apply(
-                        lambda r: f"<b>Clave:</b> <i>{_limp_celda_e2(r['SIGED.CLAVE'])}</i><br><b>Inicio:</b> <i>{_limp_celda_e2(r['SIGED.DE.INICIO'])}</i>",
+                        lambda r: (
+                            f"{_limp_celda_e2(r['SIGED.CLAVE'])}<br>"
+                            f"<span style='font-style:italic; font-size:0.72rem; opacity:0.68;'>"
+                            f"(Inicio: {_limp_celda_e2(r['SIGED.DE.INICIO'])})</span>"
+                        ),
                         axis=1
                     )
+
 
                     cols_vis_e2 = [
                         "Programa", "FECHA", "Genérica", "ESTADO", "Actividad",
