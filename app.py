@@ -1827,61 +1827,97 @@ if mod_activo == "💰 Presupuesto MEF":
 
 
 
-                    max_abs_mv = float(df_gmov["Variación"].abs().max())
-                    margen_mv = max(max_abs_mv * 0.24, 1.0)
-                    min_x_mv = min(0.0, float(df_gmov["Variación"].min())) - (margen_mv if df_gmov["Variación"].min() < 0 else 0.0)
-                    max_x_mv = max(0.0, float(df_gmov["Variación"].max())) + (margen_mv if df_gmov["Variación"].max() > 0 else 0.0)
+                    max_abs_mv = max(float(df_gmov["Variación"].abs().max()), 0.01)
 
-                    escala_mv = alt.Scale(domain=["Aumento", "Disminución"], range=["#2563EB", "#EF4444"])
-                    tooltip_mv = [
-                        alt.Tooltip("Unidad:N", title="Unidad"),
-                        alt.Tooltip("Rubro:N", title="Rubro"),
-                        alt.Tooltip("Fuente:N", title="Fuente"),
-                        alt.Tooltip("Específica:N", title="Específica"),
-                        alt.Tooltip("Variación:Q", title="Variación S/", format="+,.2f"),
-                        alt.Tooltip("Acumulado:Q", title="Acumulado S/", format=",.2f")
-                    ]
+                    def _esc_mv(txt):
+                        return (
+                            str(txt or "")
+                            .replace("&", "&amp;")
+                            .replace("<", "&lt;")
+                            .replace(">", "&gt;")
+                            .replace('"', "&quot;")
+                        )
 
-                    barras_mv = alt.Chart(df_gmov).mark_bar(cornerRadius=4, size=18).encode(
-                        y=alt.Y(
-                            "ID_Fila:N",
-                            sort=orden_items,
-                            title=None,
-                            axis=alt.Axis(labelLimit=340, labelFontSize=10, labelExpr="split(datum.label, '|')[1]")
-                        ),
+                    filas_html_mv = []
+                    for sk in orden_slots:
+                        sub_sk = df_gmov[df_gmov["_Slot_Key"] == sk]
+                        r0 = sub_sk.iloc[0]
+                        titulo_item = _esc_mv(r0["Item"])
+                        titulo_full = _esc_mv(f"{r0['Unidad']} · {r0['Rubro']} · {r0['Específica']}")
 
-                        x=alt.X("Variación:Q", title="Variación del corte (S/)", scale=alt.Scale(domain=[min_x_mv, max_x_mv])),
-                        color=alt.Color("Sentido:N", scale=escala_mv, legend=alt.Legend(title=None, orient="top")),
-                        tooltip=tooltip_mv
+                        neg_rows = sub_sk[sub_sk["Variación"] < 0]
+                        pos_rows = sub_sk[sub_sk["Variación"] > 0]
+
+                        lado_izq = ""
+                        if not neg_rows.empty:
+                            rn = neg_rows.iloc[0]
+                            pct_n = max(2.0, min(100.0, abs(float(rn["Variación"])) / max_abs_mv * 100.0))
+                            lbl_n = _esc_mv(rn["Etiqueta"])
+                            tip_n = _esc_mv(f"{rn['Unidad']} ({rn['Fuente']}) · {rn['Rubro']} · {rn['Específica']} | Var: {rn['Variación']:+,.2f} | Acum: {rn['Acumulado']:,.2f}")
+                            lado_izq = (
+                                f"<span class='mv-val mv-neg'>{lbl_n}</span>"
+                                f"<div class='mv-bar mv-bar-neg' style='width:{pct_n:.2f}%;' title='{tip_n}'></div>"
+                            )
+
+                        lado_der = ""
+                        if not pos_rows.empty:
+                            rp = pos_rows.iloc[0]
+                            pct_p = max(2.0, min(100.0, abs(float(rp["Variación"])) / max_abs_mv * 100.0))
+                            lbl_p = _esc_mv(rp["Etiqueta"])
+                            tip_p = _esc_mv(f"{rp['Unidad']} ({rp['Fuente']}) · {rp['Rubro']} · {rp['Específica']} | Var: {rp['Variación']:+,.2f} | Acum: {rp['Acumulado']:,.2f}")
+                            lado_der = (
+                                f"<div class='mv-bar mv-bar-pos' style='width:{pct_p:.2f}%;' title='{tip_p}'></div>"
+                                f"<span class='mv-val mv-pos'>{lbl_p}</span>"
+                            )
+
+                        filas_html_mv.append(
+                            f"<div class='mv-row'>"
+                            f"<div class='mv-lbl' title='{titulo_full}'>{titulo_item}</div>"
+                            f"<div class='mv-track'>"
+                            f"<div class='mv-half mv-left'>{lado_izq}</div>"
+                            f"<div class='mv-zero'></div>"
+                            f"<div class='mv-half mv-right'>{lado_der}</div>"
+                            f"</div>"
+                            f"</div>"
+                        )
+
+                    html_chart_mv = (
+                        "<style>"
+                        ".mv-wrap{background:var(--secondary-background-color);border:1px solid rgba(128,128,128,0.16);"
+                        "border-radius:12px;padding:10px 12px;margin-bottom:10px;width:100%;box-sizing:border-box;}"
+                        ".mv-legend{display:flex;gap:14px;font-size:0.74rem;font-weight:600;margin-bottom:6px;opacity:0.85;}"
+                        ".mv-dot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px;vertical-align:middle;}"
+                        ".mv-row{display:grid;grid-template-columns:minmax(170px,34%) 1fr;gap:10px;align-items:center;"
+                        "padding:3px 0;border-bottom:1px dashed rgba(128,128,128,0.12);}"
+                        ".mv-row:last-child{border-bottom:none;}"
+                        ".mv-lbl{font-size:0.74rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}"
+                        ".mv-track{display:grid;grid-template-columns:1fr 1px 1fr;align-items:center;min-height:18px;width:100%;}"
+                        ".mv-zero{background:#64748B;height:18px;width:1px;opacity:0.65;}"
+                        ".mv-half{display:flex;align-items:center;gap:5px;min-width:0;}"
+                        ".mv-left{justify-content:flex-end;padding-right:4px;}"
+                        ".mv-right{justify-content:flex-start;padding-left:4px;}"
+                        ".mv-bar{height:12px;border-radius:3px;flex-shrink:0;}"
+                        ".mv-bar-neg{background:#EF4444;max-width:58%;}"
+                        ".mv-bar-pos{background:#2563EB;max-width:58%;}"
+                        ".mv-val{font-size:0.70rem;font-weight:700;white-space:nowrap;}"
+                        ".mv-neg{color:#DC2626;}.mv-pos{color:#1D4ED8;}"
+                        "@media (max-width:760px){"
+                        ".mv-row{grid-template-columns:1fr;gap:2px;padding:5px 0;}"
+                        ".mv-lbl{font-size:0.72rem;}"
+                        ".mv-bar-neg,.mv-bar-pos{max-width:46%;}"
+                        ".mv-val{font-size:0.66rem;}"
+                        "}"
+                        "</style>"
+                        "<div class='mv-wrap'>"
+                        "<div class='mv-legend'>"
+                        "<span><i class='mv-dot' style='background:#2563EB;'></i>Aumento</span>"
+                        "<span><i class='mv-dot' style='background:#EF4444;'></i>Disminución</span>"
+                        "</div>"
+                        + "".join(filas_html_mv)
+                        + "</div>"
                     )
-                    regla_cero_mv = alt.Chart(pd.DataFrame({"x": [0.0]})).mark_rule(
-                        color="#64748B",
-                        strokeWidth=1.2
-                    ).encode(x="x:Q", tooltip=alt.value(None))
+                    st.markdown(html_chart_mv, unsafe_allow_html=True)
 
-                    txt_pos_mv = alt.Chart(df_gmov[df_gmov["Variación"] > 0]).mark_text(
-                        align="left", dx=5, fontSize=10, fontWeight="bold", color="#1D4ED8"
-                    ).encode(
-                        y=alt.Y("ID_Fila:N", sort=orden_items),
-                        x=alt.X("Variación:Q"),
-                        text="Etiqueta:N",
-                        tooltip=tooltip_mv
-                    )
-                    txt_neg_mv = alt.Chart(df_gmov[df_gmov["Variación"] < 0]).mark_text(
-                        align="right", dx=-5, fontSize=10, fontWeight="bold", color="#DC2626"
-                    ).encode(
-                        y=alt.Y("ID_Fila:N", sort=orden_items),
-                        x=alt.X("Variación:Q"),
-                        text="Etiqueta:N",
-                        tooltip=tooltip_mv
-                    )
-
-                    st.altair_chart(
-                        (regla_cero_mv + barras_mv + txt_pos_mv + txt_neg_mv).properties(
-                            height=alt.Step(28)
-                        ),
-                        use_container_width=True
-                    )
 
     
                 def color_mov(v):
