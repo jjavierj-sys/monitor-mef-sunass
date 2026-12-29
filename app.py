@@ -1855,9 +1855,19 @@ if mod_activo == "💰 Presupuesto MEF":
 
 
 
+                    usar_raiz_mv = st.toggle(
+                        "📐 Escala raíz cuadrada (resaltar variaciones menores)",
+                        value=False,
+                        key="chk_escala_raiz_mv"
+                    )
                     max_abs_mv = max(float(df_gmov["Variación"].abs().max()), 0.01)
                     sqrt_max_mv = max(float(max_abs_mv ** 0.5), 0.01)
 
+                    def _ancho_barra_mv(val):
+                        av = abs(float(val))
+                        if usar_raiz_mv:
+                            return max(3.0, min(100.0, (av ** 0.5) / sqrt_max_mv * 100.0))
+                        return max(2.0, min(100.0, av / max_abs_mv * 100.0))
 
                     def _esc_mv(txt):
                         return (
@@ -1881,7 +1891,7 @@ if mod_activo == "💰 Presupuesto MEF":
                         lado_izq = ""
                         if not neg_rows.empty:
                             rn = neg_rows.iloc[0]
-                            pct_n = max(3.0, min(100.0, (abs(float(rn["Variación"])) ** 0.5) / sqrt_max_mv * 100.0))
+                            pct_n = _ancho_barra_mv(rn["Variación"])
                             lbl_n = _esc_mv(rn["Etiqueta"])
                             tip_n = _esc_mv(f"{rn['Unidad']} ({rn['Fuente']}) · {rn['Rubro']} · {rn['Específica']} | Var: {rn['Variación']:+,.2f} | Acum: {rn['Acumulado']:,.2f}")
                             lado_izq = (
@@ -1892,13 +1902,14 @@ if mod_activo == "💰 Presupuesto MEF":
                         lado_der = ""
                         if not pos_rows.empty:
                             rp = pos_rows.iloc[0]
-                            pct_p = max(3.0, min(100.0, (abs(float(rp["Variación"])) ** 0.5) / sqrt_max_mv * 100.0))
+                            pct_p = _ancho_barra_mv(rp["Variación"])
                             lbl_p = _esc_mv(rp["Etiqueta"])
                             tip_p = _esc_mv(f"{rp['Unidad']} ({rp['Fuente']}) · {rp['Rubro']} · {rp['Específica']} | Var: {rp['Variación']:+,.2f} | Acum: {rp['Acumulado']:,.2f}")
                             lado_der = (
                                 f"<div class='mv-bar mv-bar-pos' style='width:{pct_p:.2f}%;' title='{tip_p}'></div>"
                                 f"<span class='mv-val mv-pos'>{lbl_p}</span>"
                             )
+
 
                         filas_html_mv.append(
                             f"<div class='mv-row'>"
