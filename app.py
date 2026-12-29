@@ -1800,8 +1800,9 @@ if mod_activo == "💰 Presupuesto MEF":
                         + " · "
                         + df_gmov["Rubro"].astype(str)
                         + " · "
-                        + df_gmov["Específica"].astype(str).apply(lambda s: s if len(s) <= 44 else s[:41] + "...")
+                        + df_gmov["Específica"].astype(str)
                     )
+
                     df_gmov["Sentido"] = df_gmov["Variación"].apply(lambda v: "Aumento" if v > 0 else "Disminución")
                     df_gmov["Etiqueta"] = df_gmov.apply(
                         lambda r: (
@@ -1917,7 +1918,7 @@ if mod_activo == "💰 Presupuesto MEF":
                         ".mv-row{display:grid;grid-template-columns:minmax(170px,34%) 1fr;gap:10px;align-items:center;"
                         "padding:3px 0;border-bottom:1px dashed rgba(128,128,128,0.12);}"
                         ".mv-row:last-child{border-bottom:none;}"
-                        ".mv-lbl{font-size:0.74rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}"
+                        ".mv-lbl{font-size:0.74rem;line-height:1.25;white-space:normal;overflow-wrap:anywhere;}"
                         ".mv-track{display:grid;grid-template-columns:1fr 1px 1fr;align-items:center;min-height:18px;width:100%;}"
                         ".mv-zero{background:#64748B;height:18px;width:1px;opacity:0.65;}"
                         ".mv-half{display:flex;align-items:center;gap:5px;min-width:0;}"
