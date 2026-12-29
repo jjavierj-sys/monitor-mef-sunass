@@ -4960,7 +4960,17 @@ if mod_activo == "📂 SIGED & Gasto":
 
                 df_ej["ESTADO.GENERAL"] = df_ej["ESTADO"].apply(_est_gral_e2)
                 df_ej["_DT_FECHA"] = parsear_fecha_excel_str(df_ej["FECHA"])
-                df_ej["FECHA (mes)"] = df_ej["_DT_FECHA"].dt.month.map(meses_abr_e2).fillna("(en blanco)")
+                s_mes_num_e2 = pd.to_numeric(
+                    df_ej["MES"].fillna("").astype(str).str.strip().str.split("/").str[0],
+                    errors="coerce"
+                )
+                df_ej["FECHA (mes)"] = (
+                    df_ej["_DT_FECHA"].dt.month
+                    .fillna(s_mes_num_e2)
+                    .map(meses_abr_e2)
+                    .fillna("(en blanco)")
+                )
+
                 df_ej["IMPORTE"] = pd.to_numeric(df_ej["IMPORTE"], errors="coerce").fillna(0.0)
                 df_ej["Monto.Dev."] = pd.to_numeric(df_ej.get("Monto.Dev.", 0.0), errors="coerce").fillna(0.0)
 
