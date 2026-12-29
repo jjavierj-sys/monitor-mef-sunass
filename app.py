@@ -1856,6 +1856,8 @@ if mod_activo == "💰 Presupuesto MEF":
 
 
                     max_abs_mv = max(float(df_gmov["Variación"].abs().max()), 0.01)
+                    log_max_mv = max(float(np.log1p(max_abs_mv)), 0.01)
+
 
                     def _esc_mv(txt):
                         return (
@@ -1879,7 +1881,7 @@ if mod_activo == "💰 Presupuesto MEF":
                         lado_izq = ""
                         if not neg_rows.empty:
                             rn = neg_rows.iloc[0]
-                            pct_n = max(2.0, min(100.0, abs(float(rn["Variación"])) / max_abs_mv * 100.0))
+                            pct_n = max(8.0, min(100.0, float(np.log1p(abs(float(rn["Variación"])))) / log_max_mv * 100.0))
                             lbl_n = _esc_mv(rn["Etiqueta"])
                             tip_n = _esc_mv(f"{rn['Unidad']} ({rn['Fuente']}) · {rn['Rubro']} · {rn['Específica']} | Var: {rn['Variación']:+,.2f} | Acum: {rn['Acumulado']:,.2f}")
                             lado_izq = (
@@ -1890,7 +1892,7 @@ if mod_activo == "💰 Presupuesto MEF":
                         lado_der = ""
                         if not pos_rows.empty:
                             rp = pos_rows.iloc[0]
-                            pct_p = max(2.0, min(100.0, abs(float(rp["Variación"])) / max_abs_mv * 100.0))
+                            pct_p = max(8.0, min(100.0, float(np.log1p(abs(float(rp["Variación"])))) / log_max_mv * 100.0))
                             lbl_p = _esc_mv(rp["Etiqueta"])
                             tip_p = _esc_mv(f"{rp['Unidad']} ({rp['Fuente']}) · {rp['Rubro']} · {rp['Específica']} | Var: {rp['Variación']:+,.2f} | Acum: {rp['Acumulado']:,.2f}")
                             lado_der = (
