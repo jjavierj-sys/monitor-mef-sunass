@@ -2176,6 +2176,88 @@ if mod_activo == "💰 Presupuesto MEF":
                 dc2.metric("🟢 Retornos al PIM", f"S/ {tot_ret_pim:,.2f}")
                 dc3.metric("🔵 Devueltos Pendientes", f"S/ {tot_dev_man:,.2f}")
                 dc4.metric("⚖️ Deuda Neta Total", f"S/ {saldo_deuda:,.2f}")
+                df_wf_src = df_cc_pim.copy()
+                df_wf_src["_Delta"] = df_wf_src["Abono (-Deuda)"] - df_wf_src["Retiro (Deuda +)"]
+                grp_wf = (
+                    df_wf_src.groupby("Fecha", as_index=False)["_Delta"]
+                    .sum()
+                    .sort_values("Fecha", ascending=True)
+                )
+                grp_wf = grp_wf[grp_wf["_Delta"].abs() >= 0.01].reset_index(drop=True)
+
+                if not grp_wf.empty:
+                    pim_ini_wf = float(pim_tot) - float(grp_wf["_Delta"].sum())
+                    filas_wf = [{
+                        "Paso": "PIM Base",
+                        "Inicio": 0.0,
+                        "Fin": pim_ini_wf,
+                        "Delta": pim_ini_wf,
+                        "Tipo": "Base / Cierre"
+                    }]
+                    acum_wf = pim_ini_wf
+                    for _, rw in grp_wf.iterrows():
+                        d_val = float(rw["_Delta"])
+                        nxt_wf = acum_wf + d_val
+                        fec_lbl = pd.to_datetime(str(rw["Fecha"]), errors="coerce")
+                        lbl_wf = fec_lbl.strftime("%d/%m") if pd.notna(fec_lbl) else str(rw["Fecha"])
+                        filas_wf.append({
+                            "Paso": lbl_wf,
+                            "Inicio": acum_wf,
+                            "Fin": nxt_wf,
+                            "Delta": d_val,
+                            "Tipo": "Aumento" if d_val > 0 else "Disminución"
+                        })
+                        acum_wf = nxt_wf
+                    filas_wf.append({
+                        "Paso": "PIM Actual",
+                        "Inicio": 0.0,
+                        "Fin": acum_wf,
+                        "Delta": acum_wf,
+                        "Tipo": "Base / Cierre"
+                    })
+
+                    df_wf = pd.DataFrame(filas_wf)
+                    df_wf["Etiqueta"] = df_wf.apply(
+                        lambda r: f"{r['Delta']:+,.0f}" if r["Tipo"] != "Base / Cierre" else f"{r['Fin']:,.0f}",
+                        axis=1
+                    )
+                    df_wf["Y_Texto"] = df_wf[["Inicio", "Fin"]].max(axis=1)
+                    orden_wf = df_wf["Paso"].tolist()
+                    escala_wf = alt.Scale(
+                        domain=["Base / Cierre", "Aumento", "Disminución"],
+                        range=["#3B82F6", "#10B981", "#EF4444"]
+                    )
+                    dominio_y = [
+                        min(0.0, float(df_wf[["Inicio", "Fin"]].min().min())),
+                        float(df_wf[["Inicio", "Fin"]].max().max()) * 1.06
+                    ]
+                    if pim_ini_wf > 0:
+                        min_mov = float(df_wf.loc[df_wf["Tipo"] != "Base / Cierre", ["Inicio", "Fin"]].min().min())
+                        max_mov = float(df_wf.loc[df_wf["Tipo"] != "Base / Cierre", ["Inicio", "Fin"]].max().max())
+                        pad_y = max((max_mov - min_mov) * 0.25, 2500.0)
+                        df_wf.loc[df_wf["Tipo"] == "Base / Cierre", "Inicio"] = min_mov - pad_y
+                        dominio_y = [min_mov - pad_y, max_mov + pad_y]
+
+                    st.caption("Evolución del PIM en cascada (aumentos en verde, disminuciones en rojo por fecha):")
+                    barras_wf = alt.Chart(df_wf).mark_bar(cornerRadius=4, size=34).encode(
+                        x=alt.X("Paso:N", sort=orden_wf, title=None, axis=alt.Axis(labelAngle=-35, labelOverlap=False)),
+                        y=alt.Y("Inicio:Q", title="PIM (S/)", scale=alt.Scale(domain=dominio_y, clamp=True)),
+                        y2="Fin:Q",
+                        color=alt.Color("Tipo:N", scale=escala_wf, legend=alt.Legend(title=None, orient="top")),
+                        tooltip=[
+                            alt.Tooltip("Paso:N", title="Fecha / Hito"),
+                            alt.Tooltip("Tipo:N", title="Movimiento"),
+                            alt.Tooltip("Delta:Q", title="Variación S/", format="+,.2f"),
+                            alt.Tooltip("Fin:Q", title="PIM resultante S/", format=",.2f")
+                        ]
+                    )
+                    textos_wf = alt.Chart(df_wf).mark_text(dy=-8, fontSize=10, fontWeight="bold").encode(
+                        x=alt.X("Paso:N", sort=orden_wf),
+                        y=alt.Y("Y_Texto:Q"),
+                        text="Etiqueta:N",
+                        color=alt.Color("Tipo:N", scale=escala_wf, legend=None)
+                    )
+                    st.altair_chart((barras_wf + textos_wf).properties(height=270), use_container_width=True)
 
                 if not df_fifo_pim.empty:
                     st.caption("Estado FIFO de cada retiro (los retornos y devoluciones pendientes cubren primero los retiros más antiguos, incluso en otras específicas):")
