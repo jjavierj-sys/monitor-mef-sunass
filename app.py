@@ -1969,65 +1969,91 @@ if mod_activo == "💰 Presupuesto MEF":
                 prom_val_m = float(res_m[res_m[var_m] > 0][var_m].mean()) if (res_m[var_m] > 0).any() else 0.0
                 res_m["Es_Pico"] = res_m[var_m].apply(lambda v: "Mes pico" if (max_val_m > 0 and abs(v - max_val_m) < 0.01) else "Regular")
 
-                barras_mes = alt.Chart(res_m).mark_bar(
-                    cornerRadiusTopLeft=8,
-                    cornerRadiusTopRight=8,
-                    size=42
-                ).encode(
-                    x=alt.X(
-                        "Mes_Abr:N",
-                        sort=orden_abr_chart,
-                        title=None,
-                        axis=alt.Axis(labelAngle=0, labelOverlap=False, labelFontSize=11, labelFontWeight="bold")
-                    ),
-                    y=alt.Y(
-                        f"{var_m}:Q",
-                        title="Monto (S/)",
-                        scale=alt.Scale(domain=[0, max_val_m * 1.16 if max_val_m > 0 else 100])
-                    ),
-                    color=alt.Color(
-                        "Es_Pico:N",
-                        scale=alt.Scale(domain=["Mes pico", "Regular"], range=["#1D4ED8", "#60A5FA"]),
-                        legend=None
-                    ),
-                    tooltip=[
-                        alt.Tooltip("Mes:N", title="Mes"),
-                        alt.Tooltip(f"{var_m}:Q", title=f"{var_m} (S/)", format=",.2f")
-                    ]
-                )
-
-                tooltip_mes = [
-                    alt.Tooltip("Mes:N", title="Mes"),
-                    alt.Tooltip(f"{var_m}:Q", title=f"{var_m} (S/)", format=",.2f")
-                ]
-
-                textos_mes = alt.Chart(res_m).mark_text(
-                    dy=-8,
-                    fontSize=10,
-                    fontWeight="bold",
-                    color="#1E293B"
-                ).encode(
-                    x=alt.X("Mes_Abr:N", sort=orden_abr_chart),
-                    y=alt.Y(f"{var_m}:Q"),
-                    text="Etiqueta:N",
-                    tooltip=tooltip_mes
-                )
-
-                capas_mes = barras_mes + textos_mes
                 if prom_val_m > 0:
-                    st.caption(f"Línea punteada ámbar — **Promedio mensual:** S/ {prom_val_m:,.2f} | **Mes pico:** {res_m.loc[res_m[var_m].idxmax(), 'Mes']} (S/ {max_val_m:,.2f})")
-                    df_prom_m = pd.DataFrame({"Prom": [prom_val_m]})
-                    linea_prom = alt.Chart(df_prom_m).mark_rule(
-                        color="#F59E0B",
-                        strokeDash=[6, 4],
-                        strokeWidth=2.2
-                    ).encode(
-                        y="Prom:Q",
-                        tooltip=alt.value(None)
-                    )
-                    capas_mes = capas_mes + linea_prom
+                    mes_pico_nom = res_m.loc[res_m[var_m].idxmax(), "Mes"]
+                    st.caption(f"Línea punteada ámbar — **Promedio mensual:** S/ {prom_val_m:,.2f} | **Mes pico:** {mes_pico_nom} (S/ {max_val_m:,.2f})")
 
-                st.altair_chart(capas_mes.properties(height=285), use_container_width=True)
+                base_escala_m = max(max_val_m * 1.12, prom_val_m * 1.12, 1.0)
+                pct_prom_m = max(0.0, min(100.0, prom_val_m / base_escala_m * 100.0)) if prom_val_m > 0 else 0.0
+
+                cols_desk_m = []
+                rows_mob_m = []
+                for _, rm in res_m.iterrows():
+                    val_i = float(rm[var_m])
+                    pct_i = max(1.5, min(100.0, val_i / base_escala_m * 100.0)) if val_i > 0 else 0.0
+                    es_pico_i = (rm["Es_Pico"] == "Mes pico")
+                    cls_bar = "mm-fill mm-pico" if es_pico_i else "mm-fill"
+                    lbl_k = str(rm["Etiqueta"])
+                    mes_abr_i = str(rm["Mes_Abr"])
+                    mes_full_i = str(rm["Mes"])
+                    tip_i = f"{mes_full_i} · {var_m}: S/ {val_i:,.2f}"
+
+                    cols_desk_m.append(
+                        f"<div class='mm-col' title='{tip_i}'>"
+                        f"<div class='mm-bar-area'>"
+                        f"<div class='{cls_bar}' style='height:{pct_i:.2f}%;'>"
+                        f"<span class='mm-top-val'>{lbl_k}</span>"
+                        f"</div>"
+                        f"</div>"
+                        f"<div class='mm-mes'>{mes_abr_i}</div>"
+                        f"</div>"
+                    )
+                    rows_mob_m.append(
+                        f"<div class='mm-mrow' title='{tip_i}'>"
+                        f"<span class='mm-mlbl'>{mes_abr_i}</span>"
+                        f"<div class='mm-mtrack'>"
+                        f"<div class='{cls_bar}' style='width:{pct_i:.2f}%;height:100%;'></div>"
+                        f"</div>"
+                        f"<span class='mm-mval'>S/ {val_i:,.0f}</span>"
+                        f"</div>"
+                    )
+
+                linea_prom_desk = (
+                    f"<div class='mm-prom-line' style='bottom:{pct_prom_m:.2f}%;'></div>"
+                    if prom_val_m > 0 else ""
+                )
+                linea_prom_mob = (
+                    f"<div class='mm-mprom' style='left:{pct_prom_m:.2f}%;'></div>"
+                    if prom_val_m > 0 else ""
+                )
+
+                html_chart_mes = (
+                    "<style>"
+                    ".mm-wrap{background:var(--secondary-background-color);border:1px solid rgba(128,128,128,0.16);"
+                    "border-radius:12px;padding:14px 12px 10px 12px;margin-bottom:10px;width:100%;box-sizing:border-box;}"
+                    ".mm-desk{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:8px;align-items:end;position:relative;height:230px;padding-top:20px;}"
+                    ".mm-prom-wrap{position:absolute;left:0;right:0;top:20px;bottom:24px;pointer-events:none;}"
+                    ".mm-prom-line{position:absolute;left:0;right:0;border-top:2px dashed #F59E0B;}"
+                    ".mm-col{display:flex;flex-direction:column;align-items:center;height:100%;min-width:0;}"
+                    ".mm-bar-area{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center;}"
+                    ".mm-fill{width:72%;max-width:44px;background:#60A5FA;border-radius:7px 7px 0 0;position:relative;}"
+                    ".mm-pico{background:#1D4ED8;}"
+                    ".mm-top-val{position:absolute;top:-17px;left:50%;transform:translateX(-50%);font-size:0.68rem;font-weight:700;white-space:nowrap;color:var(--text-color);}"
+                    ".mm-mes{height:24px;display:flex;align-items:center;font-size:0.74rem;font-weight:700;opacity:0.88;}"
+                    ".mm-mob{display:none;}"
+                    "@media (max-width:760px){"
+                    ".mm-desk{display:none;}"
+                    ".mm-mob{display:flex;flex-direction:column;gap:6px;}"
+                    ".mm-mrow{display:grid;grid-template-columns:34px 1fr 82px;gap:8px;align-items:center;}"
+                    ".mm-mlbl{font-size:0.74rem;font-weight:700;}"
+                    ".mm-mtrack{position:relative;height:14px;background:rgba(128,128,128,0.12);border-radius:6px;overflow:visible;}"
+                    ".mm-mtrack .mm-fill{border-radius:6px;max-width:none;}"
+                    ".mm-mprom{position:absolute;top:-2px;bottom:-2px;border-left:2px dashed #F59E0B;pointer-events:none;}"
+                    ".mm-mval{font-size:0.71rem;font-weight:700;text-align:right;white-space:nowrap;}"
+                    "}"
+                    "</style>"
+                    "<div class='mm-wrap'>"
+                    "<div class='mm-desk'>"
+                    f"<div class='mm-prom-wrap'>{linea_prom_desk}</div>"
+                    + "".join(cols_desk_m)
+                    + "</div>"
+                    "<div class='mm-mob'>"
+                    + "".join(rows_mob_m).replace("</div></div>", f"{linea_prom_mob}</div></div>")
+                    + "</div>"
+                    "</div>"
+                )
+                st.markdown(html_chart_mes, unsafe_allow_html=True)
+
 
 
                 df_mes_show = res_m[["Mes", var_m]].copy()
