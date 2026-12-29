@@ -1813,7 +1813,11 @@ if mod_activo == "💰 Presupuesto MEF":
                         else f"{r['Variación']:+,.2f}",
                         axis=1
                     )
-                    df_gmov = df_gmov.sort_values("Variación", ascending=False).reset_index(drop=True)
+                    df_gmov["_Orden_Fase"] = df_gmov["Rubro"].map(orden_fases).fillna(99)
+                    df_gmov = df_gmov.sort_values(
+                        by=["_Orden_Fase", "Variación"],
+                        ascending=[True, False]
+                    ).reset_index(drop=True)
 
                     slots_usados = {}
                     claves_slot = []
@@ -1835,11 +1839,12 @@ if mod_activo == "💰 Presupuesto MEF":
 
                     df_gmov["_Slot_Key"] = claves_slot
                     orden_slots = (
-                        df_gmov.groupby("_Slot_Key", sort=False)["Variación"]
-                        .max()
-                        .sort_values(ascending=False)
+                        df_gmov.groupby("_Slot_Key", sort=False)
+                        .agg(_Ord_Fase=("_Orden_Fase", "min"), _Max_Var=("Variación", "max"))
+                        .sort_values(by=["_Ord_Fase", "_Max_Var"], ascending=[True, False])
                         .index.tolist()
                     )
+
                     mapa_id_slot = {
                         sk: f"{i:03d}|{df_gmov.loc[df_gmov['_Slot_Key'] == sk, 'Item'].iloc[0]}"
                         for i, sk in enumerate(orden_slots)
