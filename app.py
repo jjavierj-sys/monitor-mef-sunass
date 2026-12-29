@@ -5184,7 +5184,7 @@ if mod_activo == "📂 SIGED & Gasto":
                             return "PP082 (Meta 1)"
                         return f"Meta {m_cod}" if m_cod else "Sin Meta"
 
-                    df_e2_ctrl = _filtrar_gen_td(df_ejec2[df_ejec2["ESTADO.GENERAL"].notna()].copy(), sel_gen_e2)
+                    df_e2_ctrl = df_ejec2[df_ejec2["ESTADO.GENERAL"].notna()].copy()
                     df_e2_ctrl["_Meta"] = df_e2_ctrl.get("Programa", pd.Series("", index=df_e2_ctrl.index)).apply(_meta_desde_prog_e2)
                     df_e2_ctrl["_SIAF_Key"] = (
                         df_e2_ctrl.get("SIAF", pd.Series("", index=df_e2_ctrl.index))
@@ -5216,8 +5216,6 @@ if mod_activo == "📂 SIGED & Gasto":
                         df_p_e2 = pd.DataFrame(columns=["_Meta", "_SIAF_Key", "FECHA (mes)", "Suma de Devengado"])
 
                     df_mef_e2 = df_mens[df_mens["Generica"].astype(str).str.startswith("2.3")].copy() if not df_mens.empty else pd.DataFrame()
-                    if not df_mef_e2.empty and sel_gen_e2 == "Sin practicantes":
-                        df_mef_e2 = df_mef_e2[~df_mef_e2["EspecificaCompleta"].astype(str).str.startswith("2.3.2.7.5.2")].copy()
                     if not df_mef_e2.empty:
                         inv_mef_e2 = {v: meses_abr_e2[k] for k, v in nombres_mes_mef_e2.items()}
                         df_mef_e2["FECHA (mes)"] = df_mef_e2["Mes"].map(inv_mef_e2).fillna("(en blanco)")
