@@ -5581,8 +5581,10 @@ if mod_activo == "📂 SIGED & Gasto":
                             {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.78rem")]},
                             {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 8px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
                             {"selector": "td", "props": [("padding", "5px 8px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                            {"selector": "td:nth-child(6), td:nth-child(9), td:nth-child(10)", "props": [("white-space", "nowrap !important"), ("line-height", "1.35")]},
                             {"selector": f"th:nth-child(n+{len(cols_vis_e2) + 1}), td:nth-child(n+{len(cols_vis_e2) + 1})", "props": [("text-align", "right !important")]}
                         ])
+
                     )
                     st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_e2.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
