@@ -5505,8 +5505,37 @@ if mod_activo == "📂 SIGED & Gasto":
                         na_position="last"
                     ).drop(columns=["_Ord_Fecha"]).reset_index(drop=True)
 
+                    def _limp_celda_e2(val):
+                        return re.sub(
+                            r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])",
+                            " ",
+                            str(val or "").replace("No.Aplica", "No Aplica")
+                        )
 
-                    cols_out_e2 = cols_fila_e2 + cols_est_e2 + ["Total general"]
+                    piv_e2["Periodo"] = piv_e2.apply(
+                        lambda r: f"<b>Inicio:</b> <i>{_limp_celda_e2(r['Fecha.Inicio'])}</i><br><b>Fin:</b> <i>{_limp_celda_e2(r['Fecha.Fin'])}</i>",
+                        axis=1
+                    )
+                    piv_e2["Códigos"] = piv_e2.apply(
+                        lambda r: (
+                            f"<b>SIGA:</b> <i>{_limp_celda_e2(r['SIGA'])}</i><br>"
+                            f"<b>CCP:</b> <i>{_limp_celda_e2(r['CCP'])}</i><br>"
+                            f"<b>SIAF:</b> <i>{_limp_celda_e2(r['SIAF'])}</i><br>"
+                            f"<b>OS:</b> <i>{_limp_celda_e2(r['OS'])}</i>"
+                        ),
+                        axis=1
+                    )
+                    piv_e2["SIGED"] = piv_e2.apply(
+                        lambda r: f"<b>Clave:</b> <i>{_limp_celda_e2(r['SIGED.CLAVE'])}</i><br><b>Inicio:</b> <i>{_limp_celda_e2(r['SIGED.DE.INICIO'])}</i>",
+                        axis=1
+                    )
+
+                    cols_vis_e2 = [
+                        "Programa", "FECHA", "Genérica", "ESTADO", "Actividad",
+                        "Periodo", "Alcance", "Persona", "Códigos", "SIGED",
+                        "SIGED.Ubicación", "SIGED.Fecha de asignación", "SIGED.Observación"
+                    ]
+                    cols_out_e2 = cols_vis_e2 + cols_est_e2 + ["Total general"]
                     filas_render_e2 = []
                     tipos_e2 = []
                     for prog_nom, sub_p in piv_e2.groupby("Programa", sort=False):
@@ -5528,13 +5557,10 @@ if mod_activo == "📂 SIGED & Gasto":
                     tipos_e2.append("TOTAL")
 
                     df_e2_show = pd.DataFrame(filas_render_e2)
-                    for c_txt_e2 in cols_fila_e2:
-                        df_e2_show[c_txt_e2] = (
-                            df_e2_show[c_txt_e2].astype(str)
-                            .str.replace("No.Aplica", "No Aplica", regex=False)
-                            .apply(lambda s: re.sub(r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])", " ", s))
-                        )
+                    for c_txt_e2 in [c for c in cols_vis_e2 if c not in ("Periodo", "Códigos", "SIGED")]:
+                        df_e2_show[c_txt_e2] = df_e2_show[c_txt_e2].apply(_limp_celda_e2)
                     df_e2_show = df_e2_show.rename(columns={c: re.sub(r"\.+", " ", c).strip() for c in df_e2_show.columns})
+
                     fmt_num_e2 = {cn: (lambda x: "" if x == "" else f"{float(x):,.2f}") for cn in cols_est_e2 + ["Total general"]}
 
                     def _estilo_e2(row):
@@ -5553,7 +5579,7 @@ if mod_activo == "📂 SIGED & Gasto":
                             {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.78rem")]},
                             {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 8px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
                             {"selector": "td", "props": [("padding", "5px 8px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                            {"selector": f"th:nth-child(n+{len(cols_fila_e2) + 1}), td:nth-child(n+{len(cols_fila_e2) + 1})", "props": [("text-align", "right !important")]}
+                            {"selector": f"th:nth-child(n+{len(cols_vis_e2) + 1}), td:nth-child(n+{len(cols_vis_e2) + 1})", "props": [("text-align", "right !important")]}
                         ])
                     )
                     st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_e2.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
