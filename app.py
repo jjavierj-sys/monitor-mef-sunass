@@ -6268,11 +6268,13 @@ if mod_activo == "📂 SIGED & Gasto":
                     piv_pd["SIGED"] = piv_pd.apply(
                         lambda r: (
                             f"{_limp_celda_pd(r['SIGED.CLAVE'])}<br>"
-                            f"<span style='font-style:italic; font-size:0.72rem; opacity:0.68;'>"
+                            f"<span style='font-style:italic; font-size:0.72rem; "
+                            f"{'color:#0C4A6E;' if str(r.get('Situación / Ajuste', '')).startswith('🔵') else 'opacity:0.68;'}'>"
                             f"(Inicio: {_limp_celda_pd(r['SIGED.DE.INICIO'])})</span>"
                         ),
                         axis=1
                     )
+
 
                     cols_vis_pd = [
                         "Programa", "FECHA", "Genérica", "ESTADO", "Situación / Ajuste", "Actividad",
