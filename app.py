@@ -1977,10 +1977,19 @@ if mod_activo == "💰 Presupuesto MEF":
                 pct_prom_m = max(0.0, min(100.0, prom_val_m / base_escala_m * 100.0)) if prom_val_m > 0 else 0.0
 
                 cols_desk_m = []
-                rows_mob_m = []
-                for _, rm in res_m.iterrows():
+                n_pts_m = max(len(res_m), 1)
+                x_pad_l, x_pad_r = 22.0, 14.0
+                w_svg, h_svg = 360.0, 165.0
+                y_top, y_bot = 24.0, 136.0
+                span_x = w_svg - x_pad_l - x_pad_r
+                span_y = y_bot - y_top
+
+                coords_svg = []
+                nodos_svg = []
+                for idx_m, (_, rm) in enumerate(res_m.iterrows()):
                     val_i = float(rm[var_m])
                     pct_i = max(1.5, min(100.0, val_i / base_escala_m * 100.0)) if val_i > 0 else 0.0
+                    ratio_i = max(0.0, min(1.0, val_i / base_escala_m)) if val_i > 0 else 0.0
                     es_pico_i = (rm["Es_Pico"] == "Mes pico")
                     cls_bar = "mm-fill mm-pico" if es_pico_i else "mm-fill"
                     lbl_k = str(rm["Etiqueta"])
@@ -1998,22 +2007,50 @@ if mod_activo == "💰 Presupuesto MEF":
                         f"<div class='mm-mes'>{mes_abr_i}</div>"
                         f"</div>"
                     )
-                    rows_mob_m.append(
-                        f"<div class='mm-mrow' title='{tip_i}'>"
-                        f"<span class='mm-mlbl'>{mes_abr_i}</span>"
-                        f"<div class='mm-mtrack'>"
-                        f"<div class='{cls_bar}' style='width:{pct_i:.2f}%;height:100%;'></div>"
-                        f"</div>"
-                        f"<span class='mm-mval'>S/ {val_i:,.0f}</span>"
-                        f"</div>"
+
+                    cx = x_pad_l + (span_x * idx_m / max(n_pts_m - 1, 1))
+                    cy = y_bot - (ratio_i * span_y)
+                    coords_svg.append(f"{cx:.1f},{cy:.1f}")
+                    color_pt = "#1D4ED8" if es_pico_i else "#2563EB"
+                    radio_pt = "4.6" if es_pico_i else "3.3"
+                    txt_svg_val = (
+                        f"<text x='{cx:.1f}' y='{cy - 8:.1f}' text-anchor='middle' "
+                        f"font-size='8.5' font-weight='700' fill='currentColor'>{lbl_k}</text>"
+                        if lbl_k else ""
                     )
+                    nodos_svg.append(
+                        f"<g><title>{tip_i}</title>"
+                        f"<circle cx='{cx:.1f}' cy='{cy:.1f}' r='{radio_pt}' fill='{color_pt}' stroke='#FFFFFF' stroke-width='1.3'/>"
+                        f"{txt_svg_val}"
+                        f"<text x='{cx:.1f}' y='{h_svg - 8:.1f}' text-anchor='middle' "
+                        f"font-size='9' font-weight='700' fill='currentColor' opacity='0.85'>{mes_abr_i}</text>"
+                        f"</g>"
+                    )
+
+                area_pts = (
+                    f"{x_pad_l:.1f},{y_bot:.1f} " + " ".join(coords_svg) + f" {w_svg - x_pad_r:.1f},{y_bot:.1f}"
+                    if coords_svg else ""
+                )
+                y_prom_svg = y_bot - (max(0.0, min(1.0, prom_val_m / base_escala_m)) * span_y)
+                prom_svg_line = (
+                    f"<line x1='{x_pad_l:.1f}' y1='{y_prom_svg:.1f}' x2='{w_svg - x_pad_r:.1f}' y2='{y_prom_svg:.1f}' "
+                    f"stroke='#F59E0B' stroke-width='1.6' stroke-dasharray='5,4'/>"
+                    if prom_val_m > 0 else ""
+                )
+                svg_linea_mob = (
+                    f"<svg viewBox='0 0 {w_svg:.0f} {h_svg:.0f}' class='mm-svg'>"
+                    f"<line x1='{x_pad_l:.1f}' y1='{y_bot:.1f}' x2='{w_svg - x_pad_r:.1f}' y2='{y_bot:.1f}' "
+                    f"stroke='currentColor' stroke-opacity='0.2' stroke-width='1'/>"
+                    f"{prom_svg_line}"
+                    f"<polygon points='{area_pts}' fill='#3B82F6' fill-opacity='0.14'/>"
+                    f"<polyline points='{' '.join(coords_svg)}' fill='none' stroke='#2563EB' stroke-width='2.2' "
+                    f"stroke-linecap='round' stroke-linejoin='round'/>"
+                    + "".join(nodos_svg)
+                    + "</svg>"
+                )
 
                 linea_prom_desk = (
                     f"<div class='mm-prom-line' style='bottom:{pct_prom_m:.2f}%;'></div>"
-                    if prom_val_m > 0 else ""
-                )
-                linea_prom_mob = (
-                    f"<div class='mm-mprom' style='left:{pct_prom_m:.2f}%;'></div>"
                     if prom_val_m > 0 else ""
                 )
 
@@ -2031,15 +2068,10 @@ if mod_activo == "💰 Presupuesto MEF":
                     ".mm-top-val{position:absolute;top:-17px;left:50%;transform:translateX(-50%);font-size:0.68rem;font-weight:700;white-space:nowrap;color:var(--text-color);}"
                     ".mm-mes{height:24px;display:flex;align-items:center;font-size:0.74rem;font-weight:700;opacity:0.88;}"
                     ".mm-mob{display:none;}"
+                    ".mm-svg{width:100%;height:auto;display:block;color:var(--text-color);}"
                     "@media (max-width:760px){"
                     ".mm-desk{display:none;}"
-                    ".mm-mob{display:flex;flex-direction:column;gap:6px;}"
-                    ".mm-mrow{display:grid;grid-template-columns:34px 1fr 82px;gap:8px;align-items:center;}"
-                    ".mm-mlbl{font-size:0.74rem;font-weight:700;}"
-                    ".mm-mtrack{position:relative;height:14px;background:rgba(128,128,128,0.12);border-radius:6px;overflow:visible;}"
-                    ".mm-mtrack .mm-fill{border-radius:6px;max-width:none;}"
-                    ".mm-mprom{position:absolute;top:-2px;bottom:-2px;border-left:2px dashed #F59E0B;pointer-events:none;}"
-                    ".mm-mval{font-size:0.71rem;font-weight:700;text-align:right;white-space:nowrap;}"
+                    ".mm-mob{display:block;width:100%;}"
                     "}"
                     "</style>"
                     "<div class='mm-wrap'>"
@@ -2047,12 +2079,11 @@ if mod_activo == "💰 Presupuesto MEF":
                     f"<div class='mm-prom-wrap'>{linea_prom_desk}</div>"
                     + "".join(cols_desk_m)
                     + "</div>"
-                    "<div class='mm-mob'>"
-                    + "".join(rows_mob_m).replace("</div></div>", f"{linea_prom_mob}</div></div>")
-                    + "</div>"
+                    f"<div class='mm-mob'>{svg_linea_mob}</div>"
                     "</div>"
                 )
                 st.markdown(html_chart_mes, unsafe_allow_html=True)
+
 
 
 
