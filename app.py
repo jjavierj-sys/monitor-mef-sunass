@@ -5919,7 +5919,39 @@ if mod_activo == "📂 SIGED & Gasto":
                         na_position="last"
                     ).drop(columns=["_Ord_Fecha"]).reset_index(drop=True)
 
-                    cols_out_dv = cols_fila_dv + cols_val_dv + ["Total general"]
+                    def _limp_celda_dv(val):
+                        return re.sub(
+                            r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])",
+                            " ",
+                            str(val or "").replace("No.Aplica", "No Aplica")
+                        )
+
+                    piv_dv["Periodo"] = piv_dv.apply(
+                        lambda r: f"<i>{_limp_celda_dv(r['Fecha.Inicio'])}</i> al <i>{_limp_celda_dv(r['Fecha.Fin'])}</i>",
+                        axis=1
+                    )
+                    piv_dv["Códigos"] = piv_dv.apply(
+                        lambda r: (
+                            f"<b>SIGA:</b> <i>{_limp_celda_dv(r['SIGA'])}</i> · <b>CCP:</b> <i>{_limp_celda_dv(r['CCP'])}</i><br>"
+                            f"<b>SIAF:</b> <i>{_limp_celda_dv(r['SIAF'])}</i> · <b>OS:</b> <i>{_limp_celda_dv(r['OS'])}</i>"
+                        ),
+                        axis=1
+                    )
+                    piv_dv["SIGED"] = piv_dv.apply(
+                        lambda r: (
+                            f"{_limp_celda_dv(r['SIGED.CLAVE'])}<br>"
+                            f"<span style='font-style:italic; font-size:0.72rem; opacity:0.68;'>"
+                            f"(Inicio: {_limp_celda_dv(r['SIGED.DE.INICIO'])})</span>"
+                        ),
+                        axis=1
+                    )
+
+                    cols_vis_dv = [
+                        "Programa", "FECHA", "Genérica", "ESTADO", "Actividad",
+                        "Periodo", "Alcance", "Persona", "Códigos", "SIGED",
+                        "SIGED.Ubicación", "SIGED.Fecha de asignación", "SIGED.Observación"
+                    ]
+                    cols_out_dv = cols_vis_dv + cols_val_dv + ["Total general"]
                     filas_dv_out, tipos_dv = [], []
                     for prog_nom, sub_p in piv_dv.groupby("Programa", sort=False):
                         for _, r_dv in sub_p.iterrows():
@@ -5940,12 +5972,8 @@ if mod_activo == "📂 SIGED & Gasto":
                     tipos_dv.append("TOTAL")
 
                     df_dv_show = pd.DataFrame(filas_dv_out)
-                    for c_txt_dv in cols_fila_dv:
-                        df_dv_show[c_txt_dv] = (
-                            df_dv_show[c_txt_dv].astype(str)
-                            .str.replace("No.Aplica", "No Aplica", regex=False)
-                            .apply(lambda s: re.sub(r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])", " ", s))
-                        )
+                    for c_txt_dv in [c for c in cols_vis_dv if c not in ("Periodo", "Códigos", "SIGED")]:
+                        df_dv_show[c_txt_dv] = df_dv_show[c_txt_dv].apply(_limp_celda_dv)
                     df_dv_show = df_dv_show.rename(columns={c: re.sub(r"\.+", " ", c).strip() for c in df_dv_show.columns})
                     fmt_dv = {cn: (lambda x: "" if x == "" else f"{float(x):,.2f}") for cn in cols_val_dv + ["Total general"]}
 
@@ -5965,9 +5993,11 @@ if mod_activo == "📂 SIGED & Gasto":
                             {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.78rem")]},
                             {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 8px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
                             {"selector": "td", "props": [("padding", "5px 8px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                            {"selector": f"th:nth-child(n+{len(cols_fila_dv) + 1}), td:nth-child(n+{len(cols_fila_dv) + 1})", "props": [("text-align", "right !important")]}
+                            {"selector": "td:nth-child(6), td:nth-child(9), td:nth-child(10)", "props": [("white-space", "nowrap !important"), ("line-height", "1.35")]},
+                            {"selector": f"th:nth-child(n+{len(cols_vis_dv) + 1}), td:nth-child(n+{len(cols_vis_dv) + 1})", "props": [("text-align", "right !important")]}
                         ])
                     )
+
                     st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_dv.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
         
@@ -6217,7 +6247,39 @@ if mod_activo == "📂 SIGED & Gasto":
                         ascending=[True, True, True, True, True, True]
                     ).drop(columns=["_Prio_Sev"]).reset_index(drop=True)
 
-                    cols_out_pd = cols_fila_pd + cols_val_pd + ["Total general"]
+                    def _limp_celda_pd(val):
+                        return re.sub(
+                            r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])",
+                            " ",
+                            str(val or "").replace("No.Aplica", "No Aplica")
+                        )
+
+                    piv_pd["Periodo"] = piv_pd.apply(
+                        lambda r: f"<i>{_limp_celda_pd(r['Fecha.Inicio'])}</i> al <i>{_limp_celda_pd(r['Fecha.Fin'])}</i>",
+                        axis=1
+                    )
+                    piv_pd["Códigos"] = piv_pd.apply(
+                        lambda r: (
+                            f"<b>SIGA:</b> <i>{_limp_celda_pd(r['SIGA'])}</i> · <b>CCP:</b> <i>{_limp_celda_pd(r['CCP'])}</i><br>"
+                            f"<b>SIAF:</b> <i>{_limp_celda_pd(r['SIAF'])}</i> · <b>OS:</b> <i>{_limp_celda_pd(r['OS'])}</i>"
+                        ),
+                        axis=1
+                    )
+                    piv_pd["SIGED"] = piv_pd.apply(
+                        lambda r: (
+                            f"{_limp_celda_pd(r['SIGED.CLAVE'])}<br>"
+                            f"<span style='font-style:italic; font-size:0.72rem; opacity:0.68;'>"
+                            f"(Inicio: {_limp_celda_pd(r['SIGED.DE.INICIO'])})</span>"
+                        ),
+                        axis=1
+                    )
+
+                    cols_vis_pd = [
+                        "Programa", "FECHA", "Genérica", "ESTADO", "Situación / Ajuste", "Actividad",
+                        "Periodo", "Alcance", "Persona", "Códigos", "SIGED",
+                        "SIGED.Ubicación", "SIGED.Fecha de asignación", "SIGED.Observación"
+                    ]
+                    cols_out_pd = cols_vis_pd + cols_val_pd + ["Total general"]
                     filas_pd_out, tipos_pd = [], []
                     for prog_nom, sub_p in piv_pd.groupby("Programa", sort=False):
                         for _, r_pd in sub_p.iterrows():
@@ -6238,12 +6300,8 @@ if mod_activo == "📂 SIGED & Gasto":
                     tipos_pd.append("TOTAL")
 
                     df_pd_show = pd.DataFrame(filas_pd_out)
-                    for c_txt_pd in cols_fila_pd:
-                        df_pd_show[c_txt_pd] = (
-                            df_pd_show[c_txt_pd].astype(str)
-                            .str.replace("No.Aplica", "No Aplica", regex=False)
-                            .apply(lambda s: re.sub(r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])", " ", s))
-                        )
+                    for c_txt_pd in [c for c in cols_vis_pd if c not in ("Periodo", "Códigos", "SIGED")]:
+                        df_pd_show[c_txt_pd] = df_pd_show[c_txt_pd].apply(_limp_celda_pd)
                     df_pd_show = df_pd_show.rename(columns={c: re.sub(r"\.+", " ", c).strip() for c in df_pd_show.columns})
                     fmt_pd = {cn: (lambda x: "" if x == "" else f"{float(x):,.2f}") for cn in cols_val_pd + ["Total general"]}
 
@@ -6270,9 +6328,11 @@ if mod_activo == "📂 SIGED & Gasto":
                             {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.78rem")]},
                             {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 8px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap")]},
                             {"selector": "td", "props": [("padding", "5px 8px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                            {"selector": f"th:nth-child(n+{len(cols_fila_pd) + 1}), td:nth-child(n+{len(cols_fila_pd) + 1})", "props": [("text-align", "right !important")]}
+                            {"selector": "td:nth-child(7), td:nth-child(10), td:nth-child(11)", "props": [("white-space", "nowrap !important"), ("line-height", "1.35")]},
+                            {"selector": f"th:nth-child(n+{len(cols_vis_pd) + 1}), td:nth-child(n+{len(cols_vis_pd) + 1})", "props": [("text-align", "right !important")]}
                         ])
                     )
+
                     st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_pd.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
 
