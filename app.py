@@ -1846,6 +1846,11 @@ if mod_activo == "💰 Presupuesto MEF":
                     ]
                 )
 
+                tooltip_mes = [
+                    alt.Tooltip("Mes:N", title="Mes"),
+                    alt.Tooltip(f"{var_m}:Q", title=f"{var_m} (S/)", format=",.2f")
+                ]
+
                 textos_mes = alt.Chart(res_m).mark_text(
                     dy=-8,
                     fontSize=10,
@@ -1854,32 +1859,26 @@ if mod_activo == "💰 Presupuesto MEF":
                 ).encode(
                     x=alt.X("Mes_Abr:N", sort=orden_abr_chart),
                     y=alt.Y(f"{var_m}:Q"),
-                    text="Etiqueta:N"
+                    text="Etiqueta:N",
+                    tooltip=tooltip_mes
                 )
 
                 capas_mes = barras_mes + textos_mes
                 if prom_val_m > 0:
-                    df_prom_m = pd.DataFrame({"Prom": [prom_val_m], "Lbl": [f"Prom.: S/ {prom_val_m:,.0f}"]})
+                    st.caption(f"Línea punteada ámbar — **Promedio mensual:** S/ {prom_val_m:,.2f} | **Mes pico:** {res_m.loc[res_m[var_m].idxmax(), 'Mes']} (S/ {max_val_m:,.2f})")
+                    df_prom_m = pd.DataFrame({"Prom": [prom_val_m]})
                     linea_prom = alt.Chart(df_prom_m).mark_rule(
                         color="#F59E0B",
                         strokeDash=[6, 4],
-                        strokeWidth=2
-                    ).encode(y="Prom:Q")
-                    txt_prom = alt.Chart(df_prom_m).mark_text(
-                        align="right",
-                        dx=-6,
-                        dy=-7,
-                        color="#B45309",
-                        fontSize=10,
-                        fontWeight="bold"
+                        strokeWidth=2.2
                     ).encode(
-                        x=alt.value("width"),
                         y="Prom:Q",
-                        text="Lbl:N"
+                        tooltip=alt.value(None)
                     )
-                    capas_mes = capas_mes + linea_prom + txt_prom
+                    capas_mes = capas_mes + linea_prom
 
                 st.altair_chart(capas_mes.properties(height=285), use_container_width=True)
+
 
                 df_mes_show = res_m[["Mes", var_m]].copy()
                 total_anual = df_mes_show[var_m].sum()
