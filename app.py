@@ -1672,57 +1672,79 @@ if mod_activo == "💰 Presupuesto MEF":
                 st.markdown(html_res, unsafe_allow_html=True)
     
     
-                st.caption("Comparativo visual — Barra suave: Meta (PIM) | Barra azul: Ya ejecutado")
+                st.caption("Comparativo visual — Avance ejecutado sobre Meta (PIM) y saldo por ejecutar")
                 if unidad_opt == "DRE (Global)":
-                    g_unidades = df_fecha.groupby("Unidad", as_index=False)[["PIM", "Devengado"]].sum()
+                    g_unidades = df_fecha.groupby("Unidad", as_index=False)[["PIM", "Certificacion", "Devengado"]].sum()
                     g_dre = pd.DataFrame([{
                         "Unidad": "DRE (Global)",
                         "PIM": df_fecha["PIM"].sum(),
+                        "Certificacion": df_fecha["Certificacion"].sum(),
                         "Devengado": df_fecha["Devengado"].sum()
                     }])
                     chart_df = pd.concat([g_dre, g_unidades], ignore_index=True)
                     orden_u = ["DRE (Global)", "SRT", "SDEM"]
                 else:
-                    chart_df = df_view.groupby("Unidad", as_index=False)[["PIM", "Devengado"]].sum()
+                    chart_df = df_view.groupby("Unidad", as_index=False)[["PIM", "Certificacion", "Devengado"]].sum()
                     orden_u = [unidad_opt]
-    
-                chart_df["Porcentaje"] = chart_df.apply(lambda r: f"{(r['Devengado']/r['PIM']*100):.2f}%" if r["PIM"] > 0 else "0.00%", axis=1)
-    
-                barra_pim = alt.Chart(chart_df).mark_bar(
-                    color="#93C5FD",
-                    opacity=0.45,
-                    size=54,
-                    cornerRadiusTopLeft=8,
-                    cornerRadiusTopRight=8
-                ).encode(
-                    x=alt.X("Unidad:N", sort=orden_u, title=None, axis=alt.Axis(labelAngle=0, labelFontWeight="bold")),
-                    y=alt.Y("PIM:Q", title="Monto (S/)"),
-                    tooltip=["Unidad", alt.Tooltip("PIM:Q", format=",.2f"), alt.Tooltip("Devengado:Q", format=",.2f"), "Porcentaje"]
+
+                chart_df["_Ord_U"] = chart_df["Unidad"].apply(lambda u: orden_u.index(u) if u in orden_u else 99)
+                chart_df = chart_df.sort_values("_Ord_U").drop(columns=["_Ord_U"]).reset_index(drop=True)
+
+                tarjetas_res_html = []
+                for _, rr_u in chart_df.iterrows():
+                    u_nom = str(rr_u["Unidad"])
+                    u_pim = float(rr_u["PIM"])
+                    u_cert = float(rr_u["Certificacion"])
+                    u_dev = float(rr_u["Devengado"])
+                    u_saldo = u_pim - u_dev
+                    u_pct = (u_dev / u_pim * 100.0) if u_pim > 0 else 0.0
+                    u_pct_cert = (u_cert / u_pim * 100.0) if u_pim > 0 else 0.0
+                    w_dev = max(0.0, min(100.0, u_pct))
+                    w_cert = max(0.0, min(100.0, u_pct_cert))
+                    es_glob = (u_nom == "DRE (Global)")
+                    cls_card = "rs-card rs-glob" if es_glob else "rs-card"
+                    color_bar = "#1D4ED8" if es_glob else "#2563EB"
+
+                    tarjetas_res_html.append(
+                        f"<div class='{cls_card}'>"
+                        f"<div class='rs-head'>"
+                        f"<span class='rs-uni'>{u_nom}</span>"
+                        f"<span class='rs-pct' style='color:{color_bar};'>{u_pct:.2f}%</span>"
+                        f"</div>"
+                        f"<div class='rs-track' title='{u_nom} | PIM: S/ {u_pim:,.2f} | Cert: S/ {u_cert:,.2f} | Dev: S/ {u_dev:,.2f}'>"
+                        f"<div class='rs-cert' style='width:{w_cert:.2f}%;'></div>"
+                        f"<div class='rs-dev' style='width:{w_dev:.2f}%;background:{color_bar};'></div>"
+                        f"</div>"
+                        f"<div class='rs-meta'>"
+                        f"<span><b>Dev.:</b> S/ {u_dev:,.2f} / <b>PIM:</b> S/ {u_pim:,.2f}</span>"
+                        f"<span class='rs-saldo'><b>Por ejecutar:</b> S/ {u_saldo:,.2f}</span>"
+                        f"</div>"
+                        f"</div>"
+                    )
+
+                html_chart_res = (
+                    "<style>"
+                    ".rs-wrap{display:flex;flex-direction:column;gap:10px;width:100%;margin-top:4px;}"
+                    ".rs-card{background:var(--secondary-background-color);border:1px solid rgba(128,128,128,0.16);"
+                    "border-radius:12px;padding:11px 14px;box-sizing:border-box;}"
+                    ".rs-glob{border-left:4px solid #1D4ED8;}"
+                    ".rs-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;gap:8px;}"
+                    ".rs-uni{font-size:0.88rem;font-weight:800;}"
+                    ".rs-pct{font-size:1.05rem;font-weight:800;white-space:nowrap;}"
+                    ".rs-track{position:relative;height:14px;width:100%;background:rgba(147,197,253,0.28);"
+                    "border-radius:999px;overflow:hidden;}"
+                    ".rs-cert{position:absolute;top:0;left:0;bottom:0;background:rgba(59,130,246,0.34);border-radius:999px;}"
+                    ".rs-dev{position:absolute;top:0;left:0;bottom:0;border-radius:999px;}"
+                    ".rs-meta{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:6px;"
+                    "font-size:0.77rem;opacity:0.88;}"
+                    ".rs-saldo{white-space:nowrap;}"
+                    "</style>"
+                    "<div class='rs-wrap'>"
+                    + "".join(tarjetas_res_html)
+                    + "</div>"
                 )
-    
-                barra_dev = alt.Chart(chart_df).mark_bar(
-                    color="#2563EB",
-                    size=26,
-                    cornerRadiusTopLeft=8,
-                    cornerRadiusTopRight=8
-                ).encode(
-                    x=alt.X("Unidad:N", sort=orden_u),
-                    y=alt.Y("Devengado:Q"),
-                    tooltip=["Unidad", alt.Tooltip("PIM:Q", format=",.2f"), alt.Tooltip("Devengado:Q", format=",.2f"), "Porcentaje"]
-                )
-    
-                etiquetas = alt.Chart(chart_df).mark_text(
-                    dy=-10,
-                    color="#2563EB",
-                    fontWeight="bold",
-                    fontSize=13
-                ).encode(
-                    x=alt.X("Unidad:N", sort=orden_u),
-                    y=alt.Y("Devengado:Q"),
-                    text=alt.Text("Porcentaje:N")
-                )
-    
-                st.altair_chart((barra_pim + barra_dev + etiquetas).properties(height=280), use_container_width=True)
+                st.markdown(html_chart_res, unsafe_allow_html=True)
+
     
         if tab_movs is not None:
             st.caption(f"Cambios detectados el {fecha_sel}")
