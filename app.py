@@ -5214,37 +5214,6 @@ if mod_activo == "📂 SIGED & Gasto":
                         df_p_e2 = df_p_e2[df_p_e2["_Meta"].isin(["61", "1"])].copy()
                     else:
                         df_p_e2 = pd.DataFrame(columns=["_Meta", "_SIAF_Key", "FECHA (mes)", "Suma de Devengado"])
-                    if not df_p_e2.empty and sel_gen_e2 != "Todas (con practicantes)":
-                        siafs_por_gen_g = {}
-                        if df_gasto is not None and not df_gasto.empty and "SIAF" in df_gasto.columns and "Genérica" in df_gasto.columns:
-                            for sk_g, sub_sg in df_gasto.groupby(
-                                df_gasto["SIAF"].fillna("").astype(str).str.strip().str.replace(r"\.0$", "", regex=True).str.lstrip("0")
-                            ):
-                                if sk_g:
-                                    siafs_por_gen_g[sk_g] = {
-                                        str(gv).strip().lower()
-                                        for gv in sub_sg["Genérica"].dropna().unique()
-                                        if str(gv).strip()
-                                    }
-                        s_glosa_p = df_p_e2.get("Glosa", pd.Series("", index=df_p_e2.index)).fillna("").astype(str).str.lower()
-                        if sel_gen_e2 == "Sin practicantes":
-                            siafs_prac = {
-                                sk_g for sk_g, gset in siafs_por_gen_g.items()
-                                if any("practic" in gv for gv in gset)
-                            }
-                            no_en_gasto = ~df_p_e2["_SIAF_Key"].isin(siafs_por_gen_g.keys())
-                            df_p_e2 = df_p_e2[
-                                (~df_p_e2["_SIAF_Key"].isin(siafs_prac))
-                                & (~(no_en_gasto & s_glosa_p.str.contains("practic|subvenc", na=False)))
-                            ].copy()
-
-                        else:
-                            gen_obj_l = sel_gen_e2.strip().lower()
-                            siafs_obj = {
-                                sk_g for sk_g, gset in siafs_por_gen_g.items()
-                                if gen_obj_l in gset
-                            }
-                            df_p_e2 = df_p_e2[df_p_e2["_SIAF_Key"].isin(siafs_obj)].copy()
 
                     df_mef_e2 = df_mens[df_mens["Generica"].astype(str).str.startswith("2.3")].copy() if not df_mens.empty else pd.DataFrame()
                     if not df_mef_e2.empty and sel_gen_e2 == "Sin practicantes":
