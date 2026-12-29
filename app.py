@@ -1825,8 +1825,13 @@ if mod_activo == "💰 Presupuesto MEF":
                         tooltip=tooltip_mv
                     )
 
-                    alto_mv = max(160, min(420, len(df_gmov) * 32 + 56))
-                    st.altair_chart((regla_cero_mv + barras_mv + txt_pos_mv + txt_neg_mv).properties(height=alto_mv), use_container_width=True)
+                    st.altair_chart(
+                        (regla_cero_mv + barras_mv + txt_pos_mv + txt_neg_mv).properties(
+                            height=alt.Step(28)
+                        ),
+                        use_container_width=True
+                    )
+
     
                 def color_mov(v):
                     return "color: #2563EB; font-weight: bold;" if v > 0 else "color: #EF4444; font-weight: bold;"
