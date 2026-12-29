@@ -1775,18 +1775,56 @@ if mod_activo == "💰 Presupuesto MEF":
                     df_gmov = df_movs.copy().reset_index(drop=True)
                     df_gmov["Item"] = (
                         df_gmov["Unidad"].astype(str)
-                        + " ("
-                        + df_gmov["Fuente"].astype(str)
-                        + ") · "
+                        + " · "
                         + df_gmov["Rubro"].astype(str)
                         + " · "
                         + df_gmov["Específica"].astype(str).apply(lambda s: s if len(s) <= 44 else s[:41] + "...")
                     )
                     df_gmov["Sentido"] = df_gmov["Variación"].apply(lambda v: "Aumento" if v > 0 else "Disminución")
-                    df_gmov["Etiqueta"] = df_gmov["Variación"].apply(lambda v: f"{v:+,.2f}")
+                    df_gmov["Etiqueta"] = df_gmov.apply(
+                        lambda r: (
+                            f"{r['Variación']:+,.2f} ({r['Fuente']})"
+                            if r["Variación"] > 0
+                            else f"({r['Fuente']}) {r['Variación']:+,.2f}"
+                        )
+                        if str(r.get("Fuente", "")).strip()
+                        else f"{r['Variación']:+,.2f}",
+                        axis=1
+                    )
                     df_gmov = df_gmov.sort_values("Variación", ascending=False).reset_index(drop=True)
-                    df_gmov["ID_Fila"] = [f"{i:03d}|{lbl}" for i, lbl in enumerate(df_gmov["Item"])]
-                    orden_items = df_gmov["ID_Fila"].tolist()
+
+                    slots_usados = {}
+                    claves_slot = []
+                    for _, rg in df_gmov.iterrows():
+                        base_k = (str(rg["Unidad"]), str(rg["Rubro"]), str(rg["Específica"]))
+                        lado = "POS" if float(rg["Variación"]) > 0 else "NEG"
+                        fte = str(rg.get("Fuente", "")).strip()
+                        lista_s = slots_usados.setdefault(base_k, [])
+                        slot_elegido = None
+                        for idx_s, info_s in enumerate(lista_s):
+                            if lado not in info_s and fte not in info_s.values():
+                                info_s[lado] = fte
+                                slot_elegido = idx_s
+                                break
+                        if slot_elegido is None:
+                            lista_s.append({lado: fte})
+                            slot_elegido = len(lista_s) - 1
+                        claves_slot.append((base_k, slot_elegido))
+
+                    df_gmov["_Slot_Key"] = claves_slot
+                    orden_slots = (
+                        df_gmov.groupby("_Slot_Key", sort=False)["Variación"]
+                        .max()
+                        .sort_values(ascending=False)
+                        .index.tolist()
+                    )
+                    mapa_id_slot = {
+                        sk: f"{i:03d}|{df_gmov.loc[df_gmov['_Slot_Key'] == sk, 'Item'].iloc[0]}"
+                        for i, sk in enumerate(orden_slots)
+                    }
+                    df_gmov["ID_Fila"] = df_gmov["_Slot_Key"].map(mapa_id_slot)
+                    orden_items = [mapa_id_slot[sk] for sk in orden_slots]
+
 
 
                     max_abs_mv = float(df_gmov["Variación"].abs().max())
@@ -1798,6 +1836,7 @@ if mod_activo == "💰 Presupuesto MEF":
                     tooltip_mv = [
                         alt.Tooltip("Unidad:N", title="Unidad"),
                         alt.Tooltip("Rubro:N", title="Rubro"),
+                        alt.Tooltip("Fuente:N", title="Fuente"),
                         alt.Tooltip("Específica:N", title="Específica"),
                         alt.Tooltip("Variación:Q", title="Variación S/", format="+,.2f"),
                         alt.Tooltip("Acumulado:Q", title="Acumulado S/", format=",.2f")
