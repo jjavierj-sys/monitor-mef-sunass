@@ -1741,11 +1741,13 @@ if mod_activo == "💰 Presupuesto MEF":
                     if abs(val_dif) >= 0.01:
                         movs.append({
                             "Unidad": row["Unidad"],
+                            "Fuente": row.get("Fuente", ""),
                             "Específica": row["EspecificaCompleta"],
                             "Rubro": nombre_etapa,
                             "Acumulado": row[col_act],
                             "Variación": val_dif
                         })
+
     
             if not movs:
                 st.info("No se registraron variaciones presupuestales en esta fecha.")
@@ -1770,10 +1772,12 @@ if mod_activo == "💰 Presupuesto MEF":
                 if rubro_sel != "Todos":
                     df_movs = df_movs[df_movs["Rubro"] == rubro_sel]
                 if not df_movs.empty:
-                    df_gmov = df_movs.copy()
+                    df_gmov = df_movs.copy().reset_index(drop=True)
                     df_gmov["Item"] = (
                         df_gmov["Unidad"].astype(str)
-                        + " · "
+                        + " ("
+                        + df_gmov["Fuente"].astype(str)
+                        + ") · "
                         + df_gmov["Rubro"].astype(str)
                         + " · "
                         + df_gmov["Específica"].astype(str).apply(lambda s: s if len(s) <= 44 else s[:41] + "...")
@@ -1781,7 +1785,9 @@ if mod_activo == "💰 Presupuesto MEF":
                     df_gmov["Sentido"] = df_gmov["Variación"].apply(lambda v: "Aumento" if v > 0 else "Disminución")
                     df_gmov["Etiqueta"] = df_gmov["Variación"].apply(lambda v: f"{v:+,.2f}")
                     df_gmov = df_gmov.sort_values("Variación", ascending=False).reset_index(drop=True)
-                    orden_items = df_gmov["Item"].tolist()
+                    df_gmov["ID_Fila"] = [f"{i:03d}|{lbl}" for i, lbl in enumerate(df_gmov["Item"])]
+                    orden_items = df_gmov["ID_Fila"].tolist()
+
 
                     max_abs_mv = float(df_gmov["Variación"].abs().max())
                     margen_mv = max(max_abs_mv * 0.24, 1.0)
@@ -1798,7 +1804,13 @@ if mod_activo == "💰 Presupuesto MEF":
                     ]
 
                     barras_mv = alt.Chart(df_gmov).mark_bar(cornerRadius=4, size=18).encode(
-                        y=alt.Y("Item:N", sort=orden_items, title=None, axis=alt.Axis(labelLimit=320, labelFontSize=10)),
+                        y=alt.Y(
+                            "ID_Fila:N",
+                            sort=orden_items,
+                            title=None,
+                            axis=alt.Axis(labelLimit=340, labelFontSize=10, labelExpr="split(datum.label, '|')[1]")
+                        ),
+
                         x=alt.X("Variación:Q", title="Variación del corte (S/)", scale=alt.Scale(domain=[min_x_mv, max_x_mv])),
                         color=alt.Color("Sentido:N", scale=escala_mv, legend=alt.Legend(title=None, orient="top")),
                         tooltip=tooltip_mv
@@ -1811,7 +1823,7 @@ if mod_activo == "💰 Presupuesto MEF":
                     txt_pos_mv = alt.Chart(df_gmov[df_gmov["Variación"] > 0]).mark_text(
                         align="left", dx=5, fontSize=10, fontWeight="bold", color="#1D4ED8"
                     ).encode(
-                        y=alt.Y("Item:N", sort=orden_items),
+                        y=alt.Y("ID_Fila:N", sort=orden_items),
                         x=alt.X("Variación:Q"),
                         text="Etiqueta:N",
                         tooltip=tooltip_mv
@@ -1819,7 +1831,7 @@ if mod_activo == "💰 Presupuesto MEF":
                     txt_neg_mv = alt.Chart(df_gmov[df_gmov["Variación"] < 0]).mark_text(
                         align="right", dx=-5, fontSize=10, fontWeight="bold", color="#DC2626"
                     ).encode(
-                        y=alt.Y("Item:N", sort=orden_items),
+                        y=alt.Y("ID_Fila:N", sort=orden_items),
                         x=alt.X("Variación:Q"),
                         text="Etiqueta:N",
                         tooltip=tooltip_mv
