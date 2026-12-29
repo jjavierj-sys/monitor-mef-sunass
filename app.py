@@ -1769,6 +1769,64 @@ if mod_activo == "💰 Presupuesto MEF":
                 rubro_sel = st.selectbox("Filtrar por rubro:", rubros_disp, label_visibility="collapsed")
                 if rubro_sel != "Todos":
                     df_movs = df_movs[df_movs["Rubro"] == rubro_sel]
+                if not df_movs.empty:
+                    df_gmov = df_movs.copy()
+                    df_gmov["Item"] = (
+                        df_gmov["Unidad"].astype(str)
+                        + " · "
+                        + df_gmov["Rubro"].astype(str)
+                        + " · "
+                        + df_gmov["Específica"].astype(str).apply(lambda s: s if len(s) <= 44 else s[:41] + "...")
+                    )
+                    df_gmov["Sentido"] = df_gmov["Variación"].apply(lambda v: "Aumento" if v > 0 else "Disminución")
+                    df_gmov["Etiqueta"] = df_gmov["Variación"].apply(lambda v: f"{v:+,.2f}")
+                    df_gmov = df_gmov.sort_values("Variación", ascending=False).reset_index(drop=True)
+                    orden_items = df_gmov["Item"].tolist()
+
+                    max_abs_mv = float(df_gmov["Variación"].abs().max())
+                    margen_mv = max(max_abs_mv * 0.24, 1.0)
+                    min_x_mv = min(0.0, float(df_gmov["Variación"].min())) - (margen_mv if df_gmov["Variación"].min() < 0 else 0.0)
+                    max_x_mv = max(0.0, float(df_gmov["Variación"].max())) + (margen_mv if df_gmov["Variación"].max() > 0 else 0.0)
+
+                    escala_mv = alt.Scale(domain=["Aumento", "Disminución"], range=["#2563EB", "#EF4444"])
+                    tooltip_mv = [
+                        alt.Tooltip("Unidad:N", title="Unidad"),
+                        alt.Tooltip("Rubro:N", title="Rubro"),
+                        alt.Tooltip("Específica:N", title="Específica"),
+                        alt.Tooltip("Variación:Q", title="Variación S/", format="+,.2f"),
+                        alt.Tooltip("Acumulado:Q", title="Acumulado S/", format=",.2f")
+                    ]
+
+                    barras_mv = alt.Chart(df_gmov).mark_bar(cornerRadius=4, size=18).encode(
+                        y=alt.Y("Item:N", sort=orden_items, title=None, axis=alt.Axis(labelLimit=320, labelFontSize=10)),
+                        x=alt.X("Variación:Q", title="Variación del corte (S/)", scale=alt.Scale(domain=[min_x_mv, max_x_mv])),
+                        color=alt.Color("Sentido:N", scale=escala_mv, legend=alt.Legend(title=None, orient="top")),
+                        tooltip=tooltip_mv
+                    )
+                    regla_cero_mv = alt.Chart(pd.DataFrame({"x": [0.0]})).mark_rule(
+                        color="#64748B",
+                        strokeWidth=1.2
+                    ).encode(x="x:Q", tooltip=alt.value(None))
+
+                    txt_pos_mv = alt.Chart(df_gmov[df_gmov["Variación"] > 0]).mark_text(
+                        align="left", dx=5, fontSize=10, fontWeight="bold", color="#1D4ED8"
+                    ).encode(
+                        y=alt.Y("Item:N", sort=orden_items),
+                        x=alt.X("Variación:Q"),
+                        text="Etiqueta:N",
+                        tooltip=tooltip_mv
+                    )
+                    txt_neg_mv = alt.Chart(df_gmov[df_gmov["Variación"] < 0]).mark_text(
+                        align="right", dx=-5, fontSize=10, fontWeight="bold", color="#DC2626"
+                    ).encode(
+                        y=alt.Y("Item:N", sort=orden_items),
+                        x=alt.X("Variación:Q"),
+                        text="Etiqueta:N",
+                        tooltip=tooltip_mv
+                    )
+
+                    alto_mv = max(160, min(420, len(df_gmov) * 32 + 56))
+                    st.altair_chart((regla_cero_mv + barras_mv + txt_pos_mv + txt_neg_mv).properties(height=alto_mv), use_container_width=True)
     
                 def color_mov(v):
                     return "color: #2563EB; font-weight: bold;" if v > 0 else "color: #EF4444; font-weight: bold;"
