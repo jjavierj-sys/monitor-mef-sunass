@@ -1807,22 +1807,80 @@ if mod_activo == "💰 Presupuesto MEF":
                 res_m["Orden"] = res_m["Mes"].apply(lambda m: orden_meses.index(m) if m in orden_meses else 99)
                 res_m = res_m.sort_values("Orden").drop(columns=["Orden"]).reset_index(drop=True)
     
-                chart_mes = alt.Chart(res_m).mark_bar(
-                    color="#3B82F6",
+                abr_mes_chart = {
+                    "Enero": "Ene", "Febrero": "Feb", "Marzo": "Mar", "Abril": "Abr",
+                    "Mayo": "May", "Junio": "Jun", "Julio": "Jul", "Agosto": "Ago",
+                    "Setiembre": "Set", "Octubre": "Oct", "Noviembre": "Nov", "Diciembre": "Dic"
+                }
+                orden_abr_chart = [abr_mes_chart[m] for m in orden_meses]
+                res_m["Mes_Abr"] = res_m["Mes"].map(abr_mes_chart).fillna(res_m["Mes"])
+                res_m["Etiqueta"] = res_m[var_m].apply(lambda v: f"{v / 1000:,.0f}k" if abs(v) >= 1000 else (f"{v:,.0f}" if abs(v) >= 1 else ""))
+                max_val_m = float(res_m[var_m].max()) if not res_m.empty else 0.0
+                prom_val_m = float(res_m[res_m[var_m] > 0][var_m].mean()) if (res_m[var_m] > 0).any() else 0.0
+                res_m["Es_Pico"] = res_m[var_m].apply(lambda v: "Mes pico" if (max_val_m > 0 and abs(v - max_val_m) < 0.01) else "Regular")
+
+                barras_mes = alt.Chart(res_m).mark_bar(
                     cornerRadiusTopLeft=8,
-                    cornerRadiusTopRight=8
+                    cornerRadiusTopRight=8,
+                    size=42
                 ).encode(
                     x=alt.X(
-                        "Mes:N",
-                        sort=orden_meses,
+                        "Mes_Abr:N",
+                        sort=orden_abr_chart,
                         title=None,
-                        axis=alt.Axis(labelAngle=-45, labelOverlap=False, labelFontSize=10)
+                        axis=alt.Axis(labelAngle=0, labelOverlap=False, labelFontSize=11, labelFontWeight="bold")
                     ),
-                    y=alt.Y(f"{var_m}:Q", title="Monto (S/)"),
-                    tooltip=["Mes", alt.Tooltip(f"{var_m}:Q", format=",.2f")]
-                ).properties(height=260)
-    
-                st.altair_chart(chart_mes, use_container_width=True)
+                    y=alt.Y(
+                        f"{var_m}:Q",
+                        title="Monto (S/)",
+                        scale=alt.Scale(domain=[0, max_val_m * 1.16 if max_val_m > 0 else 100])
+                    ),
+                    color=alt.Color(
+                        "Es_Pico:N",
+                        scale=alt.Scale(domain=["Mes pico", "Regular"], range=["#1D4ED8", "#60A5FA"]),
+                        legend=None
+                    ),
+                    tooltip=[
+                        alt.Tooltip("Mes:N", title="Mes"),
+                        alt.Tooltip(f"{var_m}:Q", title=f"{var_m} (S/)", format=",.2f")
+                    ]
+                )
+
+                textos_mes = alt.Chart(res_m).mark_text(
+                    dy=-8,
+                    fontSize=10,
+                    fontWeight="bold",
+                    color="#1E293B"
+                ).encode(
+                    x=alt.X("Mes_Abr:N", sort=orden_abr_chart),
+                    y=alt.Y(f"{var_m}:Q"),
+                    text="Etiqueta:N"
+                )
+
+                capas_mes = barras_mes + textos_mes
+                if prom_val_m > 0:
+                    df_prom_m = pd.DataFrame({"Prom": [prom_val_m], "Lbl": [f"Prom.: S/ {prom_val_m:,.0f}"]})
+                    linea_prom = alt.Chart(df_prom_m).mark_rule(
+                        color="#F59E0B",
+                        strokeDash=[6, 4],
+                        strokeWidth=2
+                    ).encode(y="Prom:Q")
+                    txt_prom = alt.Chart(df_prom_m).mark_text(
+                        align="right",
+                        dx=-6,
+                        dy=-7,
+                        color="#B45309",
+                        fontSize=10,
+                        fontWeight="bold"
+                    ).encode(
+                        x=alt.value("width"),
+                        y="Prom:Q",
+                        text="Lbl:N"
+                    )
+                    capas_mes = capas_mes + linea_prom + txt_prom
+
+                st.altair_chart(capas_mes.properties(height=285), use_container_width=True)
+
                 df_mes_show = res_m[["Mes", var_m]].copy()
                 total_anual = df_mes_show[var_m].sum()
                 df_mes_show = pd.concat([
