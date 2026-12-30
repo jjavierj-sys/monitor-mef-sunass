@@ -3578,7 +3578,7 @@ if mod_activo == "📂 SIGED & Gasto":
         df_res["_Donde"] = coincide_en
         df_res["_Score_Busq"] = scores
         df_res = df_res.sort_values(
-            by=["_Score_Busq", "Fecha_Creacion_DT", "Número de registro"] if "Fecha_Creacion_DT" in df_res.columns else ["_Score_Busq", "Número de registro"],
+            by=["Fecha_Creacion_DT", "_Score_Busq", "Número de registro"] if "Fecha_Creacion_DT" in df_res.columns else ["_Score_Busq", "Número de registro"],
             ascending=[False, False, False],
             na_position="last"
         ).drop(columns=["_Score_Busq"])
@@ -4834,20 +4834,6 @@ if mod_activo == "📂 SIGED & Gasto":
             return serie_mes.apply(lambda v: _conv(v, pd.NaT))
     
         
-        def _sigla_area_siged(area_val):
-            s = str(area_val or "").strip()
-            if not s or s.lower() in ("nan", "none"):
-                return ""
-            return re.split(r"\s*-\s*", s, maxsplit=1)[0].strip()
-
-        def _fmt_ubic_sigla(area_val, pers_val=""):
-            sig = _sigla_area_siged(area_val)
-            per = str(pers_val or "").strip()
-            if per.lower() in ("nan", "none"):
-                per = ""
-            if sig and per:
-                return f"{sig} ({per})"
-            return sig or per
 
         def _esc_attr_sigla(txt):
             return (
