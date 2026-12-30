@@ -7526,19 +7526,42 @@ if mod_activo == "📂 SIGED & Gasto":
                 else:
                     df_r12["Fecha.Proceso"] = df_r12["Fech.PagoMEF"].where(df_r12["Fech.PagoMEF"] != "", df_r12["Fecha.Proceso"])
     
+                    def _limp_celda_re(val):
+                        return re.sub(
+                            r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])",
+                            " ",
+                            str(val or "").replace("No.Aplica", "No Aplica")
+                        ).strip()
+
+                    def _fmt_siged_re(r):
+                        ren_v = _limp_celda_re(r.get("Exp.Rendición", ""))
+                        dev_v = _limp_celda_re(r.get("Exp.Devengado", ""))
+                        sit_v = str(r.get("Situación / Ajuste", ""))
+                        estilo_sub = "color:#0C4A6E;" if sit_v.startswith("🔍") else "opacity:0.68;"
+                        if ren_v and dev_v and ren_v != dev_v:
+                            return (
+                                f"{ren_v}<br>"
+                                f"<span style='font-style:italic; font-size:0.72rem; {estilo_sub}'>"
+                                f"(Dev.: {dev_v})</span>"
+                            )
+                        return ren_v or dev_v
+
+                    df_re_tab = df_r12.copy()
+                    df_re_tab["SIGED"] = df_re_tab.apply(_fmt_siged_re, axis=1)
+
                     cols_re_show = [
                         "Programa", "Fuente", "Estado Rendición", "Situación / Ajuste", "Actividad",
                         "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona",
-                        "SIGA", "CCP", "SIAF", "Exp.Devengado", "Exp.Rendición",
+                        "SIGA", "CCP", "SIAF", "SIGED",
                         "Fecha.Proceso", "Estado.De.Retorno.Al.PIM",
                         "SIGED.Ubicación", "Importe S/"
                     ]
-                    df_re_tab = df_r12[cols_re_show].rename(columns={"SIGA": "PLLVN"}).copy()
+                    df_re_tab = df_re_tab[cols_re_show].rename(columns={"SIGA": "PLLVN"}).copy()
                     tot_re = {c: "" for c in df_re_tab.columns}
                     tot_re["Programa"] = "TOTAL GENERAL"
                     tot_re["Importe S/"] = df_re_tab["Importe S/"].sum()
                     df_re_tab = pd.concat([df_re_tab, pd.DataFrame([tot_re])], ignore_index=True)
-    
+
                     def estilo_re(row):
                         if str(row["Programa"]) == "TOTAL GENERAL":
                             return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
@@ -7549,9 +7572,8 @@ if mod_activo == "📂 SIGED & Gasto":
                         if str(row["Situación / Ajuste"]).startswith("🔍"):
                             return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
                         return [""] * len(row)
-    
-    
-                    df_re_tab = limpiar_puntos_texto(df_re_tab, ["Actividad", "PLLVN", "CCP", "SIAF", "Exp.Devengado", "Exp.Rendición"])
+
+                    df_re_tab = limpiar_puntos_texto(df_re_tab, ["Actividad", "PLLVN", "CCP", "SIAF"])
                     df_re_tab = formatear_cabeceras_ejecutivas(df_re_tab)
                     styler_re = (
                         df_re_tab.style
@@ -7562,9 +7584,11 @@ if mod_activo == "📂 SIGED & Gasto":
                             {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
                             {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
                             {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                            {"selector": "td:nth-child(3), td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(17)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
+                            {"selector": "td:nth-child(3), td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(16)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]},
+                            {"selector": "td:nth-child(13)", "props": [("white-space", "nowrap !important"), ("line-height", "1.35")]}
                         ])
                     )
+
                     st.caption(f"Mostrando **{len(df_r12):,}** registros detallados de Rendiciones (ordenados por Fecha de Inicio descendente)")
                     st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_re.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
     
