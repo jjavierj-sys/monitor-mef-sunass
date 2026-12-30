@@ -6754,12 +6754,54 @@ if mod_activo == "📂 SIGED & Gasto":
                 if df_h8.empty:
                     st.info("Sin registros de vuelos para los filtros seleccionados.")
                 else:
+                    def _limp_celda_h8(val):
+                        return re.sub(
+                            r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])",
+                            " ",
+                            str(val or "").replace("No.Aplica", "No Aplica")
+                        ).strip()
+
+                    def _fmt_periodo_h8(r):
+                        fi = _limp_celda_h8(r.get("Fecha.Inicio", ""))
+                        ff = _limp_celda_h8(r.get("Fecha.Fin", ""))
+                        if fi and ff:
+                            return f"<i>{fi}</i> al <i>{ff}</i>"
+                        return f"<i>{fi or ff}</i>" if (fi or ff) else ""
+
+                    def _fmt_codigos_h8(r):
+                        siga_v = _limp_celda_h8(r.get("SIGA", "")) or "No Aplica"
+                        ccp_v = _limp_celda_h8(r.get("CCP", "")) or "No Aplica"
+                        siaf_v = _limp_celda_h8(r.get("SIAF", "")) or "No Aplica"
+                        os_v = _limp_celda_h8(r.get("OS", "")) or "No Aplica"
+                        return (
+                            f"<b>SIGA:</b> <i>{siga_v}</i> · <b>CCP:</b> <i>{ccp_v}</i><br>"
+                            f"<b>SIAF:</b> <i>{siaf_v}</i> · <b>OS:</b> <i>{os_v}</i>"
+                        )
+
+                    def _fmt_siged_h8(r):
+                        dev_v = _limp_celda_h8(r.get("Exp.Devengado", ""))
+                        sol_v = _limp_celda_h8(r.get("Exp.Solicitud", ""))
+                        sit_v = str(r.get("Situación / Ajuste", ""))
+                        estilo_sub = "color:#0C4A6E;" if sit_v.startswith("🔍") else "opacity:0.68;"
+                        if dev_v and sol_v and dev_v != sol_v:
+                            return (
+                                f"{dev_v}<br>"
+                                f"<span style='font-style:italic; font-size:0.72rem; {estilo_sub}'>"
+                                f"(Inicio: {sol_v})</span>"
+                            )
+                        return dev_v or sol_v
+
+                    df_h8_tab = df_h8.copy()
+                    df_h8_tab["Periodo"] = df_h8_tab.apply(_fmt_periodo_h8, axis=1)
+                    df_h8_tab["Códigos"] = df_h8_tab.apply(_fmt_codigos_h8, axis=1)
+                    df_h8_tab["SIGED"] = df_h8_tab.apply(_fmt_siged_h8, axis=1)
+
                     cols_h8_show = [
                         "Programa", "Fuente", "Estado Vuelo", "Situación / Ajuste", "Actividad",
-                        "Fecha.Inicio", "Fecha.Fin", "Dirección", "Persona", "SIGA", "CCP", "SIAF", "OS",
-                        "Exp.Solicitud", "Exp.Devengado", "Fecha.Devengue", "SIGED.Ubicación", "Monto.USD", "Importe S/"
+                        "Periodo", "Dirección", "Persona", "Códigos", "SIGED",
+                        "Fecha.Devengue", "SIGED.Ubicación", "Monto.USD", "Importe S/"
                     ]
-                    df_h8_tab = df_h8[cols_h8_show].copy()
+                    df_h8_tab = df_h8_tab[cols_h8_show].copy()
                     mask_sf_tab = df_h8["_Es_Saldo_Favor"].fillna(False).to_numpy()
                     tot_h8 = {c: "" for c in df_h8_tab.columns}
                     tot_h8["Programa"] = "TOTAL GENERAL"
@@ -6771,7 +6813,6 @@ if mod_activo == "📂 SIGED & Gasto":
                     df_h8_tab.loc[mask_sf_tab, "Importe S/"] = "No aplica"
                     df_h8_tab = pd.concat([df_h8_tab, pd.DataFrame([tot_h8])], ignore_index=True)
 
-    
                     def estilo_h8(row):
                         if str(row["Programa"]) == "TOTAL GENERAL":
                             return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
@@ -6782,9 +6823,8 @@ if mod_activo == "📂 SIGED & Gasto":
                         if str(row["Situación / Ajuste"]).startswith("🔍"):
                             return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
                         return [""] * len(row)
-    
-    
-                    df_h8_tab = limpiar_puntos_texto(df_h8_tab, ["Actividad", "SIGA", "SIAF", "CCP", "OS", "Exp.Solicitud", "Exp.Devengado"])
+
+                    df_h8_tab = limpiar_puntos_texto(df_h8_tab, ["Actividad"])
                     df_h8_tab = formatear_cabeceras_ejecutivas(df_h8_tab)
                     styler_h8 = (
                         df_h8_tab.style
@@ -6792,17 +6832,17 @@ if mod_activo == "📂 SIGED & Gasto":
                             "Monto USD": lambda v: v if isinstance(v, str) else f"{float(v):,.3f}",
                             "Importe S/": lambda v: v if isinstance(v, str) else f"{float(v):,.2f}"
                         })
-
-    
                         .apply(estilo_h8, axis=1)
                         .set_table_styles([
-                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.80rem")]},
-                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
+                            {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.78rem")]},
+                            {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "7px 8px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
                             {"selector": "th:nth-last-child(-n+2), td:nth-last-child(-n+2)", "props": [("text-align", "right !important"), ("font-weight", "700")]},
-                            {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                            {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(9), td:nth-child(17)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "230px")]}
+                            {"selector": "td", "props": [("padding", "5px 8px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
+                            {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(8), td:nth-child(12)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "230px")]},
+                            {"selector": "td:nth-child(6), td:nth-child(9), td:nth-child(10)", "props": [("white-space", "nowrap !important"), ("line-height", "1.35")]}
                         ])
                     )
+
                     st.caption(f"Mostrando **{len(df_h8):,}** registros detallados de Vuelos (ordenados por Fecha de Inicio descendente)")
                     st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_h8.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
     
