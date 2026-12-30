@@ -3936,7 +3936,6 @@ if mod_activo == "📂 SIGED & Gasto":
                     niv_bit = min(niv_bit, 2)
                 elif xr.startswith("202") and ("pagad" not in er.lower()):
                     niv_rend = min(niv_rend, 2)
-                    niv_rpend = min(niv_rpend, 2)
                 elif ("pagad" in er.lower()) and ("devuelto" not in rp):
                     niv_rend = min(niv_rend, 3)
                     niv_bit = min(niv_bit, 3)
@@ -3949,7 +3948,7 @@ if mod_activo == "📂 SIGED & Gasto":
         n_pd_open = int(s_est_g.eq("POR DEVENGAR").sum() + s_est_r.eq("RENDICIONES POR PAGAR").sum())
         niv_pd_cons = 3 if n_pd_open > 0 else 4
         if s_est_r.eq("RENDICIONES POR PAGAR").any():
-            niv_pd_cons = min(niv_pd_cons, niv_rpend)
+            niv_pd_cons = min(niv_pd_cons, niv_rend)
         for _, r_pd_s in dg[s_est_g.eq("POR DEVENGAR")].iterrows():
             if float(r_pd_s.get("Monto.Dev.", 0.0) or 0.0) > 0.005:
                 niv_pd_cons = min(niv_pd_cons, 1)
@@ -7414,6 +7413,8 @@ if mod_activo == "📂 SIGED & Gasto":
                             else:
                                 restan = 5 - dias_hab
                                 alerta = f"🔍 Hacer seguimiento: Día {dias_hab} de 5 hábiles (quedan {restan} d. hábiles){nota_dev_fecha}{nota_no_dev}"
+                    elif est_rend == "🟠 4. Devuelto - T6 Pendiente":
+                        alerta = f"⚠️ Alerta UT: T6 con Exp. {ren_r} pendiente de pago"
                     else:
                         alerta = "✅ OK"
     
