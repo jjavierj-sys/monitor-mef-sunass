@@ -6504,6 +6504,7 @@ if mod_activo == "📂 SIGED & Gasto":
             else:
                 df_h8 = df_gasto.copy()
                 col_gen_8 = "Genérica" if "Genérica" in df_h8.columns else ("Generica" if "Generica" in df_h8.columns else None)
+                df_h8["_Raw_Monto_Dev"] = df_h8["Monto.Dev."].fillna("").astype(str).str.strip() if "Monto.Dev." in df_h8.columns else ""
                 for c_n in ["Monto.USD", "Importe.Devengue", "Monto.Dev.", "Monto.Por.Devengar"]:
                     if c_n not in df_h8.columns:
                         df_h8[c_n] = 0.0
@@ -6563,12 +6564,15 @@ if mod_activo == "📂 SIGED & Gasto":
                     m_dev8 = float(r.get("Monto.Dev.", 0.0))
                     m_pdev8 = float(r.get("Monto.Por.Devengar", 0.0))
                     obs_sol = mapa_info_siged_all.get(sol, {}).get("Obs", "")
+                    raw_mdev_txt = str(r.get("_Raw_Monto_Dev", "")).strip()
                     texto_fila_v = " ".join(
-                        str(r.get(c_sf, "") or "")
-                        for c_sf in (
-                            "GASTO", "Detalle", "Concepto", "Descripción", "Descripcion",
-                            "Observación", "Observacion", "Actividad", "OS", "SIAF"
-                        )
+                        [raw_mdev_txt] + [
+                            str(r.get(c_sf, "") or "")
+                            for c_sf in (
+                                "GASTO", "Detalle", "Concepto", "Descripción", "Descripcion",
+                                "Observación", "Observacion", "Actividad", "OS", "SIAF"
+                            )
+                        ]
                     ).lower()
                     texto_fila_v = f"{texto_fila_v} {obs_sol.lower()}"
                     pagado_sf = ("saldo a favor" in texto_fila_v) or ("saldo favor" in texto_fila_v)
@@ -6585,11 +6589,13 @@ if mod_activo == "📂 SIGED & Gasto":
                             ""
                         )
                         f_ref_sf = mapa_fdev_por_exp_v.get(exp_ref_sf, "") or str(r.get("Fecha.Devengue", "")).strip()
-                        estados_v.append("PAGADO")
+                        det_sf = raw_mdev_txt if raw_mdev_txt and raw_mdev_txt not in ("0", "0.0") else "Pagado con saldo a favor"
+                        estados_v.append("🔵 PAGADO CON SALDO A FAVOR")
                         dev_detectados.append(f"(Ref.: {exp_ref_sf})" if exp_ref_sf else "")
-                        fechas_dev_v.append(f_ref_sf)
-                        alertas_v.append("Pagado con saldo a favor")
+                        fechas_dev_v.append(f"(Ref.: {f_ref_sf})" if f_ref_sf else "")
+                        alertas_v.append(det_sf)
                         es_saldo_favor_v.append(True)
+
                     elif est_orig == "DEVENGADO" or dev.startswith("202") or m_dev8 > 0.005:
                         estados_v.append("🟢 DEVENGADO")
                         dev_detectados.append(dev)
@@ -6672,7 +6678,7 @@ if mod_activo == "📂 SIGED & Gasto":
                 with h8_3:
                     sel_dir_8 = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_h8["Dirección"].unique() if x]), key="h8_dir")
                 with h8_4:
-                    sel_est_8 = st.selectbox("Estado Vuelo", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO", "PAGADO"], key="h8_est")
+                    sel_est_8 = st.selectbox("Estado Vuelo", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO", "🔵 PAGADO CON SALDO A FAVOR"], key="h8_est")
                 with h8_5:
                     sel_sit_8 = st.selectbox("Situación / Ajuste", [
                         "Todos",
