@@ -6540,15 +6540,22 @@ if mod_activo == "📂 SIGED & Gasto":
     
                 # Mapa auxiliar de Fecha.Devengue por expediente de referencia en GASTO
                 mapa_fdev_por_exp_v = {}
+                mapa_alc_por_exp_v = {}
                 for _, rx_v in df_gasto.iterrows():
                     f_raw_v = rx_v.get("Fecha.Devengue", "")
                     dt_rx_v = parsear_fecha_excel_str(pd.Series([f_raw_v])).iloc[0]
                     f_fmt_v = dt_rx_v.strftime("%d/%m/%Y") if pd.notna(dt_rx_v) else ""
-                    if f_fmt_v:
-                        for c_ex_v in ("Exp.Devengado", "Exp.Dev.De.Ref.1", "Exp.Dev.De.Ref.2", "Exp.Solicitud"):
-                            cod_ex_v = str(rx_v.get(c_ex_v, "")).strip().upper()
-                            if cod_ex_v.startswith("202") and cod_ex_v not in mapa_fdev_por_exp_v:
+                    alc_v = " ".join(str(rx_v.get("Alcance", "") or "").replace(".", " ").split())
+                    if alc_v.lower() in ("nan", "none", "no aplica", "-"):
+                        alc_v = ""
+                    for c_ex_v in ("Exp.Devengado", "Exp.Dev.De.Ref.1", "Exp.Dev.De.Ref.2", "Exp.Solicitud"):
+                        cod_ex_v = str(rx_v.get(c_ex_v, "")).strip().upper()
+                        if cod_ex_v.startswith("202"):
+                            if f_fmt_v and cod_ex_v not in mapa_fdev_por_exp_v:
                                 mapa_fdev_por_exp_v[cod_ex_v] = f_fmt_v
+                            if alc_v and cod_ex_v not in mapa_alc_por_exp_v:
+                                mapa_alc_por_exp_v[cod_ex_v] = alc_v
+
 
                 estados_v, dev_detectados, alertas_v, ubic_h8 = [], [], [], []
                 fechas_dev_v, es_saldo_favor_v = [], []
@@ -6589,7 +6596,22 @@ if mod_activo == "📂 SIGED & Gasto":
                             ""
                         )
                         f_ref_sf = mapa_fdev_por_exp_v.get(exp_ref_sf, "") or str(r.get("Fecha.Devengue", "")).strip()
-                        det_sf = raw_mdev_txt if raw_mdev_txt and raw_mdev_txt not in ("0", "0.0") else "Pagado con saldo a favor"
+                        alc_ref_sf = mapa_alc_por_exp_v.get(exp_ref_sf, "")
+                        if raw_mdev_txt and raw_mdev_txt not in ("0", "0.0"):
+                            det_tmp = re.sub(r"(\d{1,2})\.(\d{1,2})\.(\d{2,4})", r"\1/\2/\3", raw_mdev_txt)
+                            det_tmp = " ".join(det_tmp.replace(".", " ").split())
+                            m_fec_sf = re.search(r"(\d{1,2}/\d{1,2}/\d{2,4})", det_tmp)
+                            if m_fec_sf:
+                                fec_viaje_sf = m_fec_sf.group(1)
+                                tramo_dest = f" a {alc_ref_sf}" if alc_ref_sf else ""
+                                tramo_canc = " cancelado" if "cancelad" in det_tmp.lower() else ""
+                                det_sf = f"Pagado con saldo a favor del viaje{tramo_canc}{tramo_dest} ({fec_viaje_sf})"
+                            else:
+                                det_low = det_tmp.lower()
+                                det_sf = det_low[0].upper() + det_low[1:]
+                        else:
+                            det_sf = "Pagado con saldo a favor"
+
                         estados_v.append("🔵 PAGADO CON SALDO A FAVOR")
                         dev_detectados.append(f"(Ref.: {exp_ref_sf})" if exp_ref_sf else "")
                         fechas_dev_v.append(f"(Ref.: {f_ref_sf})" if f_ref_sf else "")
