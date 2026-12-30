@@ -8156,18 +8156,56 @@ if mod_activo == "📂 SIGED & Gasto":
                 if df_og.empty:
                     st.info(f"Sin registros en {nom_gen} para los filtros elegidos.")
                 else:
+                    def _limp_celda_og(val):
+                        return re.sub(
+                            r"(?<=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9])\.(?=[A-Za-zÁÉÍÓÚÜÑáéíóúüñ])",
+                            " ",
+                            str(val or "").replace("No.Aplica", "No Aplica")
+                        ).strip()
+
+                    def _fmt_siged_og(r):
+                        dev_html = str(r.get("Exp.Devengado", "") or "").strip()
+                        dev_plano = _limp_celda_og(re.sub(r"<[^>]+>", " ", dev_html).split("(Ref.:")[0]).strip()
+                        ini_v = _limp_celda_og(r.get("Exp_Tramite_Ini", ""))
+                        if ini_v.lower() in ("nan", "none", "no aplica", "-"):
+                            ini_v = ""
+                        sit_v = str(r.get("Situación / Ajuste", ""))
+                        estilo_sub = "color:#0C4A6E;" if sit_v.startswith("🔍") else "opacity:0.68;"
+                        if dev_plano and ini_v and ini_v != dev_plano:
+                            return (
+                                f"{dev_html}<br>"
+                                f"<span style='font-style:italic; font-size:0.72rem; {estilo_sub}'>"
+                                f"(Inicio: {ini_v})</span>"
+                            )
+                        if dev_plano and ini_v == dev_plano:
+                            return (
+                                f"{dev_html}<br>"
+                                f"<span style='font-style:italic; font-size:0.72rem; color:#B45309;'>"
+                                f"(Inicio: mismo expediente)</span>"
+                            )
+                        if dev_plano and not ini_v:
+                            return (
+                                f"{dev_html}<br>"
+                                f"<span style='font-style:italic; font-size:0.72rem; color:#B45309;'>"
+                                f"(Inicio: sin registrar)</span>"
+                            )
+                        return ini_v or dev_html
+
+                    df_og_tab = df_og.copy()
+                    df_og_tab["SIGED"] = df_og_tab.apply(_fmt_siged_og, axis=1)
+
                     cols_og_show = [
                         "Programa", "Fuente", "Estado", "Situación / Ajuste", "Actividad",
                         "Dirección", "Persona", "SIGA", "CCP", "SIAF", "OS",
-                        "Exp_Tramite_Ini", "Exp.Devengado", "Fecha.Devengue",
+                        "SIGED", "Fecha.Devengue",
                         "SIGED.Ubicación", "Importe S/"
                     ]
-                    df_og_tab = df_og[cols_og_show].rename(columns={"Exp_Tramite_Ini": "Exp. Solicitud"}).copy()
+                    df_og_tab = df_og_tab[cols_og_show].copy()
                     tot_og = {c: "" for c in df_og_tab.columns}
                     tot_og["Programa"] = "TOTAL GENERAL"
                     tot_og["Importe S/"] = df_og_tab["Importe S/"].sum()
                     df_og_tab = pd.concat([df_og_tab, pd.DataFrame([tot_og])], ignore_index=True)
-    
+
                     def estilo_og(row):
                         if str(row["Programa"]) == "TOTAL GENERAL":
                             return ["background-color: #DBEAFE; color: #1E3A8A; font-weight: 800; border-top: 2px solid #93C5FD;"] * len(row)
@@ -8178,9 +8216,8 @@ if mod_activo == "📂 SIGED & Gasto":
                         if str(row["Situación / Ajuste"]).startswith("🔍"):
                             return ["background-color: #E0F2FE; color: #0369A1;"] * len(row)
                         return [""] * len(row)
-    
-    
-                    df_og_tab = limpiar_puntos_texto(df_og_tab, ["Actividad", "SIGA", "SIAF", "CCP", "OS", "Exp. Solicitud", "Exp.Devengado"])
+
+                    df_og_tab = limpiar_puntos_texto(df_og_tab, ["Actividad", "SIGA", "SIAF", "CCP", "OS"])
                     df_og_tab = formatear_cabeceras_ejecutivas(df_og_tab)
                     styler_og = (
                         df_og_tab.style
@@ -8191,9 +8228,11 @@ if mod_activo == "📂 SIGED & Gasto":
                             {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "8px 9px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("white-space", "nowrap"), ("text-align", "left !important")]},
                             {"selector": "th:last-child, td:last-child", "props": [("text-align", "right !important"), ("font-weight", "700")]},
                             {"selector": "td", "props": [("padding", "6px 9px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("white-space", "nowrap")]},
-                            {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(7), td:nth-child(15)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]}
+                            {"selector": "td:nth-child(4), td:nth-child(5), td:nth-child(7), td:nth-child(14)", "props": [("white-space", "normal !important"), ("min-width", "145px"), ("max-width", "235px")]},
+                            {"selector": "td:nth-child(12)", "props": [("white-space", "nowrap !important"), ("line-height", "1.35")]}
                         ])
                     )
+
                     st.caption(f"Mostrando **{len(df_og):,}** registros detallados en **{nom_gen}**")
                     st.markdown(f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_og.hide(axis='index').to_html()}</div>", unsafe_allow_html=True)
 
