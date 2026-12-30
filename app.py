@@ -3941,8 +3941,8 @@ if mod_activo == "📂 SIGED & Gasto":
                     niv_bit = min(niv_bit, 3)
 
 
-        niveles["🧾 Total Rendiciones"] = niv_rend
-        niveles["⏰ Rendiciones pendientes de tramitar"] = niv_rpend
+        niveles["🧾 Rendiciones"] = niv_rend
+        niveles["⏰ Por Rendir"] = niv_rpend
         niveles["🛡️ Bitácora Observaciones"] = niv_bit
 
         n_pd_open = int(s_est_g.eq("POR DEVENGAR").sum() + s_est_r.eq("RENDICIONES POR PAGAR").sum())
@@ -3982,8 +3982,8 @@ if mod_activo == "📂 SIGED & Gasto":
         "⏳ Por Devengar",
         "✈️ Vuelos (USD/PEN)",
         "🧳 Viáticos",
-        "🧾 Total Rendiciones",
-        "⏰ Rendiciones pendientes de tramitar",
+        "🧾 Rendiciones",
+        "⏰ Por Rendir",
         "🛡️ Bitácora Observaciones"
     ] + [f"📁 {g}" for g in otras_genericas]
 
@@ -4036,8 +4036,8 @@ if mod_activo == "📂 SIGED & Gasto":
         t_por_dev = _ctx_tab("⏳ Por Devengar")
         t_vuelos = _ctx_tab("✈️ Vuelos (USD/PEN)")
         t_viaticos = _ctx_tab("🧳 Viáticos")
-        t_rendiciones = _ctx_tab("🧾 Total Rendiciones")
-        t_rend_pend = _ctx_tab("⏰ Rendiciones pendientes de tramitar")
+        t_rendiciones = _ctx_tab("🧾 Rendiciones")
+        t_rend_pend = _ctx_tab("⏰ Por Rendir")
         t_bitacora_obs = _ctx_tab("🛡️ Bitácora Observaciones")
         tabs_otras_genericas = [(g, _ctx_tab(f"📁 {g}")) for g in otras_genericas]
 
