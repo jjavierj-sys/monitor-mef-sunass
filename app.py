@@ -4118,18 +4118,24 @@ if mod_activo == "📂 SIGED & Gasto":
                             "SIAF", "OS", "Persona_GASTO", "Asunto",
                             "Ubicación Área", "Ubicación Persona", "Expedientes_Relacionados"
                         ]
-                        cols_g_show = [c for c in cols_g_show if c in res_google.columns]
+                        def _col_tiene_datos_g(col_nom):
+                            if col_nom not in res_google.columns:
+                                return False
+                            vals_c = res_google[col_nom].fillna("").astype(str).str.strip()
+                            return (~vals_c.str.lower().isin(["", "nan", "none", "-", "0"])).any()
+
+                        cols_g_show = [c for c in cols_g_show if _col_tiene_datos_g(c)]
+
                         styler_g = (
                             res_google[cols_g_show].style
                             .set_table_styles([
                                 {"selector": "table", "props": [("width", "100%"), ("border-collapse", "separate"), ("border-spacing", "0"), ("font-size", "0.82rem"), ("table-layout", "auto")]},
                                 {"selector": "th", "props": [("background-color", "#EFF6FF"), ("color", "#1E293B"), ("font-weight", "700"), ("padding", "9px 10px"), ("border-bottom", "2px solid rgba(59, 130, 246, 0.35)"), ("text-align", "left !important"), ("white-space", "nowrap")]},
                                 {"selector": "td", "props": [("padding", "8px 10px"), ("border-bottom", "1px solid rgba(128,128,128,0.12)"), ("vertical-align", "top"), ("white-space", "normal !important"), ("word-break", "normal")]},
-                                {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]},
-                                {"selector": "td:nth-child(8)", "props": [("min-width", "200px"), ("max-width", "340px")]},
-                                {"selector": "td:last-child", "props": [("min-width", "210px"), ("max-width", "360px")]}
+                                {"selector": "td:nth-child(1), td:nth-child(2)", "props": [("white-space", "nowrap !important"), ("font-weight", "700")]}
                             ])
                         )
+
                         html_g = f"<div style='overflow-x: auto; border-radius: 12px; border: 1px solid rgba(128,128,128,0.18);'>{styler_g.hide(axis='index').to_html()}</div>"
                         st.markdown(html_g, unsafe_allow_html=True)
     
