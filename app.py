@@ -62,7 +62,7 @@ st.markdown("""
         border-collapse: separate !important;
         border-spacing: 0 !important;
         border-radius: 12px !important;
-        overflow: hidden !important;
+        overflow: visible !important;
     }
     table td, table th {
         white-space: normal !important;
@@ -120,6 +120,40 @@ st.markdown("""
         background-color: rgba(16, 185, 129, 0.09) !important;
         color: #047857 !important;
     }
+    .sigla-tip {
+        position: relative;
+        display: inline-block;
+        font-weight: 700;
+        border-bottom: 1px dotted currentColor;
+        cursor: help;
+        outline: none;
+    }
+    .sigla-tip::after {
+        content: attr(data-tip);
+        position: absolute;
+        left: 0;
+        bottom: calc(100% + 6px);
+        background: #0F172A;
+        color: #F8FAFC;
+        font-size: 0.72rem;
+        font-weight: 600;
+        line-height: 1.25;
+        padding: 5px 8px;
+        border-radius: 6px;
+        white-space: nowrap;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25);
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(2px);
+        transition: opacity 0.14s ease, transform 0.14s ease;
+        z-index: 9999;
+    }
+    .sigla-tip:hover::after,
+    .sigla-tip:focus::after {
+        opacity: 1;
+        transform: translateY(0);
+    }
+    
     </style>
 """, unsafe_allow_html=True)
 
@@ -4800,6 +4834,55 @@ if mod_activo == "📂 SIGED & Gasto":
             return serie_mes.apply(lambda v: _conv(v, pd.NaT))
     
         
+        def _sigla_area_siged(area_val):
+            s = str(area_val or "").strip()
+            if not s or s.lower() in ("nan", "none"):
+                return ""
+            return re.split(r"\s*-\s*", s, maxsplit=1)[0].strip()
+
+        def _fmt_ubic_sigla(area_val, pers_val=""):
+            sig = _sigla_area_siged(area_val)
+            per = str(pers_val or "").strip()
+            if per.lower() in ("nan", "none"):
+                per = ""
+            if sig and per:
+                return f"{sig} ({per})"
+            return sig or per
+
+        def _esc_attr_sigla(txt):
+            return (
+                str(txt or "")
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace('"', "&quot;")
+                .replace("'", "&#39;")
+            )
+
+        def _fmt_ubic_sigla(area_val, pers_val=""):
+            raw_a = str(area_val or "").strip()
+            if raw_a.lower() in ("nan", "none"):
+                raw_a = ""
+            partes = re.split(r"\s*-\s*", raw_a, maxsplit=1) if raw_a else []
+            sig = partes[0].strip() if partes else ""
+            desc = partes[1].strip() if len(partes) > 1 else ""
+            per = str(pers_val or "").strip()
+            if per.lower() in ("nan", "none"):
+                per = ""
+
+            if sig and desc:
+                sig_html = (
+                    f"<span class='sigla-tip' tabindex='0' data-tip='{_esc_attr_sigla(desc)}'>"
+                    f"{_esc_attr_sigla(sig)}</span>"
+                )
+            else:
+                sig_html = _esc_attr_sigla(sig)
+
+            per_html = _esc_attr_sigla(per)
+            if sig_html and per_html:
+                return f"{sig_html} ({per_html})"
+            return sig_html or per_html
+
         mapa_info_siged_all = {}
         if not df_siged.empty and "Número de registro" in df_siged.columns:
             for _, rs in df_siged.iterrows():
@@ -4807,9 +4890,9 @@ if mod_activo == "📂 SIGED & Gasto":
                 mapa_info_siged_all[cod_s] = {
                     "Area": str(rs.get("Área", "")).strip().upper(),
                     "Obs": str(rs.get("Observación", "")).strip(),
-                    "Ubic": f"{rs.get('Ubicación Área', '')} ({rs.get('Ubicación Persona', '')})".strip(" ()")
+                    "Ubic": _fmt_ubic_sigla(rs.get("Ubicación Área", ""), rs.get("Ubicación Persona", ""))
                 }
-    
+
         df_ua_full = leer_hoja_segura("UA_Vuelos")
         mapa_ua_full = {}
         if not df_ua_full.empty and "Número de registro" in df_ua_full.columns:
@@ -4817,8 +4900,10 @@ if mod_activo == "📂 SIGED & Gasto":
                 cod_u = str(rua.get("Número de registro", "")).strip().upper()
                 mapa_ua_full[cod_u] = {
                     "Asunto": str(rua.get("Asunto", "")).strip(),
-                    "Ubic": f"{rua.get('Ubicación Área', '')} ({rua.get('Ubicación Persona', '')})".strip(" ()")
+                    "Ubic": _fmt_ubic_sigla(rua.get("Ubicación Área", ""), rua.get("Ubicación Persona", ""))
                 }
+
+
     
         def resolver_direccion_fila(row, prioridad_cols):
             # 1. Si algún expediente vinculado en SIGED tiene explícitamente SDEM o SRT, respetarlo
@@ -5467,12 +5552,11 @@ if mod_activo == "📂 SIGED & Gasto":
                         df_e2_f[c_f_dmy] = dt_tmp_e2.dt.strftime("%d/%m/%Y").fillna(df_e2_f[c_f_dmy])
                     df_e2_f["SIGED.Fecha de asignación"] = _fmt_f_e2(df_e2_f["SIGED.Fecha de asignación"], con_hora=True)
 
-                    df_e2_f["SIGED.Ubicación"] = (
-                        df_e2_f["SIGED.Ubicación Área"].astype(str).str.strip()
-                        + " ("
-                        + df_e2_f["SIGED.Ubicación Persona"].astype(str).str.strip()
-                        + ")"
-                    )
+                    df_e2_f["SIGED.Ubicación"] = [
+                        _fmt_ubic_sigla(a, p)
+                        for a, p in zip(df_e2_f["SIGED.Ubicación Área"], df_e2_f["SIGED.Ubicación Persona"])
+                    ]
+
 
                     cols_fila_e2 = [
                         "Programa", "FECHA", "Genérica", "ESTADO", "Actividad",
@@ -5882,12 +5966,11 @@ if mod_activo == "📂 SIGED & Gasto":
                         df_dv_f[c_f_dmy_dv] = dt_tmp_dv.dt.strftime("%d/%m/%Y").fillna(df_dv_f[c_f_dmy_dv])
                     df_dv_f["SIGED.Fecha de asignación"] = _fmt_f_dv(df_dv_f["SIGED.Fecha de asignación"], con_hora=True)
 
-                    df_dv_f["SIGED.Ubicación"] = (
-                        df_dv_f["SIGED.Ubicación Área"].astype(str).str.strip()
-                        + " ("
-                        + df_dv_f["SIGED.Ubicación Persona"].astype(str).str.strip()
-                        + ")"
-                    )
+                    df_dv_f["SIGED.Ubicación"] = [
+                        _fmt_ubic_sigla(a, p)
+                        for a, p in zip(df_dv_f["SIGED.Ubicación Área"], df_dv_f["SIGED.Ubicación Persona"])
+                    ]
+
 
                     cols_fila_dv = [
                         "Programa", "FECHA", "Genérica", "ESTADO", "Actividad",
@@ -6197,12 +6280,11 @@ if mod_activo == "📂 SIGED & Gasto":
                         dt_tmp_pd = parsear_fecha_excel_str(df_pd_f[c_f_dmy_pd])
                         df_pd_f[c_f_dmy_pd] = dt_tmp_pd.dt.strftime("%d/%m/%Y").fillna(df_pd_f[c_f_dmy_pd])
 
-                    df_pd_f["SIGED.Ubicación"] = (
-                        df_pd_f["SIGED.Ubicación Área"].astype(str).str.strip()
-                        + " ("
-                        + df_pd_f["SIGED.Ubicación Persona"].astype(str).str.strip()
-                        + ")"
-                    )
+                    df_pd_f["SIGED.Ubicación"] = [
+                        _fmt_ubic_sigla(a, p)
+                        for a, p in zip(df_pd_f["SIGED.Ubicación Área"], df_pd_f["SIGED.Ubicación Persona"])
+                    ]
+
 
                     cols_fila_pd = [
                         "Programa", "FECHA", "Genérica", "ESTADO", "Situación / Ajuste", "Actividad",
