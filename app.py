@@ -6557,6 +6557,9 @@ if mod_activo == "📂 SIGED & Gasto":
                     dev = str(r.get("Exp.Devengado", "")).strip().upper()
                     ref1 = str(r.get("Exp.Dev.De.Ref.1", "")).strip().upper()
                     ref2 = str(r.get("Exp.Dev.De.Ref.2", "")).strip().upper()
+                    reb1 = str(r.get("Exp.Rebaja", "")).strip().upper()
+                    reb2 = str(r.get("Exp.Rebaja2", "")).strip().upper()
+                    reb3 = str(r.get("Exp.Rebaja3", "")).strip().upper()
                     m_dev8 = float(r.get("Monto.Dev.", 0.0))
                     m_pdev8 = float(r.get("Monto.Por.Devengar", 0.0))
                     obs_sol = mapa_info_siged_all.get(sol, {}).get("Obs", "")
@@ -6578,7 +6581,7 @@ if mod_activo == "📂 SIGED & Gasto":
 
                     if pagado_sf:
                         exp_ref_sf = next(
-                            (x for x in (dev, ref1, ref2, exp_dev_hallado) if x and x.startswith("202")),
+                            (x for x in (reb1, reb2, reb3, dev, ref1, ref2, exp_dev_hallado) if x and x.startswith("202")),
                             ""
                         )
                         f_ref_sf = mapa_fdev_por_exp_v.get(exp_ref_sf, "") or str(r.get("Fecha.Devengue", "")).strip()
