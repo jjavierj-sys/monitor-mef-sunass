@@ -7544,7 +7544,20 @@ if mod_activo == "📂 SIGED & Gasto":
                                 f"<span style='font-style:italic; font-size:0.72rem; {estilo_sub}'>"
                                 f"(Dev.: {dev_v})</span>"
                             )
+                        if ren_v and dev_v == ren_v:
+                            return (
+                                f"{ren_v}<br>"
+                                f"<span style='font-style:italic; font-size:0.72rem; color:#B45309;'>"
+                                f"(Dev.: mismo expediente)</span>"
+                            )
+                        if ren_v and not dev_v:
+                            return (
+                                f"{ren_v}<br>"
+                                f"<span style='font-style:italic; font-size:0.72rem; color:#B45309;'>"
+                                f"(Dev.: sin registrar)</span>"
+                            )
                         return ren_v or dev_v
+
 
                     df_re_tab = df_r12.copy()
                     df_re_tab["SIGED"] = df_re_tab.apply(_fmt_siged_re, axis=1)
