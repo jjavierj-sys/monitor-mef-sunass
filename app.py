@@ -6702,7 +6702,7 @@ if mod_activo == "📂 SIGED & Gasto":
 
                         tramo_dest = f" a {alc_ref_sf}" if alc_ref_sf else ""
                         tramo_fec = f" ({fini_ref_sf})" if fini_ref_sf else ""
-                        det_sf = f"Saldo del viaje{tramo_dest}{tramo_fec}"
+                        det_sf = f"Saldo del pasaje{tramo_dest}{tramo_fec}"
 
                         estados_v.append("🔵 PAGADO CON SALDO")
                         dev_detectados.append(f"(Ref.: {exp_ref_sf})" if exp_ref_sf else "")
