@@ -6537,24 +6537,61 @@ if mod_activo == "📂 SIGED & Gasto":
                 df_h8["Mes.Devengue"] = formatear_mes_anio_gasto(df_h8["Mes.Devengue"], dt_dev8)
                 df_h8["Dirección"] = df_h8.apply(lambda r: resolver_direccion_fila(r, ["Exp.Solicitud", "Exp.Devengado"]), axis=1)
     
+                # Mapa auxiliar de Fecha.Devengue por expediente de referencia en GASTO
+                mapa_fdev_por_exp_v = {}
+                for _, rx_v in df_gasto.iterrows():
+                    f_raw_v = rx_v.get("Fecha.Devengue", "")
+                    dt_rx_v = parsear_fecha_excel_str(pd.Series([f_raw_v])).iloc[0]
+                    f_fmt_v = dt_rx_v.strftime("%d/%m/%Y") if pd.notna(dt_rx_v) else ""
+                    if f_fmt_v:
+                        for c_ex_v in ("Exp.Devengado", "Exp.Dev.De.Ref.1", "Exp.Dev.De.Ref.2", "Exp.Solicitud"):
+                            cod_ex_v = str(rx_v.get(c_ex_v, "")).strip().upper()
+                            if cod_ex_v.startswith("202") and cod_ex_v not in mapa_fdev_por_exp_v:
+                                mapa_fdev_por_exp_v[cod_ex_v] = f_fmt_v
+
                 estados_v, dev_detectados, alertas_v, ubic_h8 = [], [], [], []
+                fechas_dev_v, es_saldo_favor_v = [], []
                 for _, r in df_h8.iterrows():
                     est_orig = str(r.get("GASTO", "")).strip().upper()
                     sol = str(r.get("Exp.Solicitud", "")).strip().upper()
                     dev = str(r.get("Exp.Devengado", "")).strip().upper()
+                    ref1 = str(r.get("Exp.Dev.De.Ref.1", "")).strip().upper()
+                    ref2 = str(r.get("Exp.Dev.De.Ref.2", "")).strip().upper()
                     m_dev8 = float(r.get("Monto.Dev.", 0.0))
                     m_pdev8 = float(r.get("Monto.Por.Devengar", 0.0))
                     obs_sol = mapa_info_siged_all.get(sol, {}).get("Obs", "")
-    
+                    texto_fila_v = " ".join(
+                        str(r.get(c_sf, "") or "")
+                        for c_sf in (
+                            "GASTO", "Detalle", "Concepto", "Descripción", "Descripcion",
+                            "Observación", "Observacion", "Actividad", "OS", "SIAF"
+                        )
+                    ).lower()
+                    texto_fila_v = f"{texto_fila_v} {obs_sol.lower()}"
+                    pagado_sf = ("saldo a favor" in texto_fila_v) or ("saldo favor" in texto_fila_v)
+
                     exp_dev_hallado = ""
                     if not dev.startswith("202") and sol.startswith("202") and obs_sol:
                         cits = [c for c in extraer_expedientes_en_texto(obs_sol) if c != sol]
                         if cits:
                             exp_dev_hallado = cits[0]
-    
-                    if est_orig == "DEVENGADO" or dev.startswith("202") or m_dev8 > 0.005:
+
+                    if pagado_sf:
+                        exp_ref_sf = next(
+                            (x for x in (dev, ref1, ref2, exp_dev_hallado) if x and x.startswith("202")),
+                            ""
+                        )
+                        f_ref_sf = mapa_fdev_por_exp_v.get(exp_ref_sf, "") or str(r.get("Fecha.Devengue", "")).strip()
+                        estados_v.append("PAGADO")
+                        dev_detectados.append(f"(Ref.: {exp_ref_sf})" if exp_ref_sf else "")
+                        fechas_dev_v.append(f_ref_sf)
+                        alertas_v.append("Pagado con saldo a favor")
+                        es_saldo_favor_v.append(True)
+                    elif est_orig == "DEVENGADO" or dev.startswith("202") or m_dev8 > 0.005:
                         estados_v.append("🟢 DEVENGADO")
                         dev_detectados.append(dev)
+                        fechas_dev_v.append(str(r.get("Fecha.Devengue", "")).strip())
+                        es_saldo_favor_v.append(False)
                         if m_pdev8 > 0.005 or m_dev8 <= 0.005:
                             alertas_v.append(f"🚨 Descuadre: tiene Exp/Estado Devengado pero queda Por Devengar S/ {m_pdev8:,.2f}")
                         elif est_orig != "DEVENGADO" or not dev.startswith("202"):
@@ -6564,25 +6601,35 @@ if mod_activo == "📂 SIGED & Gasto":
                     elif exp_dev_hallado:
                         estados_v.append("🟢 DEVENGADO")
                         dev_detectados.append(f"{exp_dev_hallado} (Obs)")
+                        fechas_dev_v.append(str(r.get("Fecha.Devengue", "")).strip())
+                        es_saldo_favor_v.append(False)
                         alertas_v.append(f"⚠️ Falta ajustar en GASTO (Devengado en Obs: {exp_dev_hallado})")
                     elif sol.startswith("202"):
                         estados_v.append("🟡 SOLICITADO")
                         dev_detectados.append("")
+                        fechas_dev_v.append(str(r.get("Fecha.Devengue", "")).strip())
+                        es_saldo_favor_v.append(False)
                         alertas_v.append("⏳ En curso (sin Exp. Devengado)")
                     else:
                         estados_v.append("⚪ PROGRAMADO")
                         dev_detectados.append("")
+                        fechas_dev_v.append(str(r.get("Fecha.Devengue", "")).strip())
+                        es_saldo_favor_v.append(False)
                         alertas_v.append("📅 Programado (sin expediente)")
-    
+
                     cod_ubic = exp_dev_hallado if exp_dev_hallado else (dev if dev.startswith("202") else sol)
                     u_txt = mapa_info_siged_all.get(cod_ubic, {}).get("Ubic") or mapa_ua_full.get(cod_ubic, {}).get("Ubic") or r["Dirección"]
                     ubic_h8.append(u_txt)
-    
+
                 df_h8["Estado Vuelo"] = estados_v
                 df_h8["Exp.Devengado"] = dev_detectados
+                df_h8["Fecha.Devengue"] = fechas_dev_v
                 df_h8["Situación / Ajuste"] = alertas_v
                 df_h8["SIGED.Ubicación"] = ubic_h8
-                df_h8["Importe S/"] = df_h8["Importe.Devengue"]
+                df_h8["_Es_Saldo_Favor"] = es_saldo_favor_v
+                df_h8["Monto.USD"] = df_h8["Monto.USD"].where(~df_h8["_Es_Saldo_Favor"], 0.0)
+                df_h8["Importe S/"] = df_h8["Importe.Devengue"].where(~df_h8["_Es_Saldo_Favor"], 0.0)
+
                 df_pg_vue = _filtrar_por_imputar_por_rubro("vuelos")
                 if not df_pg_vue.empty:
                     filas_nv = []
@@ -6622,7 +6669,7 @@ if mod_activo == "📂 SIGED & Gasto":
                 with h8_3:
                     sel_dir_8 = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_h8["Dirección"].unique() if x]), key="h8_dir")
                 with h8_4:
-                    sel_est_8 = st.selectbox("Estado Vuelo", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO"], key="h8_est")
+                    sel_est_8 = st.selectbox("Estado Vuelo", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO", "PAGADO"], key="h8_est")
                 with h8_5:
                     sel_sit_8 = st.selectbox("Situación / Ajuste", [
                         "Todos",
@@ -6682,11 +6729,17 @@ if mod_activo == "📂 SIGED & Gasto":
                         "Exp.Solicitud", "Exp.Devengado", "Fecha.Devengue", "SIGED.Ubicación", "Monto.USD", "Importe S/"
                     ]
                     df_h8_tab = df_h8[cols_h8_show].copy()
+                    mask_sf_tab = df_h8["_Es_Saldo_Favor"].fillna(False).to_numpy()
                     tot_h8 = {c: "" for c in df_h8_tab.columns}
                     tot_h8["Programa"] = "TOTAL GENERAL"
-                    tot_h8["Monto.USD"] = df_h8_tab["Monto.USD"].sum()
-                    tot_h8["Importe S/"] = df_h8_tab["Importe S/"].sum()
+                    tot_h8["Monto.USD"] = float(df_h8.loc[~mask_sf_tab, "Monto.USD"].sum())
+                    tot_h8["Importe S/"] = float(df_h8.loc[~mask_sf_tab, "Importe S/"].sum())
+                    df_h8_tab["Monto.USD"] = df_h8_tab["Monto.USD"].astype(object)
+                    df_h8_tab["Importe S/"] = df_h8_tab["Importe S/"].astype(object)
+                    df_h8_tab.loc[mask_sf_tab, "Monto.USD"] = "No aplica"
+                    df_h8_tab.loc[mask_sf_tab, "Importe S/"] = "No aplica"
                     df_h8_tab = pd.concat([df_h8_tab, pd.DataFrame([tot_h8])], ignore_index=True)
+
     
                     def estilo_h8(row):
                         if str(row["Programa"]) == "TOTAL GENERAL":
@@ -6704,7 +6757,11 @@ if mod_activo == "📂 SIGED & Gasto":
                     df_h8_tab = formatear_cabeceras_ejecutivas(df_h8_tab)
                     styler_h8 = (
                         df_h8_tab.style
-                        .format({"Monto USD": "{:,.3f}", "Importe S/": "{:,.2f}"})
+                        .format({
+                            "Monto USD": lambda v: v if isinstance(v, str) else f"{float(v):,.3f}",
+                            "Importe S/": lambda v: v if isinstance(v, str) else f"{float(v):,.2f}"
+                        })
+
     
                         .apply(estilo_h8, axis=1)
                         .set_table_styles([
