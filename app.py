@@ -6615,20 +6615,38 @@ if mod_activo == "📂 SIGED & Gasto":
                 # Mapa auxiliar de Fecha.Devengue por expediente de referencia en GASTO
                 mapa_fdev_por_exp_v = {}
                 mapa_alc_por_exp_v = {}
+                mapa_fini_por_exp_v = {}
                 for _, rx_v in df_gasto.iterrows():
                     f_raw_v = rx_v.get("Fecha.Devengue", "")
                     dt_rx_v = parsear_fecha_excel_str(pd.Series([f_raw_v])).iloc[0]
                     f_fmt_v = dt_rx_v.strftime("%d/%m/%Y") if pd.notna(dt_rx_v) else ""
+
+                    fi_raw_v = rx_v.get("Fecha.Inicio", "")
+                    dt_fi_v = parsear_fecha_excel_str(pd.Series([fi_raw_v])).iloc[0]
+                    fi_fmt_v = dt_fi_v.strftime("%d/%m/%Y") if pd.notna(dt_fi_v) else ""
+
                     alc_v = " ".join(str(rx_v.get("Alcance", "") or "").replace(".", " ").split())
                     if alc_v.lower() in ("nan", "none", "no aplica", "-"):
                         alc_v = ""
-                    for c_ex_v in ("Exp.Devengado", "Exp.Dev.De.Ref.1", "Exp.Dev.De.Ref.2", "Exp.Solicitud"):
+
+                    exp_dev_row = str(rx_v.get("Exp.Devengado", "")).strip().upper()
+                    if exp_dev_row.startswith("202"):
+                        if f_fmt_v and exp_dev_row not in mapa_fdev_por_exp_v:
+                            mapa_fdev_por_exp_v[exp_dev_row] = f_fmt_v
+                        if alc_v and exp_dev_row not in mapa_alc_por_exp_v:
+                            mapa_alc_por_exp_v[exp_dev_row] = alc_v
+                        if fi_fmt_v and exp_dev_row not in mapa_fini_por_exp_v:
+                            mapa_fini_por_exp_v[exp_dev_row] = fi_fmt_v
+
+                    for c_ex_v in ("Exp.Dev.De.Ref.1", "Exp.Dev.De.Ref.2", "Exp.Solicitud"):
                         cod_ex_v = str(rx_v.get(c_ex_v, "")).strip().upper()
                         if cod_ex_v.startswith("202"):
                             if f_fmt_v and cod_ex_v not in mapa_fdev_por_exp_v:
                                 mapa_fdev_por_exp_v[cod_ex_v] = f_fmt_v
                             if alc_v and cod_ex_v not in mapa_alc_por_exp_v:
                                 mapa_alc_por_exp_v[cod_ex_v] = alc_v
+                            if fi_fmt_v and cod_ex_v not in mapa_fini_por_exp_v:
+                                mapa_fini_por_exp_v[cod_ex_v] = fi_fmt_v
 
 
                 estados_v, dev_detectados, alertas_v, ubic_h8 = [], [], [], []
@@ -6656,7 +6674,12 @@ if mod_activo == "📂 SIGED & Gasto":
                         ]
                     ).lower()
                     texto_fila_v = f"{texto_fila_v} {obs_sol.lower()}"
-                    pagado_sf = ("saldo a favor" in texto_fila_v) or ("saldo favor" in texto_fila_v)
+                    raw_mdev_low = raw_mdev_txt.lower()
+                    pagado_sf = (
+                        ("pagad" in raw_mdev_low and "saldo" in raw_mdev_low)
+                        or ("saldo a favor" in texto_fila_v)
+                        or ("saldo favor" in texto_fila_v)
+                    )
 
                     exp_dev_hallado = ""
                     if not dev.startswith("202") and sol.startswith("202") and obs_sol:
@@ -6671,26 +6694,22 @@ if mod_activo == "📂 SIGED & Gasto":
                         )
                         f_ref_sf = mapa_fdev_por_exp_v.get(exp_ref_sf, "") or str(r.get("Fecha.Devengue", "")).strip()
                         alc_ref_sf = mapa_alc_por_exp_v.get(exp_ref_sf, "")
-                        if raw_mdev_txt and raw_mdev_txt not in ("0", "0.0"):
-                            det_tmp = re.sub(r"(\d{1,2})\.(\d{1,2})\.(\d{2,4})", r"\1/\2/\3", raw_mdev_txt)
-                            det_tmp = " ".join(det_tmp.replace(".", " ").split())
-                            m_fec_sf = re.search(r"(\d{1,2}/\d{1,2}/\d{2,4})", det_tmp)
-                            if m_fec_sf:
-                                fec_viaje_sf = m_fec_sf.group(1)
-                                tramo_dest = f" a {alc_ref_sf}" if alc_ref_sf else ""
-                                tramo_canc = " cancelado" if "cancelad" in det_tmp.lower() else ""
-                                det_sf = f"Pagado con saldo a favor del viaje{tramo_canc}{tramo_dest} ({fec_viaje_sf})"
-                            else:
-                                det_low = det_tmp.lower()
-                                det_sf = det_low[0].upper() + det_low[1:]
-                        else:
-                            det_sf = "Pagado con saldo a favor"
+                        fini_ref_sf = mapa_fini_por_exp_v.get(exp_ref_sf, "")
+                        if not fini_ref_sf and raw_mdev_txt:
+                            m_fb = re.search(r"(\d{1,2})[./](\d{1,2})[./](\d{2,4})", raw_mdev_txt)
+                            if m_fb:
+                                fini_ref_sf = f"{int(m_fb.group(1)):02d}/{int(m_fb.group(2)):02d}/{m_fb.group(3)}"
 
-                        estados_v.append("🔵 PAGADO CON SALDO A FAVOR")
+                        tramo_dest = f" a {alc_ref_sf}" if alc_ref_sf else ""
+                        tramo_fec = f" ({fini_ref_sf})" if fini_ref_sf else ""
+                        det_sf = f"Saldo del viaje{tramo_dest}{tramo_fec}"
+
+                        estados_v.append("🔵 PAGADO CON SALDO")
                         dev_detectados.append(f"(Ref.: {exp_ref_sf})" if exp_ref_sf else "")
                         fechas_dev_v.append(f"(Ref.: {f_ref_sf})" if f_ref_sf else "")
                         alertas_v.append(det_sf)
                         es_saldo_favor_v.append(True)
+
 
                     elif est_orig == "DEVENGADO" or dev.startswith("202") or m_dev8 > 0.005:
                         estados_v.append("🟢 DEVENGADO")
@@ -6774,7 +6793,7 @@ if mod_activo == "📂 SIGED & Gasto":
                 with h8_3:
                     sel_dir_8 = st.selectbox("Dirección", ["Todas"] + sorted([x for x in df_h8["Dirección"].unique() if x]), key="h8_dir")
                 with h8_4:
-                    sel_est_8 = st.selectbox("Estado Vuelo", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO", "🔵 PAGADO CON SALDO A FAVOR"], key="h8_est")
+                    sel_est_8 = st.selectbox("Estado Vuelo", ["Todos", "⚪ PROGRAMADO", "🟡 SOLICITADO", "🟢 DEVENGADO", "🔵 PAGADO CON SALDO"], key="h8_est")
                 with h8_5:
                     sel_sit_8 = st.selectbox("Situación / Ajuste", [
                         "Todos",
