@@ -3934,9 +3934,13 @@ if mod_activo == "📂 SIGED & Gasto":
                     niv_rend = min(niv_rend, 2)
                     niv_rpend = min(niv_rpend, 2)
                     niv_bit = min(niv_bit, 2)
+                elif xr.startswith("202") and ("pagad" not in er.lower()):
+                    niv_rend = min(niv_rend, 2)
+                    niv_rpend = min(niv_rpend, 2)
                 elif ("pagad" in er.lower()) and ("devuelto" not in rp):
                     niv_rend = min(niv_rend, 3)
                     niv_bit = min(niv_bit, 3)
+
 
         niveles["🧾 Total Rendiciones"] = niv_rend
         niveles["⏰ Rendiciones pendientes de tramitar"] = niv_rpend
