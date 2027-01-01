@@ -847,14 +847,14 @@ capturar_actividad_universal()
 
 
 
-def ejecutar_actualizacion_mef_completa():
+def ejecutar_actualizacion_mef_completa(anio_sel=None):
     t0 = time.perf_counter()
     wb = conectar_gsheets()
     ahora_lima = pd.Timestamp.now(tz="America/Lima")
     fecha_peru_str = ahora_lima.strftime("%Y-%m-%d")
     mes_num = ahora_lima.month
     dia_num = ahora_lima.day
-    anio_str = str(ahora_lima.year)
+    anio_str = str(anio_sel or anio_activo)
     meses_nombres = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre"]
     mes_actual_nom = meses_nombres[mes_num - 1]
     mes_ant_num = (mes_num - 1) if mes_num > 1 else 0
@@ -945,7 +945,8 @@ def ejecutar_actualizacion_mef_completa():
     for r in raw_h[1:]:
         if len(r) >= 16:
             f_i = mapa_cierre.get(str(r[0]).strip(), _norm_f(r[0]))
-            if f_i and f_i != fecha_peru_str:
+            anio_fila_h = str(r[7]).strip().replace(".0", "")
+            if f_i and (anio_fila_h != anio_str or f_i != fecha_peru_str):
                 r[0] = f_i
                 prev_h.append(r[:16])
     hist_act = _dedup_sort(prev_h + lote_acum)
@@ -955,7 +956,14 @@ def ejecutar_actualizacion_mef_completa():
     ws_m = wb.worksheet("tblMensual")
     raw_m = ws_m.get_all_values(value_render_option="UNFORMATTED_VALUE")
     meses_reemp = [mes_ant_nom, mes_actual_nom] if (dia_num <= 10 and mes_ant_nom) else [mes_actual_nom]
-    prev_m = [r[:16] for r in raw_m[1:] if len(r) >= 16 and str(r[6]).strip() not in meses_reemp and str(r[6]).strip() != ""]
+    prev_m = [
+        r[:16] for r in raw_m[1:]
+        if len(r) >= 16 and (
+            str(r[7]).strip().replace(".0", "") != anio_str
+            or (str(r[6]).strip() not in meses_reemp and str(r[6]).strip() != "")
+        )
+    ]
+
     for r in prev_m:
         r[0] = mapa_cierre.get(str(r[0]).strip(), _norm_f(r[0]))
     lote_m_adj = []
@@ -1012,25 +1020,62 @@ def ejecutar_actualizacion_mef_completa():
 # NAVEGACIÓN PRINCIPAL (PRESUPUESTO MEF vs SIGED & GASTO)
 # =====================================================================
 OPCIONES_MOD = ["💰 Presupuesto MEF", "📂 SIGED & Gasto"]
+OPCIONES_ANIO = [2027, 2026]
 if "nav_mod_principal" not in st.session_state:
     mod_url = st.query_params.get("mod", "")
     st.session_state["nav_mod_principal"] = "📂 SIGED & Gasto" if mod_url == "siged" else "💰 Presupuesto MEF"
+if "nav_anio_macro" not in st.session_state:
+    anio_url = str(st.query_params.get("anio", "")).strip()
+    st.session_state["nav_anio_macro"] = int(anio_url) if anio_url in ("2026", "2027") else 2026
 
 def _sync_url_mod():
     sel = st.session_state.get("nav_mod_principal") or "💰 Presupuesto MEF"
     st.query_params["mod"] = "siged" if sel == "📂 SIGED & Gasto" else "mef"
+    st.query_params["anio"] = str(st.session_state.get("nav_anio_macro", 2026))
     if "sub" in st.query_params:
         del st.query_params["sub"]
 
-mod_activo = st.segmented_control(
-    "Módulo",
-    OPCIONES_MOD,
-    key="nav_mod_principal",
-    on_change=_sync_url_mod,
-    label_visibility="collapsed"
-)
+c_mod_top, c_anio_top = st.columns([4.4, 0.9])
+with c_mod_top:
+    mod_activo = st.segmented_control(
+        "Módulo",
+        OPCIONES_MOD,
+        key="nav_mod_principal",
+        on_change=_sync_url_mod,
+        label_visibility="collapsed"
+    )
+with c_anio_top:
+    anio_activo = st.selectbox(
+        "Año",
+        OPCIONES_ANIO,
+        key="nav_anio_macro",
+        on_change=_sync_url_mod,
+        label_visibility="collapsed"
+    )
 if not mod_activo:
     mod_activo = "💰 Presupuesto MEF"
+
+def hoja_por_anio(nombre_base):
+    """Mantiene intactos los nombres 2026 y usa sufijo _2027 para aislar el nuevo ejercicio."""
+    return nombre_base if int(anio_activo) == 2026 else f"{nombre_base}_{anio_activo}"
+
+def asegurar_hoja_anio(wb, nombre_base, anio_sel=None):
+    """Si falta la hoja del año (ej. GASTO_2027), la crea copiando la fila 1 de cabeceras desde 2026."""
+    anio_ref = int(anio_sel or anio_activo)
+    hoja_dest = nombre_base if anio_ref == 2026 else f"{nombre_base}_{anio_ref}"
+    try:
+        return wb.worksheet(hoja_dest)
+    except gspread.WorksheetNotFound:
+        headers = []
+        try:
+            headers = wb.worksheet(nombre_base).row_values(1)
+        except Exception:
+            headers = []
+        n_cols = max(len(headers), 10)
+        ws_new = wb.add_worksheet(title=hoja_dest, rows=500, cols=n_cols)
+        if headers:
+            ws_new.update([headers], value_input_option="RAW")
+        return ws_new
 
 
 
@@ -1083,6 +1128,15 @@ if mod_activo == "💰 Presupuesto MEF":
 
     df_cons = leer_pestana_mef("MEF_Consolidado_Unico")
     df_mens = leer_pestana_mef("tblMensual")
+    pref_anio = f"{anio_activo}-"
+    df_cons = df_cons[df_cons["Fecha"].astype(str).str.startswith(pref_anio)].copy()
+    if not df_mens.empty and "Anio" in df_mens.columns:
+        df_mens = df_mens[
+            df_mens["Anio"].astype(str).str.strip().str.replace(r"\.0$", "", regex=True) == str(anio_activo)
+        ].copy()
+
+    
+
 
     if df_cons.empty:
         st.info("Ejecuta 'Actualizar Todo MEF (Hoy)' en Google Sheets para cargar los datos.")
@@ -1198,12 +1252,14 @@ if mod_activo == "💰 Presupuesto MEF":
         """, unsafe_allow_html=True)
 
         @st.cache_data(ttl=600, show_spinner=False)
-        def _leer_gasto_proy_mef():
+        def _leer_gasto_proy_mef(anio_sel):
             try:
-                regs_gp = conectar_gsheets().worksheet("GASTO").get_all_records(value_render_option="UNFORMATTED_VALUE")
+                ws_gp = asegurar_hoja_anio(conectar_gsheets(), "GASTO", anio_sel)
+                regs_gp = ws_gp.get_all_records(value_render_option="UNFORMATTED_VALUE")
                 return pd.DataFrame(regs_gp) if regs_gp else pd.DataFrame()
             except Exception:
                 return pd.DataFrame()
+
 
         proy_activa = False
         if gen_opt in ("2.3", "2.3 (Sin practicantes)"):
@@ -1225,7 +1281,7 @@ if mod_activo == "💰 Presupuesto MEF":
         k4.metric("💰 Por Ejecutar", f"{saldo_tot:,.2f}")
 
         if proy_activa:
-            dg_m = _leer_gasto_proy_mef()
+            dg_m = _leer_gasto_proy_mef(anio_activo)
             neto_pend_m = 0.0
             if not dg_m.empty:
                 if unidad_opt in ("SRT", "SDEM"):
@@ -1279,12 +1335,14 @@ if mod_activo == "💰 Presupuesto MEF":
     ]
 
     @st.cache_data(ttl=600, show_spinner=False)
-    def leer_devoluciones_pim():
+    def leer_devoluciones_pim(anio_sel):
         try:
-            regs = conectar_gsheets().worksheet("Devoluciones_PIM").get_all_records(value_render_option="UNFORMATTED_VALUE")
+            ws_d = asegurar_hoja_anio(conectar_gsheets(), "Devoluciones_PIM", anio_sel)
+            regs = ws_d.get_all_records(value_render_option="UNFORMATTED_VALUE")
             return pd.DataFrame(regs) if regs else pd.DataFrame()
         except Exception:
             return pd.DataFrame()
+
     
     def construir_libro_deuda_pim(df_c_base, fec_corte, uni_opt, fue_opt, g_opt, df_dev_man=None):
         def _norm_gen_deuda(val_g, val_esp=""):
@@ -2495,7 +2553,7 @@ if mod_activo == "💰 Presupuesto MEF":
 
             st.markdown("##### 🧾 Cuenta Corriente de Recortes, Retornos y Devoluciones de PIM (FIFO)")
 
-            df_dev_sheet = leer_devoluciones_pim()
+            df_dev_sheet = leer_devoluciones_pim(anio_activo)
 
 
             df_cc_pim, df_fifo_pim = construir_libro_deuda_pim(
@@ -2829,7 +2887,7 @@ if mod_activo == "💰 Presupuesto MEF":
     
     @st.cache_data(ttl=600)
     def generar_excel_mef_bytes(_df_c, _df_m, fec_corte, uni_opt, fue_opt, g_opt):
-        df_dev_x = leer_devoluciones_pim()
+        df_dev_x = leer_devoluciones_pim(anio_activo)
 
         df_cc_x, df_fifo_x = construir_libro_deuda_pim(_df_c, fec_corte, uni_opt, fue_opt, g_opt, df_dev_x)
         buf = io.BytesIO()
@@ -2859,13 +2917,22 @@ if mod_activo == "💰 Presupuesto MEF":
 if mod_activo == "📂 SIGED & Gasto":
 
     @st.cache_data(ttl=1800, show_spinner=False)
-    def leer_hoja_segura(nombre):
+    def leer_hoja_segura(nombre, anio_sel=None):
         wb = conectar_gsheets()
         try:
-            regs = wb.worksheet(nombre).get_all_records(value_render_option='UNFORMATTED_VALUE')
+            anio_ref = int(anio_sel or anio_activo)
+            if nombre in ("tblMensual", "MEF_Consolidado_Unico") or anio_ref == 2026:
+                ws = wb.worksheet(nombre)
+            elif nombre in ("GASTO", "ANULADOS", "SIAF_PowerBI", "Devoluciones_PIM"):
+                ws = asegurar_hoja_anio(wb, nombre, anio_ref)
+            else:
+                ws = wb.worksheet(f"{nombre}_{anio_ref}")
+            regs = ws.get_all_records(value_render_option='UNFORMATTED_VALUE')
             return pd.DataFrame(regs) if regs else pd.DataFrame()
         except Exception:
             return pd.DataFrame()
+
+
 
     MAPA_ETAPAS_GASTO = {
         "Exp.Solicitud": "Solicitud / Requerimiento",
@@ -2966,7 +3033,7 @@ if mod_activo == "📂 SIGED & Gasto":
         if not pendientes_upd:
             return 0
 
-        ws_g = wb_s.worksheet("GASTO")
+        ws_g = asegurar_hoja_anio(wb_s, "GASTO", anio_activo)
         headers_g = ws_g.row_values(1)
         cols_dest = ["Exp.Devengado", "Exp.Dev.De.Ref.1", "Exp.Dev.De.Ref.2"]
         if "Exp.Devengado" not in headers_g:
@@ -3012,12 +3079,12 @@ if mod_activo == "📂 SIGED & Gasto":
                 if col in df_g_tmp.columns:
                     vals = df_g_tmp[col].dropna().astype(str).str.strip().str.upper()
                     exps_set_tmp.update(v for v in vals if v.startswith("202"))
-        anio_act = datetime.now().year
+        anio_act = int(anio_activo)
         df_ns, df_nu, _, errs_s = descargar_siged_completo_desde_api(anio_act, exps_set_tmp)
         if not df_ns.empty:
             wb_s = conectar_gsheets()
-            guardar_dataframe_en_sheet(wb_s, "SIGED_Consolidado", df_ns)
-            guardar_dataframe_en_sheet(wb_s, "UA_Vuelos", df_nu)
+            guardar_dataframe_en_sheet(wb_s, hoja_por_anio("SIGED_Consolidado"), df_ns)
+            guardar_dataframe_en_sheet(wb_s, hoja_por_anio("UA_Vuelos"), df_nu)
             n_auto_pr = _autocompletar_exp_dev_practicantes_sheet(wb_s, df_g_tmp, df_nu)
             if n_auto_pr > 0:
                 errs_s.append(f"Auto-completados {n_auto_pr} Exp.Devengado de practicantes en GASTO")
@@ -3066,17 +3133,18 @@ if mod_activo == "📂 SIGED & Gasto":
                 df_m_siged["TIPO_GESTION"] = [c[0] for c in clasif]
                 df_m_siged["SUBTIPO_TÉCNICO"] = [c[1] for c in clasif]
                 wb = conectar_gsheets()
-                guardar_dataframe_en_sheet(wb, "SIGED_Consolidado", df_m_siged)
+                guardar_dataframe_en_sheet(wb, hoja_por_anio("SIGED_Consolidado"), df_m_siged)
                 st.cache_data.clear()
                 st.success(f"¡Cargados {len(df_m_siged)} expedientes desde archivo!")
                 st.rerun()
 
     @st.cache_data(ttl=1800)
-    def obtener_bandejas_siged_cacheadas():
-        df_siged_loc = leer_hoja_segura("SIGED_Consolidado")
-        df_ua_loc = leer_hoja_segura("UA_Vuelos")
-        df_gasto_loc = leer_hoja_segura("GASTO")
-        df_anulados_loc = leer_hoja_segura("ANULADOS")
+    def obtener_bandejas_siged_cacheadas(anio_sel):
+        df_siged_loc = leer_hoja_segura("SIGED_Consolidado", anio_sel)
+        df_ua_loc = leer_hoja_segura("UA_Vuelos", anio_sel)
+        df_gasto_loc = leer_hoja_segura("GASTO", anio_sel)
+        df_anulados_loc = leer_hoja_segura("ANULADOS", anio_sel)
+
 
         if df_siged_loc.empty:
             return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
@@ -3429,7 +3497,7 @@ if mod_activo == "📂 SIGED & Gasto":
         "04. ENTREGABLE", "05. CONTRATACIONES", "05. EL PERUANO"
     ]
 
-    df_siged, df_gasto, df_pendientes, df_pend_gasto, df_otros_siged, df_imputados = obtener_bandejas_siged_cacheadas()
+    df_siged, df_gasto, df_pendientes, df_pend_gasto, df_otros_siged, df_imputados = obtener_bandejas_siged_cacheadas(anio_activo)
     if df_siged.empty:
         st.info("Presiona **🔄 Sincronizar SIGED (API SUNASS)** o sube los `.xls` de SIGED para comenzar.")
         st.stop()
@@ -5444,9 +5512,9 @@ if mod_activo == "📂 SIGED & Gasto":
                 def _siged_clave_e2(row):
                     dev_s = str(row.get("SIGED.DE.DEVENGADO") or "").strip()
                     ini_s = str(row.get("SIGED.DE.INICIO") or "").strip()
-                    if dev_s.startswith("2026-"):
+                    if dev_s.startswith(f"{anio_activo}-"):
                         return dev_s
-                    if ini_s.startswith("2026-"):
+                    if ini_s.startswith(f"{anio_activo}-"):
                         return ini_s
                     return "No.Aplica"
 
@@ -5454,7 +5522,7 @@ if mod_activo == "📂 SIGED & Gasto":
 
                 es_vuelo_dev = (
                     df_ej.get("Genérica", pd.Series("", index=df_ej.index)).fillna("").astype(str).str.strip().str.lower().eq("vuelos")
-                    & df_ej["SIGED.DE.DEVENGADO"].fillna("").astype(str).str.strip().str.startswith("2026-")
+                    & df_ej["SIGED.DE.DEVENGADO"].fillna("").astype(str).str.strip().str.startswith(f"{anio_activo}-")
                 )
                 df_sin_vdev = df_ej[~es_vuelo_dev].copy()
                 df_solo_vdev = df_ej[es_vuelo_dev].copy()
@@ -5887,9 +5955,9 @@ if mod_activo == "📂 SIGED & Gasto":
                 def _siged_clave_dv(row):
                     dev_s = str(row.get("SIGED.DE.DEVENGADO") or "").strip()
                     ini_s = str(row.get("SIGED.DE.INICIO") or "").strip()
-                    if dev_s.startswith("2026-"):
+                    if dev_s.startswith(f"{anio_activo}-"):
                         return dev_s
-                    if ini_s.startswith("2026-"):
+                    if ini_s.startswith(f"{anio_activo}-"):
                         return ini_s
                     return "No.Aplica"
 
@@ -6123,9 +6191,9 @@ if mod_activo == "📂 SIGED & Gasto":
                 def _siged_clave_pd(row):
                     dev_s = str(row.get("SIGED.DE.DEVENGADO") or "").strip()
                     ini_s = str(row.get("SIGED.DE.INICIO") or "").strip()
-                    if dev_s.startswith("2026-"):
+                    if dev_s.startswith(f"{anio_activo}-"):
                         return dev_s
-                    if ini_s.startswith("2026-"):
+                    if ini_s.startswith(f"{anio_activo}-"):
                         return ini_s
                     return "No.Aplica"
 
